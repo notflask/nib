@@ -2184,6 +2184,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "time",
  "toml_edit",
  "zip",
 ]

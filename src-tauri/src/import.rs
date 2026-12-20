@@ -59,6 +59,55 @@ impl Sources {
         self.size += n;
         require(n <= limit && self.size <= TOTAL && self.data.insert(p, b).is_none())
     }
+    // A standalone note may carry images below its own directory. Never
+    // resolve parent references, absolute URLs or symlinks on the host.
+    fn referenced_images(&mut self, root: &Path, rel: &Path) -> Result<()> {
+        let kind = ext(rel);
+        if !matches!(kind.as_str(), "md" | "markdown" | "html" | "htm") {
+            return Ok(());
+        }
+        let source = std::str::from_utf8(&self.data[rel]).map_err(io::Error::other)?;
+        let converted;
+        let body = if matches!(kind.as_str(), "html" | "htm") {
+            converted = html(source, &HashMap::new())?;
+            &converted
+        } else {
+            source
+        };
+        static IMAGE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"!\[[^\]\n]*\]\(([^)\n]+)\)").unwrap());
+        let mut paths = HashSet::new();
+        for caps in IMAGE.captures_iter(body) {
+            let raw = caps[1].trim_matches(['<', '>']).trim_start_matches("./");
+            let path = PathBuf::from(
+                percent_encoding::percent_decode_str(raw)
+                    .decode_utf8_lossy()
+                    .as_ref(),
+            );
+            if valid(&path).is_ok()
+                && matches!(
+                    ext(&path).as_str(),
+                    "png" | "jpeg" | "jpg" | "webp" | "gif" | "svg"
+                )
+            {
+                paths.insert(path);
+                require(paths.len() <= COUNT)?;
+            }
+        }
+        for path in paths {
+            if self.data.contains_key(&path) {
+                continue;
+            }
+            self.count()?;
+            if let Ok(file) = files::read(root, &root.join(&path)) {
+                self.add(path.clone(), file, FILE)?;
+                if images::name(&self.data[&path]).is_none() {
+                    self.data.remove(&path);
+                }
+            }
+        }
+        Ok(())
+    }
     fn visit(&mut self, root: &Path, p: &Path, selected: bool) -> Result<()> {
         self.count()?;
         let rel = p.strip_prefix(root).map_err(io::Error::other)?;
@@ -102,7 +151,10 @@ impl Sources {
                 self.add(path, entry, limit)?;
             }
         } else {
-            self.add(rel.to_owned(), f, FILE)?
+            self.add(rel.to_owned(), f, FILE)?;
+            if selected {
+                self.referenced_images(root, rel)?
+            }
         }
         Ok(())
     }
@@ -218,6 +270,7 @@ fn html(input: &str, media: &HashMap<String, String>) -> Result<String> {
         out.push_str(&end);
         Ok(())
     }
+    require(input.bytes().filter(|b| *b == b'<').take(250001).count() <= 250000)?;
     let doc = scraper::Html::parse_fragment(input);
     let mut out = String::new();
     walk(doc.tree.root(), &mut out, 0, media, false)?;
@@ -238,6 +291,16 @@ struct Draft {
     body: String,
     source: Option<PathBuf>,
     previous: Option<[u8; 32]>,
+    times: Option<fs::FileTimes>,
+}
+fn timestamp(value: &str) -> Option<std::time::SystemTime> {
+    let fmt = time::macros::format_description!("[year][month][day]T[hour][minute][second]Z");
+    Some(
+        time::PrimitiveDateTime::parse(value, fmt)
+            .ok()?
+            .assume_utc()
+            .into(),
+    )
 }
 fn strip(s: &str) -> String {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i) [a-f0-9]{32}$").unwrap());
@@ -247,7 +310,16 @@ fn metadata(tags: Vec<&str>, dates: String, body: String) -> String {
     if tags.is_empty() && dates.is_empty() {
         return body;
     }
-    format!("---\n{dates}tags: {}\n---\n{body}", serde_json::json!(tags))
+    let tags = tags
+        .into_iter()
+        .map(|t| {
+            t.trim()
+                .trim_start_matches('#')
+                .replace([',', '\r', '\n'], " ")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("---\n{dates}tags: {tags}\n---\n{body}")
 }
 impl Plan {
     fn asset(&mut self, b: Vec<u8>) -> Result<String> {
@@ -324,6 +396,7 @@ impl Plan {
             body,
             source,
             previous,
+            times: None,
         });
         Ok(())
     }
@@ -412,7 +485,17 @@ impl Plan {
                     dates.push_str(&format!("{key}: {}\n", serde_json::json!(field(key))))
                 }
             }
-            self.reserve(dir, field("title"), metadata(tags, dates, body), None, None)?
+            self.reserve(dir, field("title"), metadata(tags, dates, body), None, None)?;
+            let mut times = fs::FileTimes::new();
+            if let Some(t) = timestamp(field("updated")) {
+                times = times.set_modified(t)
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(t) = timestamp(field("created")) {
+                use std::os::macos::fs::FileTimesExt;
+                times = times.set_created(t)
+            }
+            self.notes.last_mut().unwrap().times = Some(times);
         }
         Ok(())
     }
@@ -558,7 +641,10 @@ impl Plan {
                     }
                     Ok(())
                 },
-            )?
+            )?;
+            if let Some(times) = note.times {
+                files::read(&self.root, &p)?.set_times(times)?
+            }
         }
         Ok(())
     }
@@ -593,21 +679,38 @@ pub async fn preview_import(
             .await
     };
     let Some(paths) = paths else { return Ok(None) };
-    tauri::async_runtime::spawn_blocking(move||->Result<_>{
- let mut src=Sources::default();
- for handle in paths{
- let p=handle.path();
- if p.is_dir()&&ext(p)!="textbundle"{
- require(!p.is_symlink())?;
- for child in fs::read_dir(p)?{let child=child?;if child.file_name().to_string_lossy().starts_with('.') {src.count()?}else{src.visit(p,&child.path(),false)?}}
- }else{src.visit(p.parent().ok_or(io::ErrorKind::InvalidInput)?,p,true)?}
- }
- let plan=Plan::prepare(root,&folder,src)?;
- let id=getrandom::u64().map_err(|_|io::ErrorKind::Other)?;
- let summary=serde_json::json!({"id":id.to_string(),"notes":plan.notes.len(),"updates":plan.notes.iter().filter(|n|n.previous.is_some()).count(),"assets":plan.assets.len(),"conflicts":plan.conflicts});
- *PENDING.lock().unwrap()=Some((id,plan));
- Ok(Some(summary))
- }).await.map_err(err)?.map_err(err)
+    tauri::async_runtime::spawn_blocking(move || build_preview(paths, folder, root))
+        .await
+        .map_err(err)?
+        .map_err(err)
+}
+fn build_preview(
+    paths: Vec<rfd::FileHandle>,
+    folder: String,
+    root: PathBuf,
+) -> Result<Option<serde_json::Value>> {
+    let mut src = Sources::default();
+    for handle in paths {
+        let p = handle.path();
+        if p.is_dir() && ext(p) != "textbundle" {
+            require(!p.is_symlink())?;
+            for child in fs::read_dir(p)? {
+                let child = child?;
+                if child.file_name().to_string_lossy().starts_with('.') {
+                    src.count()?
+                } else {
+                    src.visit(p, &child.path(), false)?
+                }
+            }
+        } else {
+            src.visit(p.parent().ok_or(io::ErrorKind::InvalidInput)?, p, true)?
+        }
+    }
+    let plan = Plan::prepare(root, &folder, src)?;
+    let id = getrandom::u64().map_err(|_| io::ErrorKind::Other)?;
+    let summary = serde_json::json!({"id":id.to_string(),"notes":plan.notes.len(),"updates":plan.notes.iter().filter(|n|n.previous.is_some()).count(),"assets":plan.assets.len(),"conflicts":plan.conflicts});
+    *PENDING.lock().unwrap() = Some((id, plan));
+    Ok(Some(summary))
 }
 #[tauri::command]
 pub async fn finish_import(
@@ -688,6 +791,10 @@ mod tests {
             assert!(web.contains(text), "{web}")
         }
         assert!(!web.contains("secret"));
+        let vault = crate::vault::Vault::load(tmp.path()).unwrap();
+        let trip = vault.notes.iter().find(|n| n.title == "Trip").unwrap();
+        assert_eq!(trip.tags(), ["travel"]);
+        assert_eq!(trip.modified, timestamp("20200102T010000Z").unwrap());
         let en = read("Trip.md");
         for text in [
             "travel",
@@ -698,7 +805,7 @@ mod tests {
         ] {
             assert!(en.contains(text), "{en}")
         }
-        assert!(read("Bear.md").contains("tags: [\"tag\"]"));
+        assert!(read("Bear.md").contains("tags: tag"));
         assert!(read("Bear.md").contains("../.attachments/"));
         assert_eq!(read("Apple/Plain.md"), "Hello");
     }
@@ -739,6 +846,13 @@ mod tests {
             fs::read_to_string(tmp.path().join("Work/Sub/Page.md")).unwrap(),
             "keep"
         );
+    }
+    #[test]
+    fn standalone_html() {
+        let mut src = Sources::default();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        src.visit(&root, &root.join("sample.html"), true).unwrap();
+        assert_eq!(src.data.len(), 2);
     }
     #[test]
     fn archive_limits() {

@@ -31,6 +31,7 @@ base64 = "0.22"
 regex = "1.13.2"
 percent-encoding = "2.3.2"
 md5 = "0.8.1"
+time = { version = "0.3", features = ["parsing", "macros"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 ego-tree = "0.11"
 
