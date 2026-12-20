@@ -278,10 +278,17 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
     validate(id, &mut m)?;
     let main = m["main"].as_str().map(|path| plugin_file(dir,id,path)).transpose()?;
     let mut digest = Sha256::new();
-    digest.update(&bytes);
+    // every part is length-prefixed so different splits of the same bytes never share a digest
+    let part = |d: &mut Sha256, tag: u8, name: &[u8], data: &[u8]| {
+        d.update([tag]);
+        d.update((name.len() as u64).to_le_bytes());
+        d.update(name);
+        d.update((data.len() as u64).to_le_bytes());
+        d.update(data);
+    };
+    part(&mut digest, 9, b"", &bytes);
     if let Some(script) = &main {
-        digest.update([0]);
-        digest.update(script.as_bytes());
+        part(&mut digest, 0, b"main", script.as_bytes());
     }
     // A process plugin's entry script is part of what the user approved: hash every file named in `exec`.
     // Fails closed: a path inside the plugin folder that exists but cannot be read (too large, unsafe) is an error.
@@ -305,16 +312,12 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             // a directory entry point (python3 ./app runs app/__main__.py) is hashed as a whole
             if meta.is_dir() {
                 tree_files(&dir.join(id), rel, &mut |name, bytes| {
-                    digest.update([1]);
-                    digest.update(name.as_bytes());
-                    digest.update(bytes);
+                    part(&mut digest, 1, name.as_bytes(), bytes);
                 })?;
                 continue;
             }
             let bytes = read(dir, &format!("{id}/{rel}"), MB * 2).map_err(|e| format!("cannot read {rel}: {e}"))?;
-            digest.update([1]);
-            digest.update(rel.as_bytes());
-            digest.update(&bytes);
+            part(&mut digest, 1, rel.as_bytes(), &bytes);
         }
     }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
