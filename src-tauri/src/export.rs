@@ -73,7 +73,12 @@ fn export_one(root: &Path, target: &Path, n: &Note, html: bool) -> io::Result<()
     let path = target.join(n.path.strip_prefix(root).map_err(io::Error::other)?);
     let mut assets = BTreeMap::new();
     for name in images::candidates(&n.body) {
-        let data = copy_image(root, target, &name)?;
+        // A mention of an attachment that is missing or fails verification must not abort the whole export.
+        let data = match copy_image(root, target, &name) {
+            Ok(d) => d,
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput) => continue,
+            Err(e) => return Err(e),
+        };
         if html {
             let mime = match name.rsplit('.').next().unwrap() {
                 "jpg" => "jpeg",

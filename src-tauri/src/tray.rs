@@ -124,7 +124,7 @@ pub fn tray_action(window: Window, app: AppHandle, kind: String) -> Result<(), S
     Ok(())
 }
 
-fn show_main(app: &AppHandle) {
+pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();

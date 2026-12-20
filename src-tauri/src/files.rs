@@ -94,9 +94,15 @@ pub fn write_checked(
         &dir,
         &tmp,
         OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
-        Mode::RUSR | Mode::WUSR,
+        Mode::RUSR | Mode::WUSR, // new files stay private (the MCP config holds tokens)
     )?
     .into();
+    // The atomic save replaces the inode: carry an existing file's permissions over (shared vaults, sync daemons).
+    if !new {
+        if let Ok(old) = read(root, path).and_then(|o| o.metadata()) {
+            let _ = f.set_permissions(old.permissions());
+        }
+    }
     // Atomic saves replace the inode. Keep Date created stable on macOS.
     #[cfg(target_os = "macos")]
     if !new {

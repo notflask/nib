@@ -305,10 +305,15 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         })
         .transpose()?;
     let title = a["title"].as_str().unwrap_or_default();
-    safe(v, title)?;
     let (prefix, base) = title
         .rsplit_once('/')
         .map_or((None, title), |(f, b)| (Some(f), b));
+    // Only the notebook part is a path. The note title itself is sanitised by the vault (":" becomes "-"),
+    // so ordinary titles such as "Standup: 2026-01-05" must pass; it may still not escape or hide itself.
+    safe(v, prefix.unwrap_or_default())?;
+    if base.contains(['\\', '\0']) || matches!(base, "." | "..") {
+        return Err("Invalid notebook or title".into());
+    }
     let id = if name == "create_note" {
         if base.trim().is_empty() || prefix.is_some() && folder.is_some() {
             return Err("Provide a title and only one notebook".into());
@@ -372,13 +377,19 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
                 }
                 v.notes[id].set_status(s as i32)
             }
+            let before = v.notes[id].body.clone();
             match name {
                 "append_to_note" => v.notes[id].body.push_str(string(a, "text")?),
                 "replace_note_body" => v.notes[id].body = string(a, "body")?.into(),
 
                 _ => (),
             }
-            v.update_meta(id, tags.as_deref(), a["pinned"].as_bool())
+            let saved = v.update_meta(id, tags.as_deref(), a["pinned"].as_bool());
+            if saved.is_ok() && v.notes[id].body != before {
+                // Agent edits go into the note's history like editor edits, so they can be undone from there.
+                crate::history::report(crate::history::changed(&v.root, &v.notes[id].path, &before, &v.notes[id].body));
+            }
+            saved
         }
     };
     if let Err(error) = result {

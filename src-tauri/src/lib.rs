@@ -395,6 +395,16 @@ pub fn run() {
         .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event { note_links::opened(app, urls); }
+            // The hidden tray window keeps the process alive after the main window is closed: hide the main
+            // window instead of destroying it, so the tray and the Dock icon can bring it back.
+            if let tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. } = &event {
+                if label == "main" {
+                    api.prevent_close();
+                    if let Some(w) = tauri::Manager::get_webview_window(app, "main") { let _ = w.hide(); }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event { tray::show_main(app); }
             if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); history::flush(); }
         });
 }

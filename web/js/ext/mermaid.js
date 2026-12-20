@@ -62,6 +62,7 @@ export function activate(api) {
       else if (e.key === "-") { e.preventDefault(); box._pz.zoomOut(); }
       else if (e.key === "0") { e.preventDefault(); box._pz.reset(); }
     });
+    for (const b of boxes) if (!b.isConnected) boxes.delete(b); // drop diagrams of earlier renders
     boxes.add(box);
     return box;
   }

@@ -57,8 +57,8 @@ export function createExtHost({ pane, scroller, button, getEditor, getMeta, getN
         const cur = ed.getDoc();
         if (cur === text) return;
         const c = diffChange(cur, text);
+        lastBody = text; // before the dispatch: the editor's change listener runs synchronously and must see our own edit
         ed.replaceRange(c.from, c.to, c.insert);
-        lastBody = text;
       },
       undo: () => ed.undo?.(),
       redo: () => ed.redo?.(),

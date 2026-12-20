@@ -32,7 +32,12 @@ fn mirror(root: &Path, dst: &Path, path: &Path, data: &str) -> io::Result<()> {
     let target = dst.join(path.strip_prefix(root).map_err(io::Error::other)?);
     for name in images::candidates(data) {
         if !dst.join(".attachments").join(&name).try_exists()? {
-            export::copy_image(root, dst, &name)?;
+            match export::copy_image(root, dst, &name) {
+                Ok(_) => {}
+                // Missing or unverifiable attachments are skipped, so one dangling mention cannot block every backup.
+                Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput) => {}
+                Err(e) => return Err(e),
+            }
         } else if crate::paths::linked(&dst.join(".attachments"))
             || crate::paths::linked(&dst.join(".attachments").join(&name))
         {

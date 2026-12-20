@@ -877,7 +877,7 @@ function toggleFocus() {
   freezePane(on ? w : -w);
   document.querySelector(".list").inert = on || app.classList.contains("no-list"); document.querySelector(".sidebar").inert = on || app.classList.contains("no-sidebar");
   $("btn-focus").innerHTML = icon(on ? "focusIn" : "focusOut");
-  $("btn-focus").setAttribute("aria-label", on ? "Show sidebar and list" : "Focus on the editor");
+  $("btn-focus").setAttribute("aria-label", on ? tx("Show sidebar and list") : tx("Focus on the editor"));
   shortcutTitles();
 }
 
@@ -2332,7 +2332,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
-    if (e.target.closest?.("dialog.tpl")) return;
+    if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
     if (dialog) {
       if (e.key === "Escape") { e.preventDefault(); dialog.close(); }
@@ -2631,7 +2631,7 @@ async function boot() {
       $("meta").hidden = !cur.showMeta;
     }
     if ("appearance" in changed || "theme" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
-    if ("language" in changed) { setLanguage(cur.language); return; }  // re-renders through onLanguageChange
+    if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     if (settingsOpen() && !PREF.sliding) renderSettings();
   });

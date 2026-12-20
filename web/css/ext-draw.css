@@ -30,3 +30,6 @@
 .nd-hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nd-msg { color: var(--status-4); }
 .nd-zoom { font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+
+/* Drawings inside slides are read-only: their per-render block index does not match the note. */
+.pr-slide .nd-edit, .pr-thumb-slide .nd-edit { display: none; }

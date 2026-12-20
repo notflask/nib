@@ -15,7 +15,9 @@ pub fn linked(path: &Path) -> bool {
 #[cfg(windows)]
 fn reparse(m: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
-    m.file_attributes() & 0x400 != 0
+    // Only symlinks and junctions redirect the path. Cloud-sync placeholders (OneDrive, Dropbox, iCloud) also carry
+    // the reparse attribute but are ordinary files, so they must stay readable and writable.
+    m.file_attributes() & 0x400 != 0 && m.file_type().is_symlink()
 }
 
 pub fn component(s: &str) -> bool {

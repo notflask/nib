@@ -320,7 +320,7 @@ export const previewPowerExtensions = [
   {
     name: "githubSnippet",
     level: "block",
-    start: (src) => src.indexOf("https://github.com/"),
+    start: (src) => { const i = src.search(/(^|\n)https:\/\/github\.com\//); return i < 0 ? -1 : (src[i] === "\n" ? i + 1 : i); }, // line start only, never mid-paragraph
     tokenizer(src) {
       const m = GH_LINE_RE.exec(src);
       if (!m) return undefined;
@@ -386,7 +386,7 @@ export const previewPowerExtensions = [
     level: "inline",
     start: (src) => src.indexOf("^"),
     tokenizer(src) {
-      const m = /^\^([^\s^](?:[^^\n]*?[^\s^])?)\^/.exec(src);
+      const m = /^\^([^\s^]+)\^/.exec(src);
       if (!m) return undefined;
       return { type: "superscript", raw: m[0], text: m[1] };
     },

@@ -122,10 +122,13 @@ function applyDom() {
 }
 
 /** Sets the preference ("auto" or a code), loads the dictionary, updates static DOM and notifies listeners. */
+let langSeq = 0;
 export async function setLanguage(p = "auto") {
   pref = p === "auto" || SUPPORTED.includes(p) ? p : "auto";
   const next = resolveLanguage(pref);
+  const seq = ++langSeq;
   const d = next === "en" ? en : await load(next);
+  if (seq !== langSeq) return lang; // a newer call won the race
   const changed = next !== lang || d !== dict;
   lang = next; dict = d;
   applyDom();
@@ -136,7 +139,12 @@ export async function setLanguage(p = "auto") {
 export function onLanguageChange(fn) { subs.add(fn); return () => subs.delete(fn); }
 
 /** Locale for Intl formatting. */
-export const locale = () => ({ en: "en-GB", de: "de-DE", uk: "uk-UA", ru: "ru-RU" })[lang] || "en-GB";
+export const locale = () => {
+  const own = { de: "de-DE", uk: "uk-UA", ru: "ru-RU" }[lang];
+  if (own) return own;
+  // English (and any untranslated system language): keep the system regional format (en-US dates, 12-hour clock, fr, ja, ...).
+  return (typeof navigator !== "undefined" && navigator.language) || "en-GB";
+};
 
 /** Test hook: dictionary access. */
 export async function dictionary(code) { return code === "en" ? en : load(code); }

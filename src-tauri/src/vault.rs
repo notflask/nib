@@ -250,8 +250,11 @@ fn notebook(root: &Path, folder: &str) -> io::Result<PathBuf> {
     let mut dir = root.to_owned();
     if !folder.is_empty() {
         for part in folder.split('/') {
-            if !crate::paths::component(part) || part.is_empty() || part.starts_with('.') || part.contains(['\\', ':', '\0'])
-                || part.ends_with('.') || part.trim() != part {
+            // Names that can never be valid, versus names we refuse to create but must keep working when the
+            // folder already exists on disk (macOS shows "2024/25" as "2024:25"; "Misc." or "Ideas " are easy to make).
+            let never = !crate::paths::component(part) || part.is_empty() || part.starts_with('.') || part.contains(['\\', '\0']);
+            let odd = part.contains(':') || part.ends_with('.') || part.trim() != part;
+            if never || (odd && !dir.join(part).is_dir()) {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             dir.push(part);

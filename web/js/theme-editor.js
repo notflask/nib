@@ -67,7 +67,7 @@ export function editTheme(body, id, base, preview, finish) {
         case "cancel": return finish();
         case "duplicate":
           id = undefined;
-          draft.name = draft.name.slice(0, 43) + tx(" copy");
+          { const suffix = tx(" copy"); draft.name = draft.name.slice(0, 48 - suffix.length) + suffix; }
           refresh();
           break;
         case "delete":
