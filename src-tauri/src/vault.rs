@@ -23,9 +23,13 @@ pub struct Note {
     pub trashed: bool,
 }
 
+fn closes_flow(item: &str) -> bool {
+    item.strip_prefix(']').is_some_and(|tail| tail.is_empty() || tail.trim_start().starts_with('#'))
+}
+
 fn continues_value(line: &str) -> bool {
     let item = line.trim();
-    line.starts_with([' ', '\t']) || item == "-" || item.starts_with("- ") || item == "]"
+    line.starts_with([' ', '\t']) || item == "-" || item.starts_with("- ") || closes_flow(item)
 }
 
 impl Note {
@@ -105,12 +109,24 @@ impl Note {
         let rest = lines.filter(|line| {
             let item = line.trim();
             !item.is_empty() && !item.starts_with('#')
-        }).take_while(|line| continues_value(line)).map(|line| {
-            let item = line.trim();
-            item.strip_prefix("- ").unwrap_or(item)
-        });
+        }).take_while(|line| continues_value(line)).map(str::trim);
+        let first = first.trim();
+        let last = rest.clone().last().unwrap_or(first);
+        let flow = first.starts_with('[') && (last.ends_with(']') || closes_flow(last));
+        let first = if flow { &first[1..] } else { first };
         std::iter::once(first).chain(rest)
-            .flat_map(|line| line.trim().trim_start_matches('[').trim_end_matches(']').split(','))
+            .flat_map(|item| {
+                let value = if let Some(tag) = item.strip_prefix("- ") {
+                    tag
+                } else if flow && closes_flow(item) {
+                    ""
+                } else if flow {
+                    item.strip_suffix(']').unwrap_or(item)
+                } else {
+                    item
+                };
+                value.split(',')
+            })
             .map(|t| t.trim().trim_start_matches('#').to_string())
             .filter(|t| !t.is_empty())
             .collect()
@@ -686,6 +702,30 @@ mod tests {
             v.set_tags(i, &tags).unwrap();
             assert_eq!(v.notes[i].serialize(), "---\ntags: a, b, new\nx: keep\n---\nBody");
         }
+    }
+
+    #[test]
+    fn add_tag_preserves_block_item_brackets() {
+        let root = tmp("bracket-tags");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        v.notes[i].front = "---\ntags:\n- project[1]\n- [[ref]]\n---\n".into();
+        let mut tags = v.notes[i].tags();
+        tags.push("new".into());
+        v.set_tags(i, &tags).unwrap();
+        assert_eq!(v.notes[i].tags(), ["project[1]", "[[ref]]", "new"]);
+    }
+
+    #[test]
+    fn clear_flow_tags_with_commented_closing_bracket() {
+        let root = tmp("flow-comment");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        let n = &mut v.notes[i];
+        (n.front, n.body) = split_front("---\ntags: [\n  a,\n  b\n] # end\nx: keep\n---\nBody");
+        assert_eq!(n.tags(), ["a", "b"]);
+        n.front_set("tags", None);
+        assert_eq!(n.serialize(), "---\nx: keep\n---\nBody");
     }
 
     #[test]
