@@ -393,3 +393,12 @@
 .ag-hint p { margin: 0 0 var(--s2); color: var(--ink-soft); }
 .ag-copy { display: flex; gap: var(--s2); flex-wrap: wrap; }
 .ag-none { padding: var(--s3) 0; }
+
+/* ── Plugins ──────────────────────────────────────────── */
+.plg-sec { display: block; width: calc(100% - var(--s4)); height: 120px; margin: 0 var(--s2); border: 0; border-radius: var(--r-md); background: transparent; color-scheme: light dark; }
+.plg-ver { color: var(--ink-faint); font-size: var(--fs-caption); margin-left: var(--s1); }
+.plg-err { color: var(--danger, #c4453a); }
+.plg-warn { color: var(--accent); }
+.plg-confirm { background: var(--sunken); border-radius: var(--r-md); padding: var(--s3) var(--s4); }
+.plg-confirm p { margin: 0 0 var(--s2); } .plg-confirm ul { margin: 0 0 var(--s3); padding-left: var(--s4); color: var(--ink-soft); }
+.plg-log { margin: 0 0 var(--s3); padding: var(--s3); max-height: 180px; overflow: auto; background: var(--sunken); border-radius: var(--r-md); font: var(--fs-caption)/1.5 var(--code-font, monospace); white-space: pre-wrap; }

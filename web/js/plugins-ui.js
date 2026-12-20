@@ -1,0 +1,103 @@
+// Plugins: Settings page and sidebar sections.
+import { icon } from "./icons.js";
+import { plugins, setState, reload, pluginLog, pluginSections, pluginsDir, scaffold } from "./plugins.js";
+import { invoke } from "@tauri-apps/api/core";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const PLAIN = {
+  "notes.read": "Read your notes",
+  "notes.write": "Create, change, move and trash your notes",
+  ui: "Add commands and panels to the app",
+  storage: "Keep its own data",
+  network: "Connect to the internet",
+  process: "Run a program on this computer, with the same access as you have",
+};
+const S = { confirm: null, open: null, dir: "", err: "" };
+
+export function sectionsHtml() {
+  const css = "body{margin:0;font:13px -apple-system,system-ui,sans-serif;color:CanvasText;background:transparent}a{color:inherit}";
+  return pluginSections().map((s) => {
+    const doc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>${css}</style>${s.html}`;
+    return `<div class="section">${esc(s.title)}</div><iframe class="plg-sec" sandbox="" title="${esc(s.title)}" srcdoc="${esc(doc)}"></iframe>`;
+  }).join("");
+}
+
+function settingControl(pl, f, v) {
+  const k = `data-pset="${esc(pl.id)}" data-key="${esc(f.key)}"`;
+  if (f.type === "switch") return `<button class="switch" role="switch" ${k} aria-checked="${!!v}" aria-label="${esc(f.label)}"></button>`;
+  if (f.type === "select") return `<select class="s-input" ${k} aria-label="${esc(f.label)}">${(f.options || []).map(([a, b]) => `<option value="${esc(a)}" ${String(a) === String(v) ? "selected" : ""}>${esc(b)}</option>`).join("")}</select>`;
+  return `<input class="s-input" ${k} type="${f.type === "number" ? "number" : "text"}" value="${esc(v)}" aria-label="${esc(f.label)}" spellcheck="false">`;
+}
+
+export async function pluginsPageHtml() {
+  S.dir = S.dir || (await pluginsDir().catch(() => ""));
+  const list = plugins();
+  let h = `<div class="s-section">Installed</div>`;
+  if (!list.length) h += `<div class="s-block ag-hint"><p>No plugins yet. Plugins are folders you drop into the plugins folder, or create one from a template.</p></div>`;
+  for (const pl of list) {
+    if (pl.error) { h += `<div class="s-row"><div class="s-label">${esc(pl.id)}<span class="s-hint plg-err">${esc(pl.error)}</span></div></div>`; continue; }
+    const perms = pl.permissions.map((p) => `<li>${esc(PLAIN[p] || p)}${p === "network" && pl.network?.length ? `: ${esc(pl.network.join(", "))}` : ""}</li>`).join("");
+    const confirming = S.confirm === pl.id;
+    h += `<div class="s-row plg-row"><div class="s-label">${esc(pl.name)} <span class="plg-ver">${esc(pl.version)}</span><span class="s-hint">${esc(pl.description || "")}${pl.author ? ` · ${esc(pl.author)}` : ""}</span>
+      ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">Changed since you approved it. Review its permissions again.</span>` : ""}</div>
+      <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="Enable ${esc(pl.name)}"></button></div>`;
+    if (confirming) h += `<div class="s-block plg-confirm"><p><b>${esc(pl.name)}</b> asks to:</p><ul>${perms || "<li>Run without any special access</li>"}</ul>
+      <div class="ag-copy"><button class="btn" data-plg-allow="${esc(pl.id)}">Allow and enable</button><button class="btn quiet" data-plg-cancel>Cancel</button></div></div>`;
+    if (pl.enabled && !pl.needsApproval) {
+      const cfg = pl.settings?.length ? await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) : {};
+      for (const f of pl.settings || []) h += `<div class="s-row sub"><div class="s-label">${esc(f.label)}</div>${settingControl(pl, f, cfg[f.key] ?? f.default)}</div>`;
+      const open = S.open === pl.id;
+      h += `<div class="s-row sub"><div class="s-label"><button class="btn quiet" data-plg-log="${esc(pl.id)}">${open ? "Hide log" : "Show log"}</button></div></div>`;
+      if (open) h += `<pre class="plg-log">${esc(pluginLog(pl.id).map((l) => new Date(l.at).toLocaleTimeString() + "  " + l.text).join("\n") || "Nothing logged yet.")}</pre>`;
+    }
+  }
+  h += `<div class="s-section">Develop</div>
+    <div class="s-row"><div class="s-label">Plugins folder<span class="s-hint s-path">${esc(S.dir)}</span></div><button class="btn quiet" data-plg-reload>Reload</button></div>
+    <div class="s-row"><div class="s-label">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></div><button class="btn" data-plg-new>New plugin…</button></div>
+    ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
+    <div class="s-block"><p class="s-hint">Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: <code>docs/plugins.md</code> in the repository.</p></div>`;
+  return h;
+}
+
+export function wirePluginsPage(root, rerender, { ask }) {
+  root.addEventListener("click", async (e) => {
+    const t = e.target.closest("[data-plg-toggle]");
+    if (t) {
+      const pl = plugins().find((p) => p.id === t.dataset.plgToggle);
+      if (!pl) return;
+      if (pl.enabled && !pl.needsApproval) { await setState(pl.id, false, pl.granted); S.confirm = null; }
+      else S.confirm = pl.id;
+      return rerender();
+    }
+    const a = e.target.closest("[data-plg-allow]");
+    if (a) { const pl = plugins().find((p) => p.id === a.dataset.plgAllow); S.confirm = null; await setState(pl.id, true, pl.permissions); return rerender(); }
+    if (e.target.closest("[data-plg-cancel]")) { S.confirm = null; return rerender(); }
+    const lg = e.target.closest("[data-plg-log]");
+    if (lg) { S.open = S.open === lg.dataset.plgLog ? null : lg.dataset.plgLog; return rerender(); }
+    if (e.target.closest("[data-plg-reload]")) { await reload(); return rerender(); }
+    const nw = e.target.closest("[data-plg-new]");
+    if (nw) {
+      const name = await ask(nw, "Plugin name");
+      if (!name) return;
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      try { S.err = ""; await scaffold(id || "my-plugin", name); } catch (x) { S.err = String(x); }
+      return rerender();
+    }
+  });
+  root.addEventListener("change", async (e) => {
+    const c = e.target.closest("[data-pset]");
+    if (!c || c.matches("button")) return;
+    const v = c.type === "number" ? Number(c.value) : c.value;
+    await invoke("plugins_settings_set", { id: c.dataset.pset, key: c.dataset.key, value: v }).catch((x) => { S.err = String(x); });
+    await reload();
+    rerender();
+  });
+  root.addEventListener("click", async (e) => {
+    const c = e.target.closest("button[data-pset]");
+    if (!c) return;
+    const v = c.getAttribute("aria-checked") !== "true";
+    await invoke("plugins_settings_set", { id: c.dataset.pset, key: c.dataset.key, value: v }).catch((x) => { S.err = String(x); });
+    await reload();
+    rerender();
+  });
+}

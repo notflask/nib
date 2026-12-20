@@ -8,6 +8,8 @@ import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon } from "./glyphs.js
 import { THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
+import * as plg from "./plugins.js";
+import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { initAgents, agentsPageHtml, wireAgentsPage } from "./agents.js";
 
 const $ = (id) => document.getElementById(id);
@@ -153,6 +155,7 @@ function renderNav() {
       }
     }
   }
+  h += sectionsHtml();
   h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
   const active = document.activeElement?.dataset?.secInput;
   const pos = active ? document.activeElement.selectionStart : 0;
@@ -359,6 +362,7 @@ async function openNote(id, { push = true } = {}) {
   }
   renderList();
   renderChrome();
+  plg.emit("note-opened", { id });
   document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   $("scroller").scrollTop = 0;
 }
@@ -374,6 +378,7 @@ function flush() {
       upsert(await api.write(id, body));
       setState("Saved");
       renderList();
+      plg.emit("note-saved", { id });
     } catch (e) {
       S.dirty = true;
       setState("Save failed");
@@ -491,15 +496,30 @@ async function pickVault() {
   await showFirstOrEmpty();
 }
 
+// While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
+// instead of re-wrapping text on every animation frame; the pane just clips the edge.
+function freezePane(delta) {
+  const sc = $("scroller"), pane = sc.parentElement;
+  if (!delta || document.documentElement.dataset.motion === "off") return requestAnimationFrame(() => editor?.view.requestMeasure());
+  sc.style.flex = "none"; sc.style.width = sc.offsetWidth + delta + "px"; pane.style.overflow = "hidden";
+  clearTimeout(freezePane.t);
+  freezePane.t = setTimeout(() => { sc.style.flex = ""; sc.style.width = ""; pane.style.overflow = ""; editor?.view.requestMeasure(); }, 240);
+}
+
 function toggleFocus() {
-  const on = $("app").classList.toggle("focus");
+  const app = $("app");
+  const w = ($("sidebar-col")?.offsetWidth ?? document.querySelector(".sidebar").offsetWidth) * (app.classList.contains("no-sidebar") ? 0 : 1) + document.querySelector(".list").offsetWidth + 1;
+  const on = app.classList.toggle("focus");
+  freezePane(on ? w : -w);
   $("btn-focus").innerHTML = icon(on ? "focusIn" : "focusOut");
   $("btn-focus").setAttribute("aria-label", on ? "Show sidebar and list" : "Focus on the editor");
-  requestAnimationFrame(() => editor?.view.requestMeasure());
 }
 
 function toggleSidebar() {
-  const off = $("app").classList.toggle("no-sidebar");
+  const app = $("app");
+  const w = app.classList.contains("focus") ? 0 : document.querySelector(".sidebar").offsetWidth;
+  const off = app.classList.toggle("no-sidebar");
+  freezePane(off ? w : -w);
   $("btn-sidebar").innerHTML = icon("sidebar");
   localStorage.setItem("sidebar", off ? "off" : "on");
 }
@@ -525,7 +545,7 @@ function paletteItems(q) {
     { id: "sidebar", title: "Toggle sidebar", hint: "⌘\\", icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: "Focus on the editor", hint: "⌘.", icon: "focusOut", run: toggleFocus },
     { id: "vault", title: "Open vault folder…", hint: "Vault", icon: "folder", run: pickVault },
-  ].filter(Boolean).filter((c) => !q || c.title.toLowerCase().includes(q));
+  ].filter(Boolean).concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, hint: c.plugin, icon: "puzzle", run: c.run }))).filter((c) => !q || c.title.toLowerCase().includes(q));
   const notes = S.notes
     .filter((n) => !n.trashed && (!q || n.title.toLowerCase().includes(q)))
     .sort((a, b) => b.modified - a.modified)
@@ -575,6 +595,7 @@ const CATS = [
   ...EXTRA_CATS,
   { id: "files", label: "Files", icon: "folder" },
   { id: "agents", label: "Agents", icon: "bot" },
+  { id: "plugins", label: "Plugins", icon: "puzzle" },
   { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
   { id: "about", label: "About", icon: "info" },
 ];
@@ -702,6 +723,10 @@ function renderSettings({ animate = false } = {}) {
   } else {
     title = catOf(PREF.cat).label;
     html = ROWS.filter((r) => r.cat === PREF.cat && (!r.when || r.when(cur))).map((r) => rowHtml(r, cur)).join("");
+    if (PREF.cat === "plugins") {
+      const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
+      pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = h; });
+    }
     if (PREF.cat === "agents") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
       agentsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "agents" && !PREF.q.trim()) body.innerHTML = h; });
@@ -745,6 +770,7 @@ const settingsOpen = () => !$("settings").hidden && !$("settings").classList.con
 
 function wireSettings() {
   wireAgentsPage($("settings-body"), () => renderSettings());
+  wirePluginsPage($("settings-body"), () => renderSettings(), { ask: askText });
   $("settings-close").innerHTML = icon("close");
   $("pref-search-icon").innerHTML = icon("search", 16);
   $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
@@ -983,6 +1009,35 @@ async function syncExternal() {
   }
 }
 
+// Small text prompt anchored to a button (menu with one input).
+function askText(anchor, placeholder) {
+  return new Promise((resolve) => {
+    let done = false;
+    showMenu(anchor, [{ input: placeholder, onSubmit: (v) => { done = true; resolve(v); } }], { align: "right", width: 220 });
+    const watch = setInterval(() => { if (!$("menu")) { clearInterval(watch); if (!done) resolve(null); } }, 120);
+  });
+}
+
+const pluginHost = {
+  listNotes: async () => S.notes.filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags, status: n.status, pinned: n.pinned, modified: n.modified })),
+  searchNotes: async (q) => (await api.list(q)).filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags })),
+  readNote: async (id) => { const o = await api.read(id); return { meta: o.meta, body: o.body }; },
+  createNote: async (o) => {
+    const m = await api.create(o.folder || "", o.title || null);
+    if (o.body) await api.write(m.id, String(o.body));
+    if (o.tags?.length) await api.setTags(m.id, o.tags.map(String));
+    await refreshAll();
+    return byId(m.id);
+  },
+  appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(); },
+  updateNote: async (id, body) => { await api.write(id, body); await syncExternal(); },
+  moveNote: async (id, folder) => { await api.moveNote(id, folder); await refreshAll(); },
+  trashNote: async (id) => { await api.trash(id); await refreshAll(); },
+  setTags: async (id, tags) => { upsert(await api.setTags(id, tags)); await refreshAll(); },
+  toast: (m) => { setState(m); setTimeout(() => setState("Saved"), 2500); },
+  confirm: async (m) => window.confirm(m),
+};
+
 // Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
 async function tagMenu() {
   const m = byId(S.current);
@@ -1062,6 +1117,8 @@ async function boot() {
   });
   wire();
   wireSettings();
+  plg.initPlugins(pluginHost).then(() => { renderNav(); });
+  plg.onPluginsChanged(() => renderNav());
   initAgents({ openNote: (id) => openNote(id), onChanged: syncExternal, openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
@@ -1176,6 +1233,24 @@ async function selftest() {
   await openNote(id);
 
   // settings window
+  { // perf: typing into a 5,000-line note, and sidebar toggle
+    await newNote(); await sleep(200);
+    editor.setDoc(Array.from({ length: 5000 }, (_, i) => `Line ${i} with some **bold** text and a [[link]] to check the parser${i % 3 ? "" : "\n"}`).join("\n"));
+    await sleep(400);
+    const v = editor.view; v.dispatch({ selection: { anchor: v.state.doc.line(2500).from } });
+    const t0 = performance.now();
+    let sync = 0;
+    for (let i = 0; i < 40; i++) { const a = performance.now(); v.dispatch({ changes: { from: v.state.selection.main.head, insert: "x" }, selection: { anchor: v.state.selection.main.head + 1 } }); sync += performance.now() - a; await new Promise((r) => requestAnimationFrame(r)); }
+    const per = (performance.now() - t0) / 40;
+    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included)`, per < 24);
+    S.dirty = false;
+    const f0 = []; let last = performance.now(); let run = true;
+    const tick = () => { const n = performance.now(); f0.push(n - last); last = n; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick); toggleSidebar(); await sleep(400); toggleSidebar(); await sleep(400); run = false;
+    const worst = Math.max(...f0);
+    check(`sidebar toggle: worst frame ${worst.toFixed(0)} ms`, worst < 60);
+    await newNote(); await sleep(200); editor.focus();
+  }
   await openSettings();
   await sleep(250);
   { // tag button opens a popover with an input
@@ -1190,7 +1265,7 @@ async function selftest() {
     const line = document.querySelector(".cm-line")?.getBoundingClientRect();
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
-  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 9);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 10);
   document.querySelector('[data-cat="fonts"]').click();
   await sleep(100);
   check("category switch shows Fonts rows", $("pref-title").textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));

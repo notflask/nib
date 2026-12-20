@@ -129,7 +129,7 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --t-instant: 90ms;
   --t-fast: 140ms;
-  --t-base: 220ms;
+  --t-base: 180ms;
   --t-slow: 360ms;
 }
 

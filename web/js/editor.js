@@ -132,7 +132,7 @@ function inlineCodePills() {
       for (let i = doc.lineAt(from).number; i <= doc.lineAt(to).number; i++) {
         const l = doc.line(i);
         const m = /^(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/.exec(l.text);
-        if (m) out.push(Decoration.line({ attributes: { style: `padding-left: calc(var(--s4) + ${m[0].length}ch) !important; text-indent: -${m[0].length}ch` } }).range(l.from));
+        if (m) out.push(Decoration.line({ attributes: { style: `padding-left: ${m[0].length}ch !important; text-indent: -${m[0].length}ch` } }).range(l.from));
       }
     }
     return Decoration.set(out, true);
