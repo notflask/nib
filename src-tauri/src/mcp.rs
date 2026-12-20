@@ -845,7 +845,18 @@ fn proxy(mut stream: TcpStream, s: &Settings, sid: &mut String, line: &str) -> R
     }
     Ok(body)
 }
+// Legacy configs must be reinstalled. Never silently upgrade a missing
+// client token to the UI's master credential.
+fn stdio_agent(s: &Settings, token: Option<&str>) -> Result<String> {
+    let token = token.ok_or("Missing NOTES_MCP_TOKEN. Reinstall Notes in the client.")?;
+    s.clients
+        .iter()
+        .find(|(_, value)| value.as_str() == token)
+        .map(|(id, _)| id.clone())
+        .ok_or_else(|| "Unknown client credential".into())
+}
 pub fn stdio() -> Result<()> {
+    let credential = std::env::var("NOTES_MCP_TOKEN").ok();
     let mut log = Log::default();
     let mut sid = String::new();
     let mut vault = None;
@@ -868,14 +879,8 @@ pub fn stdio() -> Result<()> {
             continue;
         }
         let mut s = Settings::load()?;
-        if let Some(token) = std::env::var_os("NOTES_MCP_TOKEN") {
-            s.token = token
-                .into_string()
-                .map_err(|_| "Invalid client credential")?;
-            if !s.clients.values().any(|t| t == &s.token) {
-                return Err("Unknown client credential".into());
-            }
-        }
+        let agent = stdio_agent(&s, credential.as_deref())?;
+        s.token = s.clients[&agent].clone();
         if vault.is_none() {
             if let Ok(stream) = verified(&s) {
                 let body = match proxy(stream, &s, &mut sid, &line) {
@@ -902,12 +907,7 @@ pub fn stdio() -> Result<()> {
         }
         if let Some(v) = &mut vault {
             v.rescan(None);
-            let agent = s
-                .clients
-                .iter()
-                .find(|(_, t)| *t == &s.token)
-                .map_or(MASTER, |(id, _)| id);
-            let reply = handle(v, &s, &mut log, line.as_bytes(), &sid, agent);
+            let reply = handle(v, &s, &mut log, line.as_bytes(), &sid, &agent);
             if let Some(key) = reply.session {
                 sid = key
             }
@@ -1116,6 +1116,14 @@ mod tests {
     }
     fn call(name: &str, args: V) -> String {
         rpc("tools/call", json!({"name":name,"arguments":args}))
+    }
+    #[test]
+    fn stdio_cannot_inherit_master() {
+        let mut s = settings();
+        s.clients.insert("cursor".into(), "secret".into());
+        assert!(stdio_agent(&s, None).is_err());
+        assert!(stdio_agent(&s, Some(&s.token)).is_err());
+        assert_eq!(stdio_agent(&s, Some("secret")).unwrap(), "cursor");
     }
     #[test]
     fn token_beats_claimed_name() {
