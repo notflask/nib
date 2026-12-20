@@ -159,17 +159,28 @@ function folderChoices(run) {
   }));
 }
 
-function createItems(anchor, folder) {
-  const prompt = parent => showMenu(anchor, [
+function notebookPrompt(anchor, parent = "") {
+  showMenu(anchor, [
     { head: folderLabel(parent) },
     { input: "Notebook name", onSubmit: name => changeFolder(null, joinFolder(parent, name)) },
   ]);
+}
+
+function renameNotebook(anchor, folder) {
+  showMenu(anchor, [{ input: "Notebook name", onSubmit: name => changeFolder(folder, joinFolder(parentOf(folder), name)) }]);
+  const input = document.querySelector("#menu input");
+  input.value = leaf(folder);
+  input.select();
+}
+
+function createItems(anchor, folder) {
+  const prompt = parent => notebookPrompt(anchor, parent);
   return [
-    { label: "New notebook", icon: icon("plus"), run: () => prompt("") },
+    { shortcut: "book", label: "New notebook", icon: icon("plus"), run: () => prompt("") },
     { label: "New sub-notebook", icon: icon("notebook"), run: () => {
       if (folder) prompt(folder);
       else if (S.folders.length) showMenu(anchor, [{ head: "Choose parent notebook" }, ...folderChoices(prompt)]);
-      else showMenu(anchor, [{ head: "Create a parent notebook first" }, { label: "New notebook", run: () => prompt("") }]);
+      else showMenu(anchor, [{ head: "Create a parent notebook first" }, { shortcut: "book", label: "New notebook", run: () => prompt("") }]);
     }},
   ];
 }
@@ -178,12 +189,7 @@ function manageItems(anchor, folder) {
   return [
     ...createItems(anchor, folder),
     { sep: true },
-    { label: "Rename…", icon: icon("edit"), run: () => {
-      showMenu(anchor, [{ input: "Notebook name", onSubmit: name => changeFolder(folder, joinFolder(parentOf(folder), name)) }]);
-      const input = document.querySelector("#menu input");
-      input.value = leaf(folder);
-      input.select();
-    }},
+    { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
     { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ folder }) },
     { label: "Delete notebook…", icon: icon("trash"), run: () => showMenu(anchor, [
       { head: folderLabel(folder) },
@@ -412,6 +418,7 @@ function closeMenu() {
   const c = menuClosed; menuClosed = null; c?.();
   const a = menuAnchor; menuAnchor = null;
   if (a?.isConnected && !document.activeElement?.closest?.("input, .cm-editor")) a.focus?.({ preventScroll: true });
+  if (a && navKeys.zone === "menu" && settings.get().vimNavigation) zoneFocus(settingsOpen() ? "prefs" : "list");
 }
 
 /** items: { label, icon?, checked?, run } | { sep: true } | { input: placeholder, onSubmit(value) } */
@@ -425,7 +432,7 @@ function showMenu(anchor, items, opts = {}) {
   m.innerHTML = items.map((it, i) => it.sep ? `<div class="menu-sep"></div>`
     : it.head ? `<div class="menu-head">${esc(it.head)}</div>`
     : it.input ? `<div class="menu-input"><input data-i="${i}" aria-label="${esc(it.input)}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
-    : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
+    : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.shortcut ? keysHtml(actionKeys(it.shortcut)) : ""}${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
   if (opts.width) m.style.minWidth = opts.width + "px";
   document.body.appendChild(m);
   m.querySelector(".checked")?.scrollIntoView({ block: "center" });
@@ -786,7 +793,7 @@ async function toggleTrash() {
   const m = S.current != null ? byId(S.current) : null;
   if (!m) return;
   await flush();
-  if (m.trashed) await api.restore(m.id); else await api.trash(m.id);
+  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; }
   await refreshAll();
   await showFirstOrEmpty();
 }
@@ -816,12 +823,14 @@ function setMode(m) {
   else editor.focus();
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
   if (m !== "preview") editor.focus();
+  else if (settings.get().vimNavigation) zoneFocus("edit");
 }
 
 async function pickVault() {
   await flush();
   const p = await api.pickVault();
   if (!p) return null;
+  lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.hpos = -1;
   PREF.vault = p;
   await refreshAll();
@@ -843,10 +852,12 @@ function toggleFocus() {
   const app = $("app");
   const w = ($("sidebar-col")?.offsetWidth ?? document.querySelector(".sidebar").offsetWidth) * (app.classList.contains("no-sidebar") ? 0 : 1) + document.querySelector(".list").offsetWidth + 1;
   const on = app.classList.toggle("focus");
+  if (on) zoneFocus("edit");
   freezePane(on ? w : -w);
-  document.querySelector(".list").inert = on; document.querySelector(".sidebar").inert = on || app.classList.contains("no-sidebar");
+  document.querySelector(".list").inert = on || app.classList.contains("no-list"); document.querySelector(".sidebar").inert = on || app.classList.contains("no-sidebar");
   $("btn-focus").innerHTML = icon(on ? "focusIn" : "focusOut");
   $("btn-focus").setAttribute("aria-label", on ? "Show sidebar and list" : "Focus on the editor");
+  shortcutTitles();
 }
 
 function toggleSidebar() {
@@ -980,7 +991,7 @@ function tagHints(canAdd) {
   return hints;
 }
 
-function paletteItems(q) {
+function paletteItems(q, notesOnly = false) {
   const trimmed = q.trim();
   const cur = S.current != null ? byId(S.current) : null;
   const canEditCur = !!cur && !cur.trashed;
@@ -988,27 +999,33 @@ function paletteItems(q) {
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
 
-  const cmds = [
-    { id: "new", title: "New note", keys: keysOf(ACTIONS.find((a) => a.id === "new")), icon: "compose", run: newNote },
-    { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: keysOf(ACTIONS.find((a) => a.id === "tags")), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
+  const commands = [
+    { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
+    { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
     { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
-    canEditCur && { id: "tpl", title: "Insert template…", keys: keysOf(ACTIONS.find((a) => a.id === "template")), icon: "template", keepOpen: true, run: () => openTemplates() },
+    canEditCur && { id: "tpl", title: "Insert template…", keys: actionKeys("template"), icon: "template", keepOpen: true, run: () => openTemplates() },
     cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
     canEditCur && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", icon: "pin", run: togglePin },
-    { id: "m-edit", title: "Edit Markdown", keys: keysOf(ACTIONS.find((a) => a.id === "edit")), icon: "code", run: () => setMode("source") },
-    { id: "m-split", title: "Edit and preview", keys: keysOf(ACTIONS.find((a) => a.id === "split")), icon: "split", run: () => setMode("split") },
-    { id: "m-preview", title: "Preview", keys: keysOf(ACTIONS.find((a) => a.id === "preview")), icon: "eye", run: () => setMode("preview") },
-    { id: "settings", title: "Settings…", keys: keysOf(ACTIONS.find((a) => a.id === "settings")), icon: "gear", run: openSettings },
+    { id: "m-edit", title: "Edit Markdown", keys: actionKeys("edit"), icon: "code", run: () => setMode("source") },
+    { id: "m-split", title: "Edit and preview", keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
+    { id: "m-preview", title: "Preview", keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "settings", title: "Settings…", keys: actionKeys("settings"), icon: "gear", run: openSettings },
     { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: "Cycle line numbers", icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
     { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
-    { id: "sidebar", title: "Toggle sidebar", keys: keysOf(ACTIONS.find((a) => a.id === "sidebar")), icon: "sidebar", run: toggleSidebar },
-    { id: "focus", title: "Focus on the editor", keys: keysOf(ACTIONS.find((a) => a.id === "focus")), icon: "focusOut", run: toggleFocus },
+    { id: "sidebar", title: "Toggle sidebar", keys: actionKeys("sidebar"), icon: "sidebar", run: toggleSidebar },
+    { id: "focus", title: "Focus on the editor", keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: "Open vault folder…", icon: "folder", run: pickVault },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
-  ].filter(Boolean)
+  ].filter(Boolean);
+  // Commands with contextual labels or picker callbacks are defined above.
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus"]);
+  const cmds = commands
+    .concat(ACTIONS.filter(a => !contextual.has(a.id))
+      .map(a => ({ id: a.id, title: a.label, icon: "keyboard", run: a.run })))
+    .map(c => ({ ...c, keys: c.keys || actionKeys(c.id) }))
     .concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, sub: c.plugin, icon: "puzzle", run: c.run })))
     .filter((c) => fuzzyMatch(c.title, trimmed).ok)
     .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
@@ -1061,6 +1078,7 @@ function paletteItems(q) {
       run: () => pickNav("nb:" + nb.folder),
     }));
 
+  if (notesOnly) return notes;
   return [...cmds, ...notes, ...tags, ...notebooks];
 }
 
@@ -1335,6 +1353,7 @@ function closePalette({ immediate = false } = {}) {
     P.closeTimer = setTimeout(finish, 140);
   }
   if (from?.isConnected) from.focus?.({ preventScroll: true });
+  if (settings.get().vimNavigation && navKeys.zone === "picker") zoneFocus(settingsOpen() ? "prefs" : "list");
 }
 
 async function runPalette(i, action = "default") {
@@ -1370,25 +1389,40 @@ const readJson = (key) => { try { const v = JSON.parse(localStorage.getItem(key)
 const RESERVED = new Set(["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", "Mod+Y", "Mod+Q", "Mod+W", "Mod+H", "Mod+M"]);
 const HK = { custom: Object.fromEntries(Object.entries(readJson("hotkeys.v1")).filter(([k, v]) => typeof v === "string" && /^[A-Za-z0-9+,.\\[\]\/;'`=-]+$/.test(v) && !RESERVED.has(v))), recording: null, error: "" };
 const ACTIONS = [
+  { id: "paletteAlt", label: "Command palette (alternate)", keys: "Mod+P", always: true, run: () => P.open ? closePalette() : openPalette() },
+  { id: "quick", label: "Quick note switcher", keys: "Mod+Shift+O", run: () => openPalette(q => paletteItems(q, true), "Switch note…") },
+  { id: "global", label: "Search all notes", keys: "Mod+Shift+F", run: () => { pickNav("all"); searchList(); } },
+  { id: "book", label: "New notebook", keys: "Mod+Shift+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
+  { id: "list", label: "Toggle note list", keys: "Mod+Shift+L", run: toggleList },
+  { id: "task", label: "Toggle task checkbox", keys: "Mod+Shift+X", run: toggleTask },
+  { id: "pin", label: "Toggle pin", keys: "Mod+Shift+P", run: togglePin },
+  { id: "move-to", label: "Move to notebook", keys: "Mod+Shift+M", run: () => openMovePicker() },
+  { id: "status-pick", label: "Set status", keys: "Mod+Shift+S", run: () => openStatusPicker() },
+  { id: "addTag", label: "Add tag", keys: "Mod+Shift+A", run: () => tagMenu() },
+  { id: "next", label: "Next note", keys: "Mod+Alt+ArrowDown", run: () => stepNote(1) },
+  { id: "previous", label: "Previous note", keys: "Mod+Alt+ArrowUp", run: () => stepNote(-1) },
+  { id: "toList", label: "Focus note list", keys: isMac ? "Mod+Ctrl+L" : "Mod+Alt+L", run: () => zoneFocus("list") },
+  { id: "toSide", label: "Focus sidebar", keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
+  { id: "toEdit", label: "Focus editor", keys: "Mod+Enter", run: () => zoneFocus("edit") },
   { id: "palette", label: "Command palette", keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: "New note", keys: "Mod+N", run: () => newNote() },
   { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
   { id: "tags", label: "Search tags", keys: "Mod+Shift+T", always: true, run: () => (P.open && P.mode === "tags" ? closePalette() : openTagPicker()) },
-  { id: "save", label: "Save now", keys: "Mod+S", run: () => flush() },
-  { id: "search", label: "Search notes", keys: "Mod+F", run: () => { $("filter").focus(); $("filter").select(); } },
+  { id: "save", label: "Save now", keys: "Mod+S", run: saveNow },
+  { id: "search", label: "Search notes", keys: "Mod+F", run: searchList },
   { id: "edit", label: "Edit", keys: "Mod+1", run: () => setMode("source") },
   { id: "split", label: "Edit and preview", keys: "Mod+2", run: () => setMode("split") },
   { id: "preview", label: "Preview", keys: "Mod+3", run: () => setMode("preview") },
   { id: "sidebar", label: "Hide sidebar", keys: "Mod+\\", run: () => toggleSidebar() },
-  { id: "focus", label: "Focus on the editor", keys: "Mod+.", run: () => toggleFocus() },
+  { id: "focus", label: "Focus on the editor", keys: "Mod+Shift+Enter", run: () => toggleFocus() },
   { id: "back", label: "Go back", keys: "Mod+[", run: () => go(-1) },
   { id: "forward", label: "Go forward", keys: "Mod+]", run: () => go(1) },
   { id: "trash", label: "Move note to Trash", keys: "Mod+Shift+Backspace", run: () => toggleTrash() },
 ];
 const keysOf = (a) => HK.custom[a.id] ?? a.keys;
 const comboOf = (e) => {
-  const k = e.key;
+  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod && !(e.ctrlKey && isMac)) return null; // plain and Option-only keys are for typing
@@ -1396,7 +1430,11 @@ const comboOf = (e) => {
 };
 const prettyKeys = (c) => c.split("+").map((p) => (isMac ? { Mod: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Backspace: "⌫", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p] : { Mod: "Ctrl", Backspace: "Backspace", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p]) ?? p);
 const keysHtml = (c) => prettyKeys(c).map((k) => `<kbd>${esc(k)}</kbd>`).join("");
-const hotHint = (id) => { const a = ACTIONS.find((x) => x.id === id); return a ? prettyKeys(keysOf(a)).join(isMac ? "" : "+") : ""; };
+const actionKeys = id => {
+  const action = ACTIONS.find(a => a.id === id);
+  return action ? keysOf(action) : "";
+};
+const hotHint = id => prettyKeys(actionKeys(id)).join(isMac ? "" : "+");
 const FIXED_KEYS = [["Bold", "Mod+B"], ["Italic", "Mod+I"], ["Open link under cursor", "Mod+click"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, f.group]).concat([["custom", "Other…", "", "Custom"]]);
 const font = (cat, key, label, hint, extra = {}) => [
@@ -1453,6 +1491,7 @@ const ROWS = [
   { cat: "files", label: "Vault folder", type: "vault" },
 
   { cat: "hotkeys", section: "Shortcuts" },
+  { cat: "hotkeys", key: "vimNavigation", label: "Vim navigation", hint: "Use Vim motions outside the editor. Press ? for help.", type: "switch" },
   ...ACTIONS.map((a) => ({ cat: "hotkeys", label: a.label, type: "hotkey", id: a.id })),
   { cat: "hotkeys", section: "Fixed" },
   ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
@@ -1605,6 +1644,7 @@ async function openSettings() {
   const el = $("settings");
   el.classList.remove("out");
   el.hidden = false;
+  if (settings.get().vimNavigation) zoneFocus("prefs");
 }
 function closeSettings() {
   endPreview();
@@ -1621,7 +1661,7 @@ const settingsOpen = () => !$("settings").hidden && !$("settings").classList.con
 function wireHotkeys() {
   const body = $("settings-body");
   const stop = () => { HK.recording = null; HK.error = ""; renderSettings(); };
-  const save = () => localStorage.setItem("hotkeys.v1", JSON.stringify(HK.custom));
+  const save = () => { localStorage.setItem("hotkeys.v1", JSON.stringify(HK.custom)); shortcutTitles(); };
   body.addEventListener("click", (e) => {
     const b = e.target.closest("[data-hk]");
     if (b) { HK.recording = HK.recording === b.dataset.hk ? null : b.dataset.hk; HK.error = ""; renderSettings(); return; }
@@ -1732,6 +1772,337 @@ function showVimMode(mode) {
 }
 
 // ── Wiring ────────────────────────────────────────────────
+// Keyboard focus lives on stable containers. Rows can be replaced during a save.
+const zones = {
+  side: ["sidebar", "Sidebar", "#nav [data-nav]"],
+  list: ["rows", "Notes", "#rows [data-id]"],
+  edit: ["scroller", "Editor"],
+  cats: ["pref-cats", "Categories", "#pref-cats [data-cat]"],
+  prefs: ["settings-body", "Settings", "#settings-body .s-row, #settings-body .theme-card"],
+  picker: ["palette-list", "Picker"],
+  menu: ["menu", "Menu", "#menu .menu-item"],
+};
+const navKeys = { zone: "list", index: 0, pending: "", timer: null };
+let lastTrash = null;
+const clampIndex = (i, length) => Math.max(0, Math.min(i, length - 1));
+const zoneRows = z => zones[z][2] ? [...document.querySelectorAll(zones[z][2])] : [];
+
+function shortcutTitles() {
+  const ids = { sidebar: "sidebar", "sidebar-open": "sidebar", settings: "settings", new: "new", focus: "focus",
+    back: "back", forward: "forward", pin: "pin", tags: "tags" };
+  for (const [btn, action] of Object.entries(ids)) {
+    const el = $("btn-" + btn);
+    el.title = [el.getAttribute("aria-label"), hotHint(action)].join("  ");
+  }
+  for (const el of $("modes").children) el.title = [el.getAttribute("aria-label"), hotHint(el.dataset.mode === "source" ? "edit" : el.dataset.mode)].join("  ");
+  $("filter").title = hotHint("search");
+}
+
+function toggleList() {
+  const app = $("app");
+  if (app.classList.contains("focus")) toggleFocus();
+  document.querySelector(".list").inert = app.classList.toggle("no-list");
+}
+function searchList() {
+  zoneFocus("list");
+  $("filter").focus();
+  $("filter").select();
+}
+async function saveNow() {
+  if (S.current == null) return;
+  await flush();
+  if (S.dirty) return;
+  setState("Saved");
+  if ($("app").matches(".no-sidebar, .focus")) {
+    const notice = document.createElement("span");
+    notice.className = "vim-badge save-notice";
+    notice.setAttribute("role", "status");
+    notice.textContent = $("save-state").textContent;
+    document.querySelector(".save-notice")?.remove();
+    document.body.append(notice);
+    setTimeout(() => notice.remove(), 1200);
+  }
+}
+function toggleTask() {
+  if (S.current == null || byId(S.current)?.trashed) return;
+  const view = editor.view;
+  const line = view.state.doc.lineAt(view.state.selection.main.head);
+  const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
+  if (!match) return;
+  const from = line.from + match[1].length + 1;
+  view.dispatch({ changes: { from, to: from + 1, insert: match[2] === " " ? "x" : " " } });
+}
+
+let requestedNote;
+async function stepNote(delta, absolute = false) {
+  const notes = visible();
+  const i = notes.findIndex(n => n.id === (requestedNote ?? S.current));
+  const next = notes[clampIndex(absolute ? delta : i + delta, notes.length)];
+  if (!next) return;
+  requestedNote = next.id;
+  try { await openNote(next.id); }
+  finally { if (requestedNote === next.id) requestedNote = undefined; }
+}
+
+function paintZone() {
+  const badge = $("zone-badge");
+  if (!badge) return;
+  const { zone, pending } = navKeys;
+  badge.hidden = !settings.get().vimNavigation;
+  document.querySelector(".vim-row")?.classList.remove("vim-row");
+  document.querySelector(".vim-zone")?.classList.remove("vim-zone");
+  if (badge.hidden) return;
+  const host = $(zones[zone][0]);
+  const typing = document.activeElement.matches("textarea,input:not([type=range]),[contenteditable=true]");
+  const mode = zone === "edit" && editor.view.hasFocus && settings.get().vim ? $("vim-badge").textContent : typing ? "INPUT" : "NORMAL";
+  badge.textContent = [mode, zones[zone][1], pending].filter(Boolean).join(" · ");
+  if (typing && zone !== "edit") return;
+  host?.classList.add("vim-zone");
+  if (["side","cats","prefs"].includes(zone)) {
+    const rows = zoneRows(zone);
+    navKeys.index = clampIndex(navKeys.index, rows.length);
+    rows[navKeys.index]?.classList.add("vim-row");
+  }
+}
+function pendingKeys(value = "") {
+  clearTimeout(navKeys.timer);
+  navKeys.pending = value;
+  if (value) navKeys.timer = setTimeout(() => pendingKeys(), 900);
+  paintZone();
+}
+function zoneFocus(zone) {
+  if (zone === "list" || zone === "side") {
+    const app = $("app");
+    if (app.classList.contains("focus")) toggleFocus();
+    if (zone === "list" && app.classList.contains("no-list")) toggleList();
+    if (zone === "side" && app.classList.contains("no-sidebar")) toggleSidebar();
+  }
+  navKeys.zone = zone;
+  navKeys.index = Math.max(0, zoneRows(zone).findIndex(el => el.matches("[aria-current=true],[aria-selected=true]")));
+  const host = $(zones[zone][0]);
+  host.tabIndex = -1;
+  if (zone === "edit" && S.current != null && S.mode !== "preview") editor.focus();
+  else host.focus({ preventScroll: true });
+  pendingKeys();
+  document.querySelector(".vim-row")?.scrollIntoView({ block: "nearest" });
+}
+function wireNavigation() {
+  const badge = document.createElement("div");
+  badge.className = "vim-badge";
+  badge.id = "zone-badge";
+  document.body.append(badge);
+  const track = e => {
+    const el = e.target;
+    if (!settings.get().vimNavigation) return;
+    const z = Object.keys(zones).find(k => $(zones[k][0])?.contains(el))
+      || (el.closest(".list") ? "list" : el.closest(".pane") ? "edit" : el.closest("#settings") ? "prefs" : el.closest("#palette") ? "picker" : null);
+    if (!z) return;
+    if (navKeys.zone !== z) navKeys.index = 0;
+    navKeys.zone = z;
+    const i = zoneRows(z).findIndex(row => row.contains(el));
+    if (i >= 0) navKeys.index = i;
+    pendingKeys();
+  };
+  document.addEventListener("focusin", track);
+  document.addEventListener("pointerdown", track);
+  settings.subscribe((cur, changed) => {
+    if (!("vimNavigation" in changed)) return;
+    if (cur.vimNavigation && settingsOpen()) zoneFocus("prefs");
+    else paintZone();
+  });
+  const observer = new MutationObserver(paintZone);
+  for (const id of ["nav","settings-body","pref-cats","vim-badge"]) observer.observe($(id), { childList: true });
+  paintZone();
+}
+
+function navigationDialog(trash = false) {
+  const id = S.current;
+  if (trash && (!byId(id) || byId(id).trashed)) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "key-help";
+  const title = document.createElement("h3");
+  title.textContent = trash ? "Move this note to Trash?" : "Vim navigation";
+  const body = document.createElement("p");
+  body.textContent = trash ? byId(id).title : [
+    "j / k    Next / previous    ·    gg / G    First / last",
+    "5j    Five rows    ·    Ctrl-d / Ctrl-u    Half page",
+    "h / l    Fold or change zone    ·    Tab / Shift-Tab    Cycle",
+    "Enter / o    Open    ·    /    Search    ·    Esc    Leave input",
+    "n / N    New note / notebook    ·    r    Rename",
+    "p    Pin    ·    m    Move    ·    s    Status    ·    t    Add tag",
+    "dd / x    Trash    ·    u    Restore",
+    "gt / gT    Settings category    ·    Space    Toggle",
+    "Ctrl-w h/j/k/l    Change zone    ·    Ctrl-[    Return to list",
+  ].join("\n");
+  const button = document.createElement("button");
+  button.className = "btn primary";
+  button.textContent = trash ? "Move to Trash" : "Close";
+  button.onclick = () => {
+    dialog.close();
+    if (trash && S.current === id && !byId(id)?.trashed) toggleTrash();
+  };
+  dialog.append(title, body);
+  if (trash) {
+    const cancel = document.createElement("button");
+    cancel.className = "btn quiet";
+    cancel.textContent = "Cancel";
+    cancel.onclick = () => dialog.close();
+    dialog.append(cancel);
+    button.autofocus = true;
+  }
+  dialog.append(button);
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+async function undoTrash() {
+  const id = lastTrash;
+  if (id == null || !byId(id)?.trashed) return;
+  await api.restore(id);
+  lastTrash = null;
+  await refreshAll();
+  if (!visible().some(n => n.id === id)) await pickNav("all");
+  await openNote(id);
+}
+
+function changeZone(dir, wrap = false) {
+  const order = settingsOpen() ? ["cats","prefs"] : ["side","list","edit"];
+  const i = order.indexOf(navKeys.zone) + dir;
+  zoneFocus(order[wrap ? (i + order.length) % order.length : clampIndex(i, order.length)]);
+}
+function adjustPreference(row, dir) {
+  const slider = row?.querySelector("[data-slide]");
+  if (slider) {
+    slider.stepUp(dir);
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  const active = row?.querySelector("[data-set][aria-selected=true]");
+  (dir > 0 ? active?.nextElementSibling : active?.previousElementSibling)?.click();
+}
+function navigationKey(e) {
+  if (!settings.get().vimNavigation || e.metaKey || e.altKey || !$("agents-panel").hidden || themeDraft) return false;
+  const target = e.target.closest ? e.target : document.activeElement;
+  const k = e.key;
+
+  const z = $("menu") ? "menu" : P.open ? "picker"
+    : settingsOpen() ? (navKeys.zone === "cats" ? "cats" : "prefs")
+    : navKeys.zone;
+  const cm = target.closest(".cm-content");
+  const modal = ["picker","menu"].includes(z);
+  const prior = navKeys.pending;
+  if (["Control","Shift","Alt","Meta"].includes(k)) return false;
+  if (prior) pendingKeys();
+  if (prior === "⌃w" && /^[hjkl]$/.test(k)) {
+    changeZone("hk".includes(k) ? -1 : 1);
+    return true;
+  }
+  if (!cm && target.closest("input:not([type=range]),textarea,select,[contenteditable=true]")) {
+    if (k === "Tab" && z === "picker") { zoneFocus("picker"); return true; }
+    if (k !== "Escape" || z === "menu" || target === $("title") || target.closest(".cm-editor")) return false;
+    zoneFocus(z);
+    return true;
+  }
+  if (!modal && e.ctrlKey && k === "w") { pendingKeys("⌃w"); return true; }
+  if (cm) {
+    if (k === "Tab" && settings.get().vim && $("vim-badge").dataset.mode === "normal") {
+      changeZone(e.shiftKey ? -1 : 1, true);
+      return true;
+    }
+    if ((e.ctrlKey && k === "[") || (k === "Escape" && prior === "Esc")) { zoneFocus("list"); return true; }
+    if (k === "Escape") {
+      if ($("app").classList.contains("focus")) toggleFocus();
+      if (!settings.get().vim || $("vim-badge").dataset.mode === "normal") pendingKeys("Esc");
+    }
+    return false;
+  }
+  if (e.ctrlKey && !["d","u"].includes(k)) return false;
+  if (k === "Escape") {
+    if (prior) return true;
+    if (z === "edit") { zoneFocus("list"); return true; }
+    return false;
+  }
+  if (k === "?") { navigationDialog(); return true; }
+  if (k === "Tab") {
+    if (z === "picker") { $("palette-q").focus(); return true; }
+    if (modal) return false;
+    changeZone(e.shiftKey ? -1 : 1, true);
+    return true;
+  }
+  if (k === "/" && z !== "menu") {
+    if (P.open) $("palette-q").focus();
+    else if (settingsOpen()) $("pref-search").focus();
+    else searchList();
+    return true;
+  }
+  if (/^[0-9]$/.test(k)) { pendingKeys((prior + k).slice(-5)); return true; }
+  const count = parseInt(prior, 10) || 1;
+  if (k === "g" && !prior.endsWith("g")) { pendingKeys(prior + k); return true; }
+  if (settingsOpen() && prior.endsWith("g") && (k === "t" || k === "T")) {
+    const i = CATS.findIndex(c => c.id === PREF.cat);
+    setCat(CATS[(i + (k === "t" ? count : -count) % CATS.length + CATS.length) % CATS.length].id);
+    zoneFocus("prefs");
+    return true;
+  }
+  const rows = zoneRows(z);
+  const row = rows[navKeys.index];
+  const host = $(zones[z][0]);
+  const first = k === "g" && prior.endsWith("g");
+  if (first || k === "G" || k === "j" || k === "k" || e.ctrlKey) {
+    const lineHeight = parseFloat(getComputedStyle(host).fontSize);
+    const height = z === "edit" ? lineHeight : (z === "picker" ? host.querySelector(".p-row") : row)?.offsetHeight || host.firstElementChild?.offsetHeight || 1;
+    const step = count * (e.ctrlKey ? Math.max(1, Math.floor(host.clientHeight / height / 2)) : 1);
+    const delta = ["j","d"].includes(k) ? step : -step;
+    const index = i => first ? count - 1 : k === "G" ? (prior ? count - 1 : Infinity) : i + delta;
+    if (z === "list") stepNote(index(0), first || k === "G");
+    else if (z === "picker") { P.index = clampIndex(index(P.index), P.items.length); renderPalette(); }
+    else if (z === "edit") host.scrollTop = first ? 0 : k === "G" ? host.scrollHeight : host.scrollTop + delta * lineHeight;
+    else {
+      navKeys.index = clampIndex(index(navKeys.index), rows.length);
+      const next = rows[navKeys.index];
+      if (z === "menu") next?.focus();
+      else if (z === "cats" && next) setCat(next.dataset.cat);
+      paintZone();
+      document.querySelector(".vim-row")?.scrollIntoView({ block: "nearest" });
+    }
+    return true;
+  }
+  if (k === "Enter" || k === "o" || k === " ") {
+    if (z === "picker") runPalette(P.index, e.shiftKey && k === "Enter" ? "shift" : "default");
+    else if (z === "list") zoneFocus("edit");
+    else if (z === "cats") { row?.click(); zoneFocus("prefs"); }
+    else if (z === "prefs") {
+      const control = row?.querySelector("[data-hk], [data-toggle]") || row?.querySelector("button,input") || row;
+      if (control?.matches("input")) control.focus(); else control?.click();
+    } else if (z === "menu") target.click();
+    else if (z === "side") row?.click();
+    else return false;
+    return true;
+  }
+  if (modal) return false;
+  if (k === "h" || k === "l") {
+    const dir = k === "h" ? -1 : 1;
+    const fold = row?.querySelector(".tree-fold");
+    if (z === "prefs" && row?.querySelector("[data-slide],[data-set]")) adjustPreference(row, dir);
+    else if (fold && (fold.getAttribute("aria-expanded") === "true") === (dir < 0)) fold.click();
+    else changeZone(dir);
+    return true;
+  }
+  if (settingsOpen()) return false;
+  if (k === "d" && prior !== "d") { pendingKeys("d"); return true; }
+  if (k === "x" || k === "d") navigationDialog(true);
+  else if (k === "u") undoTrash();
+  else if (k === "r") {
+    if (z === "side" && row?.dataset.nav.startsWith("nb:")) renameNotebook(row, row.dataset.nav.slice(3));
+    else { $("title").focus(); $("title").select(); }
+  } else {
+    const action = { n: "new", N: "book", p: "pin", m: "move-to", s: "status-pick", t: "addTag" }[k];
+    if (!action) return false;
+    ACTIONS.find(a => a.id === action).run();
+  }
+  return true;
+}
+
 function wire() {
   wireNotebookDrag();
   $("sort-chip").onclick = sortMenu;
@@ -1784,11 +2155,11 @@ function wire() {
     const m = byId(id);
     if (!m) return;
     showMenu(b, [
-      !m.trashed && { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
-      !m.trashed && { label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
-      !m.trashed && { label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
+      !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
+      !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
+      !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
       { sep: true },
-      { label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (S.current !== id) await openNote(id); await toggleTrash(); } },
+      { shortcut: "trash", label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (S.current !== id) await openNote(id); await toggleTrash(); } },
     ].filter(Boolean));
   });
   $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
@@ -1806,15 +2177,15 @@ function wire() {
   $("btn-more").onclick = () => {
     const m = byId(S.current);
     showMenu($("btn-more"), [
-      { label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
-      m && !m.trashed && { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
-      m && !m.trashed && { label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
+      { shortcut: "palette", label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
+      m && !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
+      m && !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
       m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
-      m && !m.trashed && { label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
+      m && !m.trashed && { shortcut: "template", label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
       { sep: true },
-      { label: "Settings…", icon: icon("gear", 15), run: openSettings },
+      { shortcut: "settings", label: "Settings…", icon: icon("gear", 15), run: openSettings },
       m && { sep: true },
-      m && { label: m.trashed ? "Restore from Trash" : "Move to Trash", icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
+      m && { shortcut: "trash", label: m.trashed ? "Restore from Trash" : "Move to Trash", icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
     ].filter(Boolean), { align: "right" });
   };
   $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) setMode(b.dataset.mode); });
@@ -1925,8 +2296,18 @@ function wire() {
   // global keys
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
-    if (HK.recording) return;
-    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    const dialog = document.querySelector(".key-help[open]");
+    if (dialog) {
+      if (e.key === "Escape") { e.preventDefault(); dialog.close(); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const button = e.target.closest?.(".key-help button") || dialog.querySelector(".primary");
+        button.click();
+      }
+      return;
+    }
+    if (navigationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const menuOpen = !!document.getElementById("menu");
     if (e.key === "Escape") {
       if (!$("agents-panel").hidden) return; // its own handler closes it
@@ -1937,10 +2318,12 @@ function wire() {
         closeSettings(); e.preventDefault(); e.stopPropagation(); return;
       }
       if (P.open) { closePalette(); e.preventDefault(); return; }
+      if ($("app").classList.contains("focus")) { toggleFocus(); return; }
     }
     const combo = comboOf(e);
     if (combo) {
       const act = ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (act?.id === "toEdit" && e.target.closest?.(".cm-editor")) return;
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
@@ -2140,6 +2523,8 @@ async function boot() {
     if (settingsOpen() && !PREF.sliding) renderSettings();
   });
   wire();
+  shortcutTitles();
+  wireNavigation();
   wireSettings();
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
@@ -2781,6 +3166,87 @@ async function selftest() {
 
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
   await sleep(900);
+  {
+    settings.set({ vimNavigation: true });
+    const key = (key, extra = {}) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    await applyFilter("");
+    await pickNav("all");
+    zoneFocus("list");
+    const mod = { metaKey: isMac, ctrlKey: !isMac };
+    const task = "- [ ] Example\n";
+    editor.view.dispatch({ changes: { from: 0, insert: task }, selection: { anchor: 3 } });
+    key("x", { ...mod, shiftKey: true });
+    check("task shortcut checks current line", editor.getDoc().startsWith("- [x] Example"));
+    editor.view.dispatch({ changes: { from: 0, to: task.length } });
+    key("s", mod);
+    await S.saving;
+    check("save shortcut flushes immediately", !S.dirty && $("save-state").textContent === "Saved");
+    key("p", mod);
+    check("alternate shortcut opens palette", P.open && P.mode === "command");
+    key("Escape"); key("Escape");
+    key("o", { ...mod, shiftKey: true });
+    check("quick switcher only offers notes", P.open && P.items.length && P.items.every(item => item.group === PALETTE_TEXT.groupNotes));
+    key("Escape"); key("Escape");
+    key("l", { ...mod, shiftKey: true });
+    check("list shortcut hides list", document.querySelector(".list").inert);
+    key("f", mod);
+    check("search reveals hidden list", document.activeElement === $("filter") && !document.querySelector(".list").inert);
+    key("Escape");
+    key("g"); await sleep(1000);
+    check("pending sequence expires", !navKeys.pending);
+
+    key("g"); key("g"); await sleep(160);
+    const notes = visible();
+    check("gg selects first note", S.current === notes[0].id);
+    key("j"); await sleep(160);
+    check("j selects next note", S.current === notes[1].id);
+    key("k"); await sleep(160);
+    check("k selects previous note", S.current === notes[0].id);
+    key("G"); await sleep(160);
+    check("G selects last note", S.current === notes.at(-1).id);
+    key("h"); check("h focuses sidebar", document.activeElement === $("sidebar"));
+    key("l"); check("l focuses list", document.activeElement === $("rows"));
+    key("/");
+    const id = S.current;
+    check("typing stays in search", document.activeElement === $("filter") && key("j") && key("d") && key("d") && !navKeys.pending);
+    key("Escape");
+    const pin = byId(id).pinned;
+    key("p"); await sleep(180);
+    check("p toggles pin", byId(id).pinned !== pin);
+    key("p"); await sleep(180);
+    key("d"); key("d");
+    check("dd waits for confirmation", !!document.querySelector(".key-help[open]") && !byId(id).trashed);
+    key("Enter"); await sleep(350);
+    check("confirmed dd trashes note", byId(id)?.trashed);
+    key("u"); await sleep(350);
+    check("u restores note", S.current === id && !byId(id).trashed);
+    key("5"); key("k"); await sleep(160);
+    check("numeric prefix moves five rows", S.current === visible()[Math.max(0, visible().findIndex(n => n.id === id) - 5)].id);
+    openPalette();
+    check("palette query accepts typing", key("j") && P.index === 0);
+    key("Escape"); key("j");
+    check("palette normal mode moves selection", P.open && P.index === 1);
+    key("Escape");
+    settings.set({ vim: true });
+    zoneFocus("edit");
+    key("w", { ctrlKey: true }); key("h");
+    check("Ctrl-w h leaves editor", document.activeElement === $("rows"));
+    key("l"); key("Escape"); key("Escape");
+    check("double Escape leaves Vim normal mode", document.activeElement === $("rows"));
+    settings.set({ vim: false });
+    await openSettings();
+    setCat("general");
+    key("j"); check("settings j highlights next row", zoneRows("prefs")[1]?.classList.contains("vim-row"));
+    const before = settings.get().transparency;
+    key(" "); check("space toggles setting", settings.get().transparency !== before);
+    key(" ");
+    key("g"); key("t"); check("gt changes category", PREF.cat !== "general");
+    setCat("hotkeys");
+    document.querySelector('[data-hk="new"]').click();
+    key("j"); check("recorder takes priority over Vim", HK.recording === "new" && !navKeys.pending);
+    key("Escape"); closeSettings();
+    settings.set({ vimNavigation: false });
+  }
   await log("DONE");
 }
 
