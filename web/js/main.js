@@ -997,7 +997,7 @@ function paletteItems(q) {
     canEditCur && { id: "tpl", title: "Insert template…", keys: keysOf(ACTIONS.find((a) => a.id === "template")), icon: "template", keepOpen: true, run: () => openTemplates() },
     cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
     canEditCur && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", icon: "pin", run: togglePin },
-    { id: "m-edit", title: "Edit Markdown", keys: keysOf(ACTIONS.find((a) => a.id === "edit")), icon: "code", run: () => setMode("source") },
+    { id: "m-edit", title: "Edit Markdown", keys: keysOf(ACTIONS.find((a) => a.id === "edit")), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: "Edit and preview", keys: keysOf(ACTIONS.find((a) => a.id === "split")), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: "Preview", keys: keysOf(ACTIONS.find((a) => a.id === "preview")), icon: "eye", run: () => setMode("preview") },
     { id: "settings", title: "Settings…", keys: keysOf(ACTIONS.find((a) => a.id === "settings")), icon: "gear", run: openSettings },
@@ -2096,7 +2096,7 @@ async function boot() {
   $("palette-back").innerHTML = icon("arrowLeft", 18);
   $("btn-empty-new").innerHTML = icon("plus", 14) + "New note";
   const [bs, bp, bv] = $("modes").children;
-  bs.innerHTML = icon("code"); bp.innerHTML = icon("split"); bv.innerHTML = icon("eye");
+  bs.innerHTML = icon("edit"); bp.innerHTML = icon("split"); bv.innerHTML = icon("eye");
   if ((flags.sidebar || localStorage.getItem("sidebar")) === "off") $("app").classList.add("no-sidebar");
 
   preview = createPreview($("preview"), {
