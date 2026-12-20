@@ -1,3 +1,4 @@
+mod mcp;
 mod md;
 mod vault;
 
@@ -282,6 +283,13 @@ fn open_url(url: String) {
 }
 
 pub fn run() {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+        if let Err(e) = mcp::stdio() {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let root = default_vault();
     let vault = Vault::load(&root).unwrap_or_else(|e| {
         eprintln!("cannot open vault {}: {e}", root.display());
@@ -289,9 +297,16 @@ pub fn run() {
     });
     tauri::Builder::default()
         .manage(App { vault: Mutex::new(vault) })
+        .setup(|app| {
+            mcp::start(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             vault_path, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
-            rescan, resolve_link, pick_vault, open_url, flags, log
+            rescan, resolve_link, pick_vault, open_url, flags, log,
+            mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
+            mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
+            mcp::agents_install, mcp::agents_uninstall
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
