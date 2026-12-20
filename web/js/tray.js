@@ -12,9 +12,10 @@ let status = null;
 
 const dark = matchMedia("(prefers-color-scheme: dark)");
 function theme() {
-  if (mac) { // menu-bar popups follow the system appearance, like every other menu on macOS
+  if (mac) {
+    // Never call tray_theme here: on macOS Tauri's set_theme is app-wide and would flip the main window's vibrancy.
+    // The popup webview follows the app appearance through prefers-color-scheme.
     document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
-    invoke("tray_theme", { theme: "auto" }).catch(() => {});
     return;
   }
   const cfg = settings.get();
