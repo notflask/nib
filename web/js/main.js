@@ -3,6 +3,7 @@ import { powerActions, powerComplete, powerTests, powerViewTests } from "./edito
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
+import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
@@ -639,6 +640,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   $("title").value = o.meta.title;
   upsert(o.meta);
   editor.setDoc(o.body);
+  telescope.onNoteOpened(id);
   { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
   renderMeta(o.meta);
@@ -721,6 +723,7 @@ function flush() {
 }
 
 function onEdit() {
+  telescope.onDocChanged();
   if (S.patching) return;
   if (S.mode === "split") preview.set(editor.getDoc());
   S.dirty = true;
@@ -819,6 +822,7 @@ async function openWiki(target) {
 
 function setMode(m) {
   S.mode = m;
+  telescope.onModeChanged();
   $("column").dataset.mode = m;
   if (m !== "source") previewNow();
   else { preview?.find?.close(); editor.focus(); }
@@ -970,8 +974,15 @@ function tagHints(canAdd) {
   return hints;
 }
 
+const telescope = createTelescope({
+  getEditor: () => editor, getCurrentNote: () => S.current, getMode: () => S.mode,
+  getScroller: () => $("scroller"), getPreviewEl: () => $("preview"), getOutlineBtn: () => $("btn-outline"),
+  getSettings: () => settings.get(), setTheme: theme => settings.set({ theme }),
+  applyAppearance, byId, openNote, openPalette, vaultTags, notebookTree, notes: () => S.notes,
+});
+
 function paletteItems(q, notesOnly = false) {
-  const trimmed = q.trim();
+  const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
   const canEditCur = !!cur && !cur.trashed;
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -979,6 +990,7 @@ function paletteItems(q, notesOnly = false) {
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
 
   const commands = [
+    ...telescope.extraCommands(),
     { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
@@ -1011,10 +1023,7 @@ function paletteItems(q, notesOnly = false) {
     .filter((c) => fuzzyMatch(c.title, trimmed).ok)
     .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
 
-  const notes = S.notes
-    .filter((n) => !n.trashed && fuzzyMatch(n.title, trimmed).ok)
-    .sort((a, b) => b.modified - a.modified)
-    .slice(0, trimmed ? 25 : 12)
+  const notes = () => telescope.matchNotes(trimmed, fuzzyMatch)
     .map((n) => ({
       id: "n" + n.id,
       iconHtml: n.status ? statusMark(n.status, 16) : undefined,
@@ -1027,9 +1036,9 @@ function paletteItems(q, notesOnly = false) {
       run: () => openNote(n.id),
     }));
 
-  const tags = vaultTags()
+  const tags = (_, limit) => telescope.tags()
     .filter((t) => fuzzyMatch(t.tag, trimmed).ok)
-    .slice(0, trimmed ? 12 : 6)
+    .slice(0, limit)
     .map((t) => ({
       id: "tag:" + t.tag,
       group: PALETTE_TEXT.groupTags,
@@ -1045,9 +1054,9 @@ function paletteItems(q, notesOnly = false) {
       onShiftEnter: canEditCur ? () => addTagToNote(cur.id, t.tag) : null,
     }));
 
-  const notebooks = notebookTree()
+  const notebooks = (_, limit) => telescope.notebooks()
     .filter((nb) => fuzzyMatch(nb.folder, trimmed).ok || fuzzyMatch(nb.name, trimmed).ok)
-    .slice(0, trimmed ? 12 : 6)
+    .slice(0, limit)
     .map((nb) => ({
       id: "nb:" + nb.folder,
       group: PALETTE_TEXT.groupNotebooks,
@@ -1059,8 +1068,10 @@ function paletteItems(q, notesOnly = false) {
       run: () => pickNav("nb:" + nb.folder),
     }));
 
-  if (notesOnly) return notes;
-  return [...cmds, ...notes, ...tags, ...notebooks];
+  if (notesOnly) return notes();
+  return telescope.resolvePalette(q, {
+    commands: () => cmds, notes, tags, notebooks, fuzzyMatch, folderLabel, statusMark, noteHints,
+  }).items;
 }
 
 function openTagPicker({ fromPalette = false } = {}) {
@@ -1235,13 +1246,16 @@ function openStatusPicker({ noteId = S.current, fromPalette = false } = {}) {
 function renderPaletteFooter() {
   const foot = $("palette-foot");
   const cur = P.items[P.index];
+  telescope.onHighlight(cur);
   const hints = cur?.hints || [{ label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   foot.hidden = !hints.length;
   foot.innerHTML = hints.map((h) => `<span class="p-hint"><span>${esc(h.label)}</span><span class="p-hint-keys">${h.keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span></span>`).join("");
+  if (P.provider === paletteItems) telescope.addHints(foot);
 }
 
 function renderPalette() {
   const box = $("palette-list");
+  const query = P.provider === paletteItems ? parsePrefix(P.q).query : P.q;
   if (!P.items.length) {
     box.innerHTML = `<div class="p-empty">${esc(PALETTE_TEXT.empty)}</div>`;
     renderPaletteFooter();
@@ -1259,8 +1273,8 @@ function renderPalette() {
     const fold = c.foldKey ? `<span class="p-fold" aria-expanded="${!S.fold[c.foldKey]}">${icon("chevronDown", 14)}</span>` : "";
     const ico = c.iconHtml ?? icon(c.icon || "notes", 17);
     const labelHtml = c.pill
-      ? `<span class="pill" style="--hue:var(--tag-${c.hue})">${highlightText(c.title, P.q)}</span>`
-      : `<span class="p-title">${highlightText(c.title, P.q)}</span>`;
+      ? `<span class="pill" style="--hue:var(--tag-${c.hue})">${highlightText(c.title, query)}</span>`
+      : `<span class="p-title">${highlightText(c.title, query)}</span>`;
     const subHtml = c.sub ? `<span class="p-sub">${esc(c.sub)}</span>` : "";
     const keysPart = c.keys ? `<span class="p-keys">${keysHtml(c.keys)}</span>` : "";
     const checkPart = c.checked ? `<span class="p-check">${icon("check", 15)}</span>` : "";
@@ -1290,6 +1304,7 @@ function openPalette(opts = {}, legacyPlaceholder) {
   P.closeTimer = null;
   if (!P.open) paletteFrom = document.activeElement;
   P.open = true;
+  telescope.onOpen();
   P.mode = cfg.mode;
   P.provider = cfg.provider;
   P.back = cfg.back;
@@ -1319,6 +1334,7 @@ let paletteFrom = null;
 function closePalette({ immediate = false } = {}) {
   if (!P.open) return;
   P.open = false;
+  telescope.onClose();
   P.back = null;
   const scrim = $("palette");
   const from = paletteFrom;
@@ -2249,7 +2265,8 @@ function wire() {
     const move = (next) => {
       if (!P.items.length) return;
       P.index = Math.max(0, Math.min(P.items.length - 1, next));
-      renderPalette();
+      telescope.moveSelection(P.index);
+      renderPaletteFooter();
       e.preventDefault();
       e.stopPropagation();
     };
@@ -2481,6 +2498,7 @@ async function boot() {
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
+  telescope.init();
   // split: keep both panes at the same relative scroll position
   {
     const ed = editor.view.scrollDOM, pv = $("preview");
@@ -2570,6 +2588,9 @@ async function selftest() {
   check("rename", byId(S.current)?.title === "Self test");
   // edge cases: taken name keeps the old title, odd characters become safe
   const selfId = S.current;
+  await telescopeSelftest({ check, sleep, telescope, openPalette, closePalette, openNote, setMode,
+    getEditor: () => editor, getSettings: () => settings.get(), P, noteId: selfId });
+  await openNote(selfId);
   $("title").value = "Editor showcase";
   await commitTitle();
   check("rename to a taken title is refused", byId(selfId)?.title === "Self test" && $("title").value === "Self test");

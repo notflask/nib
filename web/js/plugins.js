@@ -8,16 +8,17 @@ const API_VERSION = 1;
 const NEED = {
   "notes.list": "notes.read", "notes.search": "notes.read", "notes.read": "notes.read",
   "notes.create": "notes.write", "notes.append": "notes.write", "notes.update": "notes.write", "notes.move": "notes.write", "notes.trash": "notes.write", "notes.setTags": "notes.write",
-  "ui.addCommand": "ui", "ui.addSidebarSection": "ui", "ui.sectionHtml": "ui", "ui.toast": "ui", "ui.confirm": "ui",
+  "ui.addCommand": "ui", "ui.addSidebarSection": "ui", "ui.sectionHtml": "ui", "ui.addPaletteSource": "ui", "ui.updatePaletteSource": "ui", "ui.toast": "ui", "ui.confirm": "ui",
   "storage.get": "storage", "storage.set": "storage", "storage.delete": "storage",
   "net.fetch": "network",
   "settings.get": null, "events.on": null, "events.off": null, "log": null,
 };
 
-const P = { list: [], runtimes: new Map(), commands: new Map(), sections: new Map(), procs: new Set(), host: null, logs: new Map(), subs: new Set() };
+const P = { list: [], runtimes: new Map(), commands: new Map(), sections: new Map(), sources: new Map(), procs: new Set(), host: null, logs: new Map(), subs: new Set() };
 export const plugins = () => P.list;
 export const pluginCommands = () => [...P.commands.values()];
 export const pluginSections = () => [...P.sections.values()];
+export const pluginSources = () => [...P.sources.values()];
 export const pluginLog = (id) => P.logs.get(id) || [];
 export const onPluginsChanged = (fn) => { P.subs.add(fn); return () => P.subs.delete(fn); };
 const changed = () => P.subs.forEach((f) => f());
@@ -44,6 +45,31 @@ function bridgeFor(pl, rt) {
     "ui.addCommand": ([c]) => { P.commands.set(pl.id + ":" + c.id, { id: pl.id + ":" + c.id, plugin: pl.name, title: String(c.title), run: () => post(rt, { cmd: c.id }) }); changed(); },
     "ui.addSidebarSection": ([s]) => { P.sections.set(pl.id + ":" + s.id, { id: pl.id + ":" + s.id, plugin: pl.id, sid: s.id, title: String(s.title), html: "" }); post(rt, { render: s.id }); changed(); },
     "ui.sectionHtml": ([sid, html]) => { const s = P.sections.get(pl.id + ":" + sid); if (s) { s.html = html; changed(); } },
+    "ui.addPaletteSource": ([s]) => {
+      if (!s || !s.id) return;
+      const key = pl.id + ":" + s.id;
+      const mapItems = (arr) => (Array.isArray(arr) ? arr : []).map((it) => ({
+        id: key + ":" + it.id,
+        title: String(it.title ?? ""),
+        sub: it.sub != null ? String(it.sub) : pl.name,
+        icon: typeof it.icon === "string" ? it.icon : "puzzle",
+        run: () => post(rt, { sourceRun: s.id, itemId: it.id }),
+      }));
+      P.sources.set(key, { id: key, plugin: pl.name, sid: s.id, title: String(s.title || pl.name), prefix: typeof s.prefix === "string" ? s.prefix.slice(0, 1) : "", items: mapItems(s.items) });
+      changed();
+    },
+    "ui.updatePaletteSource": ([sid, items]) => {
+      const src = P.sources.get(pl.id + ":" + sid);
+      if (!src) return;
+      src.items = (Array.isArray(items) ? items : []).map((it) => ({
+        id: src.id + ":" + it.id,
+        title: String(it.title ?? ""),
+        sub: it.sub != null ? String(it.sub) : pl.name,
+        icon: typeof it.icon === "string" ? it.icon : "puzzle",
+        run: () => post(rt, { sourceRun: sid, itemId: it.id }),
+      }));
+      changed();
+    },
     "ui.toast": ([m]) => P.host.toast(String(m).slice(0, 300)),
     "ui.confirm": ([m]) => P.host.confirm(String(m).slice(0, 300)),
     "storage.get": ([k]) => invoke("plugins_storage_get", { id: pl.id, key: String(k) }),
@@ -131,7 +157,7 @@ function stop(id) {
   if (P.procs.delete(id)) invoke("plugins_proc_stop", { id }).catch(() => {});
   const rt = P.runtimes.get(id);
   if (rt) { rt.frame.remove(); P.runtimes.delete(id); }
-  for (const m of [P.commands, P.sections]) for (const k of [...m.keys()]) if (k.startsWith(id + ":")) m.delete(k);
+  for (const m of [P.commands, P.sections, P.sources]) for (const k of [...m.keys()]) if (k.startsWith(id + ":")) m.delete(k);
   changed();
 }
 

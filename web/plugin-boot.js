@@ -7,6 +7,7 @@ addEventListener("message", (e) => {
   if (d.r) { const p = __p.get(d.r); if (!p) return; __p.delete(d.r); d.err ? p.rej(new Error(d.err)) : p.res(d.v); }
   else if (d.cmd) { const f = __h.get(d.cmd); if (f) Promise.resolve(f(d.args)).catch((x) => __call("log", ["command error:", String(x)])); }
   else if (d.render) { const f = __h.get("sec:" + d.render); if (f) Promise.resolve(f()).then((html) => __call("ui.sectionHtml", [d.render, String(html ?? "")])); }
+  else if (d.sourceRun) { const f = __h.get("src:" + d.sourceRun); if (f) Promise.resolve(f(d.itemId)).catch((x) => __call("log", ["source error:", String(x)])); }
   else if (d.event) { (__ev.get(d.event) || []).forEach((f) => { try { f(d.payload); } catch (x) {} }); }
   else if (d.settings) { __settings = d.settings; (__ev.get("settings") || []).forEach((f) => f(__settings)); }
 });
@@ -14,6 +15,8 @@ const notes = { list: () => __call("notes.list"), search: (q) => __call("notes.s
 const ui = {
   addCommand: ({ id, title, run }) => { __h.set(id, run); return __call("ui.addCommand", [{ id, title }]); },
   addSidebarSection: ({ id, title, render }) => { __h.set("sec:" + id, render); return __call("ui.addSidebarSection", [{ id, title }]); },
+  addPaletteSource: ({ id, title, prefix = "", items = [], onSelect }) => { if (onSelect) __h.set("src:" + id, onSelect); return __call("ui.addPaletteSource", [{ id, title, prefix, items }]); },
+  updatePaletteSource: (id, items) => __call("ui.updatePaletteSource", [id, items]),
   toast: (m) => __call("ui.toast", [String(m)]), confirm: (m) => __call("ui.confirm", [String(m)]),
 };
 const storage = { get: (k) => __call("storage.get", [k]), set: (k, v) => __call("storage.set", [k, v]), delete: (k) => __call("storage.delete", [k]) };
