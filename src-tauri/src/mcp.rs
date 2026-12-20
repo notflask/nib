@@ -25,6 +25,8 @@ pub struct Config {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
+    #[serde(default)]
+    clients: HashMap<String, String>,
     token: String,
     port: u16,
     #[serde(flatten)]
@@ -50,7 +52,8 @@ impl Settings {
         let file = path()?;
         if !file.try_exists().map_err(err)? {
             let s = Self {
-                token: random()?,
+                clients: HashMap::new(),
+            token: random()?,
                 port: 47615,
                 config: Config::default(),
             };
@@ -92,24 +95,13 @@ fn now() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-fn display(name: &str) -> String {
-    let name = name.trim();
-    match name
-        .split('/')
-        .next()
-        .unwrap_or_default()
-        .to_lowercase()
-        .as_str()
-    {
-        "claude-code" | "claude-cli" => "Claude Code",
-        "claude-ai" | "claude-desktop" => "Claude Desktop",
-        n if n.starts_with("codex") => "Codex",
-        "antigravity" | "agy" | "gemini-cli" => "Antigravity",
-        "cursor" => "Cursor",
-        "" => "agent",
-        _ => return name.chars().take(128).collect(),
-    }
-    .into()
+// The UI copy command uses the master credential. This unnamed agent
+// follows only the global write switch.
+const MASTER: &str = "unnamed agent";
+
+fn identity(s: &Settings, auth: &str) -> Option<String> {
+    if authorized(auth, &s.token) { return Some(MASTER.into()); }
+    s.clients.iter().find(|(_, token)| authorized(auth, token)).map(|(id,_)| id.clone())
 }
 
 fn tools() -> V {
@@ -405,21 +397,11 @@ fn handle(
         let p = &r["params"];
         let method = r["method"].as_str().unwrap_or_default();
         let at = now();
-        let mut agent = l
-            .sessions
-            .get_mut(session)
-            .map(|(name, last)| {
-                *last = at;
-                name.clone()
-            })
-            .unwrap_or_else(|| display(ua));
+        let agent = ua.to_string();
+        if let Some((owner,last)) = l.sessions.get_mut(session) {
+            if owner == &agent { *last = at; }
+        }
         if method == "initialize" {
-            agent = display(
-                p["clientInfo"]["name"]
-                    .as_str()
-                    .filter(|n| !n.trim().is_empty())
-                    .unwrap_or(ua),
-            );
             let Ok(key) = random() else {
                 return error(id, -32603, "Session unavailable");
             };
@@ -465,10 +447,7 @@ fn handle(
                 };
                 let write = !matches!(action, "list" | "read" | "search");
                 let denied = s.config.read_only
-                    || s.config
-                        .agents
-                        .iter()
-                        .any(|(n, a)| display(n) == agent && !a.write);
+                    || (agent != MASTER && s.config.agents.get(&agent).is_some_and(|p| !p.write));
                 let mut entry = Entry {
                     id: l.entries.front().map_or(1, |e| e.id.wrapping_add(1)),
                     agent,
@@ -580,9 +559,7 @@ fn request(
     {
         return Err(403);
     }
-    if !authorized(header("Authorization")?.unwrap_or_default(), &s.token) {
-        return Err(401);
-    }
+    let agent = identity(s, header("Authorization")?.unwrap_or_default()).ok_or(401u16)?;
     if header("Transfer-Encoding")?.is_some() {
         return Err(400);
     }
@@ -605,7 +582,7 @@ fn request(
     Ok((
         data,
         header("Mcp-Session-Id")?.unwrap_or_default().into(),
-        header("User-Agent")?.unwrap_or_default().into(),
+        agent,
     ))
 }
 fn serve(
@@ -825,7 +802,11 @@ pub fn stdio() -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let s = Settings::load()?;
+        let mut s = Settings::load()?;
+        if let Some(token) = std::env::var_os("NOTES_MCP_TOKEN") {
+            s.token = token.into_string().map_err(|_| "Invalid client credential")?;
+            if !s.clients.values().any(|t| t == &s.token) { return Err("Unknown client credential".into()); }
+        }
         if vault.is_none() {
             if let Ok(stream) = connect(s.port) {
                 let body = match proxy(stream, &s, &mut sid, &line) {
@@ -852,7 +833,8 @@ pub fn stdio() -> Result<()> {
         }
         if let Some(v) = &mut vault {
             v.rescan(None);
-            let reply = handle(v, &s, &mut log, line.as_bytes(), &sid, "");
+            let agent = s.clients.iter().find(|(_, t)| *t == &s.token).map_or(MASTER, |(id,_)| id);
+            let reply = handle(v, &s, &mut log, line.as_bytes(), &sid, agent);
             if let Some(key) = reply.session {
                 sid = key
             }
@@ -902,6 +884,9 @@ fn binary_found(name: &str) -> bool {
 // None inspects, Some(true) installs and Some(false) removes. Only manage
 // entries pointing to our executable with the stdio argument.
 fn merge(file: &Path, change: Option<bool>) -> Result<bool> {
+    configure(file, change, None)
+}
+fn configure(file: &Path, change: Option<bool>, token: Option<&str>) -> Result<bool> {
     let exe = std::env::current_exe()
         .map_err(err)?
         .to_string_lossy()
@@ -919,7 +904,7 @@ fn merge(file: &Path, change: Option<bool>) -> Result<bool> {
         if change.is_some() && present && !ours {
             return Err("Another server already uses the name notes".into());
         }
-        Ok(change.filter(|install| *install != ours))
+        Ok(change.filter(|install| *install != ours || token.is_some()))
     };
     let output = if file.extension().is_some_and(|x| x == "toml") {
         use toml_edit::{value, Array, DocumentMut, Table};
@@ -949,6 +934,11 @@ fn merge(file: &Path, change: Option<bool>) -> Result<bool> {
             let mut args = Array::new();
             args.push("--mcp");
             t["args"] = value(args);
+            if let Some(token) = token {
+                let mut env = Table::new();
+                env["NOTES_MCP_TOKEN"] = value(token);
+                t["env"] = env.into();
+            }
             servers.insert("notes", t.into());
         } else {
             servers.remove("notes");
@@ -973,7 +963,9 @@ fn merge(file: &Path, change: Option<bool>) -> Result<bool> {
             return Ok(ours);
         };
         if install {
-            servers.insert("notes".into(), json!({"command":exe,"args":["--mcp"]}));
+            let mut entry = json!({"command":exe,"args":["--mcp"]});
+            if let Some(token) = token { entry["env"] = json!({"NOTES_MCP_TOKEN":token}); }
+            servers.insert("notes".into(), entry);
         } else {
             servers.remove("notes");
         }
@@ -1003,15 +995,30 @@ pub fn agents_detect() -> Result<Vec<V>> {
     Ok(clients)
 }
 #[tauri::command]
-pub fn agents_install(client: String) -> Result<String> {
-    merge(&client_path(&client)?, Some(true))?;
+pub fn agents_install(state: State<Server>, client: String) -> Result<String> {
+    let file = client_path(&client)?;
+    let mut guard = state.settings.lock().map_err(err)?;
+    let s = guard.as_mut().map_err(|e| e.clone())?;
+    let mut next = s.clone();
+    let token = random()?;
+    next.clients.insert(client.clone(), token.clone());
+    next.save()?;
+    if let Err(e) = configure(&file, Some(true), Some(&token)) {
+        s.save()?;
+        return Err(e);
+    }
+    *s = next;
     Ok(format!(
         "Notes is configured for {client}. Restart the client to connect."
     ))
 }
 #[tauri::command]
-pub fn agents_uninstall(client: String) -> Result<String> {
+pub fn agents_uninstall(state: State<Server>, client: String) -> Result<String> {
+    let mut guard = state.settings.lock().map_err(err)?;
+    let s = guard.as_mut().map_err(|e| e.clone())?;
     merge(&client_path(&client)?, Some(false))?;
+    s.clients.remove(&client);
+    s.save()?;
     Ok(format!(
         "Notes is unconfigured for {client}. Restart the client to disconnect."
     ))
@@ -1023,6 +1030,7 @@ mod tests {
     fn settings() -> Settings {
         Settings {
             port: 0,
+            clients: HashMap::new(),
             token: random().unwrap(),
             config: Config::default(),
         }
@@ -1032,6 +1040,24 @@ mod tests {
     }
     fn call(name: &str, args: V) -> String {
         rpc("tools/call", json!({"name":name,"arguments":args}))
+    }
+    #[test]
+    fn token_beats_claimed_name() {
+        let mut s = settings();
+        s.clients.insert("cursor".into(), "secret".into());
+        let agent = identity(&s, "Bearer secret").unwrap();
+        assert_eq!(agent, "cursor");
+        s.config.agents.insert(agent.clone(), Permission { write:false });
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(dir.path()).unwrap();
+        let mut l = Log::default();
+        let init = rpc("initialize",json!({"clientInfo":{"name":"fake"}}));
+        let sid = handle(&mut v,&s,&mut l,init.as_bytes(),"",&agent).session.unwrap();
+        for session in ["", &sid] {
+            let r = handle(&mut v,&s,&mut l,call("create_note",json!({"title":"x"})).as_bytes(),session,&agent);
+            assert_eq!(r.body.unwrap()["result"]["isError"], true);
+        }
+        assert!(l.seen.contains_key("cursor"));
     }
     #[test]
     fn switched_vault_rejects_ids() {
@@ -1068,7 +1094,7 @@ mod tests {
         );
         let sid = init.session.unwrap();
         let mut run = |s: &Settings, r: String| {
-            handle(&mut v, s, &mut l, r.as_bytes(), &sid, "other")
+            handle(&mut v, s, &mut l, r.as_bytes(), &sid, "claude-code")
                 .body
                 .unwrap()["result"]
                 .clone()
@@ -1089,7 +1115,7 @@ mod tests {
         s.config.read_only = false;
         s.config
             .agents
-            .insert("Claude Code".into(), Permission { write: false });
+            .insert("claude-code".into(), Permission { write: false });
         assert_eq!(run(&s, create.clone())["isError"], true);
         s.config.agents.clear();
         assert_eq!(
@@ -1113,7 +1139,7 @@ mod tests {
         );
         assert_eq!(Vault::load(dir.path()).unwrap().notes[0].body, "hello!");
         assert_eq!(l.entries.len(), 6);
-        assert_eq!(l.entries[0].agent, "Claude Code");
+        assert_eq!(l.entries[0].agent, "claude-code");
         assert_eq!(l.entries[0].note_id, Some(0));
         assert_eq!(l.entries[0].action, "edit");
     }
@@ -1155,6 +1181,8 @@ mod tests {
                 fs::read_to_string(&file).unwrap().matches("--mcp").count(),
                 1
             );
+            configure(&file, Some(true), Some("private-client")).unwrap();
+            assert!(fs::read_to_string(&file).unwrap().contains("private-client"));
             assert!(!merge(&file, Some(false)).unwrap());
             let raw = fs::read_to_string(&file).unwrap();
             assert!(raw.contains("existing") && !raw.contains("--mcp"));
@@ -1211,7 +1239,7 @@ mod tests {
                 log: Mutex::default(),
             };
             for req in http.incoming().flatten().take(5) {
-                serve(&server, &app, req, |_, e| assert_eq!(e.agent, "Codex")).unwrap()
+                serve(&server, &app, req, |_, e| assert_eq!(e.agent, MASTER)).unwrap()
             }
         });
         let mut sid = String::new();
