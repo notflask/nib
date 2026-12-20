@@ -184,7 +184,7 @@ impl Vault {
         let mut notes = Vec::new();
         walk(root, root, &mut notes)?;
         let trash = root.join(".trash");
-        if trash.is_dir() {
+        if !trash.is_symlink() && trash.is_dir() {
             let mut t = Vec::new();
             walk(&trash, &trash, &mut t)?;
             for mut n in t {
@@ -202,12 +202,9 @@ impl Vault {
             fs::create_dir_all(dir)?;
         }
         // write beside the file, then rename: a crash never leaves a half-written note
-        let tmp = note.path.with_file_name(format!(".{}.tmp", note.title));
-        fs::write(&tmp, note.serialize())?;
-        if let Err(e) = fs::rename(&tmp, &note.path) {
-            let _ = fs::remove_file(&tmp);
-            return Err(e);
-        }
+        let mut tmp = tempfile::NamedTempFile::new_in(note.path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        io::Write::write_all(&mut tmp, note.serialize().as_bytes())?;
+        tmp.persist(&note.path).map_err(|e| e.error)?;
         let m = fs::metadata(&note.path).and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
         note.modified = m;
         note.disk_mtime = m;
@@ -219,6 +216,10 @@ impl Vault {
     }
 
     pub fn create_titled(&mut self, folder: &str, base: &str) -> io::Result<usize> {
+        self.create_with_content(folder, base, "", None)
+    }
+
+    pub fn create_with_content(&mut self, folder: &str, base: &str, body: &str, tags: Option<&[String]>) -> io::Result<usize> {
         let dir = if folder.is_empty() { self.root.clone() } else { self.root.join(folder) };
         fs::create_dir_all(&dir)?;
         let mut base = clean_title(base);
@@ -235,7 +236,7 @@ impl Vault {
             path: dir.join(format!("{title}.md")),
             folder: folder.to_string(),
             title,
-            body: String::new(),
+            body: body.to_owned(),
             front: Vec::new(),
             modified: SystemTime::now(),
             disk_mtime: SystemTime::UNIX_EPOCH,
@@ -243,7 +244,10 @@ impl Vault {
         };
         self.notes.push(note);
         let idx = self.notes.len() - 1;
-        self.save(idx)?;
+        if let Err(e) = self.update_meta(idx, tags, None) {
+            self.notes.pop();
+            return Err(e);
+        }
         Ok(idx)
     }
 
@@ -396,11 +400,18 @@ impl Vault {
     }
 
     pub fn set_pinned(&mut self, idx: usize, pinned: bool) -> io::Result<()> {
-        self.notes[idx].front_set("pinned", pinned.then(|| "true".to_string()));
-        self.save(idx)
+        self.update_meta(idx, None, Some(pinned))
     }
 
     pub fn set_tags(&mut self, idx: usize, tags: &[String]) -> io::Result<()> {
+        self.update_meta(idx, Some(tags), None)
+    }
+
+    pub fn update_meta(&mut self, idx: usize, tags: Option<&[String]>, pinned: Option<bool>) -> io::Result<()> {
+        if let Some(value) = pinned {
+            self.notes[idx].front_set("pinned", value.then(|| "true".to_string()));
+        }
+        let Some(tags) = tags else { return self.save(idx) };
         let clean: Vec<String> = tags
             .iter()
             .map(|t| t.trim().trim_start_matches('#').replace(',', " ").trim().to_string())
