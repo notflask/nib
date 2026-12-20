@@ -292,7 +292,7 @@ function createLightsGarland() {
   function render() {
     if (!host) return;
     const w = Math.max(320, window.innerWidth);
-    const padLeft = 82; // clear macOS window traffic lights
+    const padLeft = typeof __WEB__ !== "undefined" && __WEB__ ? 8 : 82; // clear macOS window traffic lights
     const span = Math.max(200, w - padLeft - 8);
     const count = Math.max(BULB_COUNT_MIN, Math.min(BULB_COUNT_MAX, Math.round(span / BULB_SPACING)));
     const segW = span / count;

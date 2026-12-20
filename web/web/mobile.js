@@ -74,7 +74,9 @@ export function initMobile() {
   const vv = window.visualViewport;
   if (vv) {
     const fit = () => {
-      root.style.setProperty("--app-h", vv.height + "px");
+      // Only follow the visual viewport while the on-screen keyboard is up: otherwise an installed app would stop short of the bottom edge.
+      if (innerHeight - vv.height > 120) root.style.setProperty("--app-h", vv.height + "px");
+      else root.style.removeProperty("--app-h");
       if (vv.offsetTop) window.scrollTo(0, 0);
     };
     vv.addEventListener("resize", fit);

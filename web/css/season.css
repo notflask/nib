@@ -37,7 +37,7 @@
 /* Top-edge Christmas lights garland */
 .season-lights {
   position: fixed;
-  top: 0;
+  top: env(safe-area-inset-top, 0px); /* below the status bar of an installed web app */
   left: 0;
   right: 0;
   height: 36px;

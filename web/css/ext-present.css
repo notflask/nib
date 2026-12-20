@@ -75,3 +75,10 @@
 .pr-slide .pr-content img { object-fit: contain; }
 .pr-slide .pr-content .pv-code-wrap pre.pv-code { overflow: visible; }
 .pr-slide .pr-content .pv-code-wrap { overflow: visible; }
+
+/* Touch screens have no hover and no Esc key: the bar stays visible, with buttons big enough for a finger. */
+@media (hover: none) {
+  .pr-bar { opacity: 1; height: calc(52px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); padding-left: max(var(--s4), env(safe-area-inset-left)); padding-right: max(var(--s4), env(safe-area-inset-right)); bottom: 0; }
+  .pr-btn { width: 44px; height: 44px; }
+  .pr-btn[data-pr="close"] { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+}
