@@ -1,0 +1,84 @@
+.cm-editor .cm-tooltip {
+  background: var(--raised-glass);
+  animation: pop-in var(--t-fast) var(--ease);
+}
+.cm-editor .cm-completionDetail {
+  margin-left: auto;
+  padding-left: var(--s4);
+  color: var(--ink-soft);
+  font-style: normal;
+}
+.cm-editor .power-bar {
+  display: flex;
+  flex-wrap: wrap;
+  padding: var(--s1);
+  color: var(--ink);
+  font: var(--fs-label) var(--font-ui);
+}
+.power-bar button,
+.power-copy {
+  color: var(--ink-soft);
+  border-radius: var(--r-sm);
+  padding: var(--s1) var(--s2);
+  cursor: pointer;
+}
+.power-bar button {
+  min-width: 28px;
+  height: 28px;
+}
+.power-bar button:hover,
+.power-copy:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.power-bar button:focus-visible,
+.power-copy:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.power-bold {
+  font-weight: bold;
+}
+.power-italic {
+  font-style: italic;
+}
+.power-strike,
+.power-done,
+.power-done * {
+  text-decoration: line-through;
+}
+.power-done {
+  opacity: 0.6;
+}
+.power-copy {
+  float: right;
+  background: var(--sunken);
+  font: var(--fs-label) var(--font-ui);
+}
+.cm-editor .power-marker,
+.cm-editor .power-marker * {
+  color: var(--marker) !important;
+}
+.power-NOTE {
+  --alert: var(--status-1);
+}
+.power-TIP {
+  --alert: var(--status-3);
+}
+.power-IMPORTANT {
+  --alert: var(--tag-3);
+}
+.power-WARNING {
+  --alert: var(--status-2);
+}
+.power-CAUTION {
+  --alert: var(--status-4);
+}
+.cm-editor .cm-line.power-alert {
+  box-shadow: inset 3px 0 var(--alert);
+  background: color-mix(in srgb, var(--alert) 9%, transparent);
+}
+.cm-editor .power-alert,
+.cm-editor .power-alert * {
+  color: var(--alert) !important;
+}

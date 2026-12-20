@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nib – Logo Swipe</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;background:#0d0e12;color:#e8e9ee;min-height:100vh;display:flex;flex-direction:column;align-items:center;overflow-x:hidden}
+header{width:100%;max-width:560px;padding:22px 20px 0;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:17px;font-weight:600;letter-spacing:.2px}
+.count{color:#8b8d98;font-variant-numeric:tabular-nums}
+.bar{width:calc(100% - 40px);max-width:520px;height:4px;border-radius:4px;background:#1c1d24;margin:12px 0 0;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff7a45,#ff4d8d);transition:width .3s}
+.stage{position:relative;width:min(88vw,420px);aspect-ratio:1;margin:34px 0 18px;touch-action:none}
+.card{position:absolute;inset:0;border-radius:30px;background:#16171d;box-shadow:0 30px 60px -20px #000c,0 0 0 1px #ffffff10;display:grid;place-items:center;cursor:grab;user-select:none;will-change:transform;transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
+.card.drag{transition:none;cursor:grabbing}
+.card svg{width:78%;height:78%;pointer-events:none;filter:drop-shadow(0 18px 24px #0008)}
+.card .tag{position:absolute;top:16px;font-size:13px;color:#8b8d98;left:20px}
+.stamp{position:absolute;top:22px;padding:4px 12px;border:3px solid;border-radius:10px;font-weight:800;letter-spacing:2px;opacity:0;transform:rotate(-12deg)}
+.stamp.l{right:20px;color:#3ddc97;border-color:#3ddc97;transform:rotate(12deg)}
+.stamp.n{left:20px;color:#ff5a6a;border-color:#ff5a6a}
+.stamp.s{left:50%;top:auto;bottom:22px;color:#4db8ff;border-color:#4db8ff;transform:translateX(-50%)}
+.btns{display:flex;gap:18px;margin-top:6px}
+.btns button{width:64px;height:64px;border-radius:50%;border:0;font-size:26px;cursor:pointer;background:#1b1c23;color:#fff;box-shadow:0 0 0 1px #ffffff14;transition:transform .15s,background .15s}
+.btns button:hover{transform:scale(1.1)}
+.btns .no{color:#ff5a6a}.btns .yes{color:#3ddc97}.btns .star{color:#4db8ff;width:52px;height:52px;align-self:center;font-size:21px}.btns .undo{color:#8b8d98;width:52px;height:52px;align-self:center;font-size:20px}
+.hint{color:#6b6d78;font-size:12.5px;margin:16px 0 30px}
+#end{display:none;width:100%;max-width:980px;padding:10px 20px 60px}
+#end h2{font-size:22px;margin:24px 0 4px}
+#end p{color:#8b8d98;margin-bottom:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px}
+.item{position:relative;background:#14151a;border-radius:20px;padding:12px;box-shadow:0 0 0 1px #ffffff10;text-align:center}
+.item svg{width:100%;height:auto;display:block}
+.item b{display:block;margin-top:8px;font-size:12.5px;color:#aeb0bb;font-weight:500}
+.item .st{position:absolute;top:8px;right:10px;color:#4db8ff}
+.item a{font-size:11.5px;color:#6b6d78;cursor:pointer;text-decoration:underline}
+.row{display:flex;gap:10px;margin:14px 0 4px;flex-wrap:wrap}
+.row button{background:#1f2028;color:#e8e9ee;border:0;border-radius:10px;padding:9px 14px;cursor:pointer;font:inherit}
+.row button:hover{background:#2a2b35}
+</style></head><body>
+<header><h1>Nib · Logo Swipe</h1><span class="count" id="count"></span></header>
+<div class="bar"><i id="prog"></i></div>
+<div id="play" style="display:contents">
+<div class="stage" id="stage"></div>
+<div class="btns"><button class="undo" id="undo" title="Zurück (Z)">↺</button><button class="no" id="no" title="Nein (←)">✕</button><button class="star" id="star" title="Super (↑)">★</button><button class="yes" id="yes" title="Gefällt (→)">♥</button></div>
+<div class="hint">← nein · → gefällt · ↑ Favorit · Z zurück · oder Karte ziehen</div>
+</div>
+<div id="end"></div>
+<script>
+const N=50;
+const GL=[
+ {n:"Feder-Spitze",p:'<path d="M50 13C59 30 70 44 67 63C65.5 71 58 79 50 88C42 79 34.500 71 33 63C30 44 41 30 50 13Z"/>',cut:'<path d="M50 52V88" stroke-width="3.2" stroke-linecap="round"/><circle cx="50" cy="52" r="4.6"/>'},
+ {n:"Tinte",p:'<path d="M50 14C63 33 73 46 73 60A23 23 0 0 1 27 60C27 46 37 33 50 14Z"/>',cut:'<path d="M38 62A12 12 0 0 0 50 74" fill="none" stroke-width="3.5" stroke-linecap="round"/>'},
+ {n:"N Monogramm",p:'<path d="M29 73V27H41L59 56V27H71V73H59L41 44V73Z"/>',cut:''},
+ {n:"Feder",p:'<path d="M74 21C50 21 31 38 27 68L24 80L35 73C62 72 76 50 74 21Z"/>',cut:'<path d="M30 76C42 56 54 42 68 30" fill="none" stroke-width="3" stroke-linecap="round"/>'},
+ {n:"Notizbuch",p:'<rect x="29" y="21" width="42" height="58" rx="7"/>',cut:'<path d="M39 21V79M48 36H62M48 46H62M48 56H56" stroke-width="3" stroke-linecap="round" fill="none"/>'},
+ {n:"Funke",p:'<path d="M50 15C52 37 63 48 85 50C63 52 52 63 50 85C48 63 37 52 15 50C37 48 48 37 50 15Z"/>',cut:''},
+ {n:"Falz-Blatt",p:'<path d="M31 19H56L73 36V81H31Z"/>',cut:'<path d="M56 19V36H73" fill="none" stroke-width="3.2" stroke-linejoin="round"/><path d="M41 54H63M41 64H63" stroke-width="3" stroke-linecap="round"/>'},
+ {n:"Stift",p:'<g transform="rotate(40 50 50)"><path d="M43 14H57V62L50 80L43 62Z"/></g>',cut:'<g transform="rotate(40 50 50)"><path d="M43 24H57" stroke-width="3"/><circle cx="50" cy="72" r="2.2"/></g>'},
+ {n:"Mote",p:'<circle cx="50" cy="50" r="27"/>',cut:'<circle cx="50" cy="50" r="12" /><circle cx="68" cy="31" r="4.500"/>'},
+ {n:"Blätter",p:'<path d="M50 15C74 33 74 67 50 85C26 67 26 33 50 15Z"/>',cut:'<path d="M50 28V85M50 52L62 42M50 64L38 54" stroke-width="3" stroke-linecap="round" fill="none"/>'}
+];
+const ST=["Glas dunkel","Farbverlauf 3D","Papier","Linie","Relief"];
+const PAL=[["#ff8a3d","#ff4d6d"],["#5b8cff","#8b5cff"],["#2fd4a6","#1b8fd9"],["#ffd166","#ef476f"],["#a78bfa","#f472b6"],["#34d399","#065f46"],["#f97316","#7c2d12"],["#38bdf8","#1e3a8a"],["#fb7185","#881337"],["#e5e7eb","#6b7280"]];
+function svg(i){
+ const g=GL[i%10],s=Math.floor(i/10)%5,pal=PAL[(i*7+s*3)%10],[a,b]=pal,u="u"+i+"_";
+ const defs=`<defs>
+ <linearGradient id="${u}bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
+ <linearGradient id="${u}dk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d3a"/><stop offset="1" stop-color="#0b0c12"/></linearGradient>
+ <linearGradient id="${u}pp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e6e2d8"/></linearGradient>
+ <linearGradient id="${u}gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity=".55"/></linearGradient>
+ <linearGradient id="${u}gx" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>
+ <linearGradient id="${u}hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+ <filter id="${u}sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="2.6" flood-color="#000" flood-opacity=".45"/></filter>
+ <filter id="${u}em" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="1.6" stdDeviation="1" flood-color="#fff" flood-opacity=".5"/><feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#000" flood-opacity=".55"/></filter>
+ <clipPath id="${u}c"><rect width="100" height="100" rx="23"/></clipPath></defs>`;
+ let bg,fg,cut,extra="";
+ const gl=g.p, ct=g.cut;
+ if(s==0){bg=`url(#${u}dk)`;extra=`<circle cx="76" cy="20" r="34" fill="${a}" opacity=".35" style="filter:blur(14px)"/><circle cx="22" cy="86" r="30" fill="${b}" opacity=".3" style="filter:blur(16px)"/>`;
+  fg=`<g fill="url(#${u}gl)" filter="url(#${u}sh)" stroke="#fff" stroke-opacity=".5" stroke-width=".8">${gl}</g><g fill="#0b0c12" stroke="#0b0c12" opacity=".75">${ct}</g>`;}
+ else if(s==1){bg=`url(#${u}bg)`;fg=`<g fill="#fff" filter="url(#${u}em)">${gl}</g><g fill="${b}" stroke="${b}" opacity=".85">${ct}</g>`;}
+ else if(s==2){bg=`url(#${u}pp)`;fg=`<g fill="#15161c" filter="url(#${u}sh)">${gl}</g><g fill="#f4f1e8" stroke="#f4f1e8">${ct}</g><circle cx="${74}" cy="${26}" r="0"/>`;extra=`<rect x="0" y="0" width="100" height="100" fill="${a}" opacity=".10"/><circle cx="78" cy="78" r="7" fill="${a}" opacity=".95"/>`;}
+ else if(s==3){bg=`url(#${u}dk)`;fg=`<g fill="none" stroke="url(#${u}gx)" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">${gl}</g><g fill="none" stroke="url(#${u}gx)" stroke-width="2.4" opacity=".9">${ct.replace(/fill="none"/g,'').replace(/<circle/g,'<circle fill="none"')}</g>`;}
+ else {bg=`url(#${u}bg)`;extra=`<rect width="100" height="100" fill="#000" opacity=".12"/>`;
+  fg=`<g fill="url(#${u}pp)" filter="url(#${u}em)">${gl}</g><g fill="${b}" stroke="${b}" opacity=".9">${ct}</g>`;}
+ return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${defs}<g clip-path="url(#${u}c)"><rect width="100" height="100" fill="${bg}"/>${extra}${fg}<rect width="100" height="52" fill="url(#${u}hi)"/></g><rect x=".4" y=".4" width="99.2" height="99.2" rx="22.8" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width=".8"/></svg>`;
+}
+const meta=i=>`#${i+1} · ${GL[i%10].n} · ${ST[Math.floor(i/10)%5]}`;
+let idx=0,votes=JSON.parse(localStorage.getItem("nib.swipe")||"{}"),hist=[];
+const $=id=>document.getElementById(id),stage=$("stage");
+function save(){localStorage.setItem("nib.swipe",JSON.stringify(votes))}
+function render(){
+ $("count").textContent=Math.min(idx+1,N)+" / "+N;$("prog").style.width=(idx/N*100)+"%";
+ stage.innerHTML="";
+ for(let k=Math.min(idx+1,N-1);k>=idx&&k<N;k--){
+  const c=document.createElement("div");c.className="card";c.dataset.i=k;
+  c.innerHTML=svg(k)+`<span class="tag">${meta(k)}</span><span class="stamp l">GEFÄLLT</span><span class="stamp n">NEIN</span><span class="stamp s">FAVORIT</span>`;
+  if(k>idx){c.style.transform="scale(.94) translateY(14px)";c.style.opacity=".6"}
+  else attach(c);
+  stage.appendChild(c);
+ }
+ if(idx>=N)finish();
+}
+function attach(c){
+ let sx=0,sy=0,dx=0,dy=0,on=false;
+ c.onpointerdown=e=>{on=true;sx=e.clientX;sy=e.clientY;c.classList.add("drag");c.setPointerCapture(e.pointerId)};
+ c.onpointermove=e=>{if(!on)return;dx=e.clientX-sx;dy=e.clientY-sy;c.style.transform=`translate(${dx}px,${dy}px) rotate(${dx/18}deg)`;
+  c.querySelector(".l").style.opacity=Math.max(0,dx/110);c.querySelector(".n").style.opacity=Math.max(0,-dx/110);c.querySelector(".s").style.opacity=Math.max(0,-dy/110)};
+ c.onpointerup=()=>{if(!on)return;on=false;c.classList.remove("drag");
+  if(dx>110)vote("y");else if(dx<-110)vote("n");else if(dy<-110)vote("s");
+  else{c.style.transform="";c.querySelectorAll(".stamp").forEach(s=>s.style.opacity=0)}dx=dy=0};
+}
+function vote(v){
+ if(idx>=N)return;const c=stage.querySelector(".card:last-child");
+ votes[idx]=v;hist.push(idx);save();
+ if(c){c.classList.remove("drag");c.style.transform=v=="y"?"translate(140%,0) rotate(24deg)":v=="n"?"translate(-140%,0) rotate(-24deg)":"translate(0,-140%)";c.style.opacity="0"}
+ idx++;setTimeout(render,260);
+}
+function undo(){if(!hist.length)return;idx=hist.pop();delete votes[idx];save();$("end").style.display="none";$("play").style.display="contents";render()}
+function finish(){
+ $("play").style.display="none";$("count").textContent="fertig";$("prog").style.width="100%";
+ const L=[...Array(N).keys()].filter(i=>votes[i]=="y"||votes[i]=="s").sort((a,b)=>(votes[b]=="s")-(votes[a]=="s"));
+ const e=$("end");e.style.display="block";
+ e.innerHTML=`<h2>Deine Auswahl · ${L.length} von ${N}</h2><p>★ = Favorit. Nummern an Claude schicken oder SVG speichern.</p>
+ <div class="row"><button id="again">Nochmal von vorn</button><button id="copy">Nummern kopieren</button></div>
+ <div class="grid">${L.map(i=>`<div class="item">${votes[i]=="s"?'<span class="st">★</span>':''}${svg(i)}<b>${meta(i)}</b><a data-d="${i}">SVG laden</a></div>`).join("")||"<p>Nichts gewählt.</p>"}</div>`;
+ $("again").onclick=()=>{votes={};hist=[];idx=0;save();e.style.display="none";$("play").style.display="contents";render()};
+ $("copy").onclick=()=>{navigator.clipboard.writeText(L.map(i=>"#"+(i+1)+(votes[i]=="s"?"★":"")).join(", "));$("copy").textContent="Kopiert ✓"};
+ e.querySelectorAll("[data-d]").forEach(a=>a.onclick=()=>{const i=+a.dataset.d,u=URL.createObjectURL(new Blob([svg(i).replace("<svg ",'<svg width="1024" height="1024" ')],{type:"image/svg+xml"})),l=document.createElement("a");l.href=u;l.download="nib-logo-"+(i+1)+".svg";l.click()});
+}
+$("yes").onclick=()=>vote("y");$("no").onclick=()=>vote("n");$("star").onclick=()=>vote("s");$("undo").onclick=undo;
+addEventListener("keydown",e=>{if(e.key=="ArrowRight")vote("y");else if(e.key=="ArrowLeft")vote("n");else if(e.key=="ArrowUp")vote("s");else if(e.key=="z"||e.key=="Z")undo()});
+// resume where left
+while(idx<N&&votes[idx]!==undefined){hist.push(idx);idx++}
+render();
+</script></body></html>

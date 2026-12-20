@@ -1,3 +1,4 @@
+import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
@@ -1023,8 +1024,8 @@ function paletteItems(q, notesOnly = false) {
   // Commands with contextual labels or picker callbacks are defined above.
   const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus"]);
   const cmds = commands
-    .concat(ACTIONS.filter(a => !contextual.has(a.id))
-      .map(a => ({ id: a.id, title: a.label, icon: "keyboard", run: a.run })))
+    .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
+      .map(a => a.editorOnly ? { id: a.id, title: a.label, icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: a.label, icon: "keyboard", run: a.run }))
     .map(c => ({ ...c, keys: c.keys || actionKeys(c.id) }))
     .concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, sub: c.plugin, icon: "puzzle", run: c.run })))
     .filter((c) => fuzzyMatch(c.title, trimmed).ok)
@@ -1404,6 +1405,7 @@ const ACTIONS = [
   { id: "toList", label: "Focus note list", keys: isMac ? "Mod+Ctrl+L" : "Mod+Alt+L", run: () => zoneFocus("list") },
   { id: "toSide", label: "Focus sidebar", keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: "Focus editor", keys: "Mod+Enter", run: () => zoneFocus("edit") },
+  ...powerActions(() => editor.view),
   { id: "palette", label: "Command palette", keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: "New note", keys: "Mod+N", run: () => newNote() },
@@ -1435,7 +1437,7 @@ const actionKeys = id => {
   return action ? keysOf(action) : "";
 };
 const hotHint = id => prettyKeys(actionKeys(id)).join(isMac ? "" : "+");
-const FIXED_KEYS = [["Bold", "Mod+B"], ["Italic", "Mod+I"], ["Open link under cursor", "Mod+click"]];
+const FIXED_KEYS = [["Open link under cursor", "Mod+click"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, f.group]).concat([["custom", "Other…", "", "Custom"]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -2322,7 +2324,7 @@ function wire() {
     }
     const combo = comboOf(e);
     if (combo) {
-      const act = ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      const act = ACTIONS.find((x) => (!x.editorOnly || editor?.view.hasFocus) && keysOf(x).toLowerCase() === combo.toLowerCase());
       if (act?.id === "toEdit" && e.target.closest?.(".cm-editor")) return;
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
@@ -2572,6 +2574,8 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  powerTests(check);
+  await powerViewTests(check, createEditor, settings.get());
   await newNote();
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
