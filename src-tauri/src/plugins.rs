@@ -290,6 +290,12 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             let rel = arg.strip_prefix("./").unwrap_or(arg);
             if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") || rel.contains('\\') { continue; }
             let path = dir.join(id).join(rel);
+            // no component of the path may be a link
+            let mut walk = dir.join(id);
+            for part in rel.split('/') {
+                walk.push(part);
+                if walk.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) { return Err("unsafe exec path".into()); }
+            }
             let meta = match path.symlink_metadata() {
                 Ok(m) => m,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // not a file of this plugin (e.g. an interpreter flag)
@@ -301,14 +307,17 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             if meta.is_dir() {
                 files.clear();
                 let mut stack = vec![rel.to_string()];
+                let mut visited = 0usize;
                 while let Some(d) = stack.pop() {
                     for entry in fs::read_dir(dir.join(id).join(&d)).map_err(err)? {
                         let entry = entry.map_err(err)?;
-                        let name = format!("{d}/{}", entry.file_name().to_string_lossy());
+                        let leaf = entry.file_name().into_string().map_err(|_| "unsafe exec path".to_string())?;
+                        let name = format!("{d}/{leaf}");
+                        visited += 1;
+                        check(visited <= 500, "exec folder too large")?;
                         let t = entry.file_type().map_err(err)?;
                         check(!t.is_symlink(), "unsafe exec path")?;
                         if t.is_dir() { stack.push(name); } else { files.push(name); }
-                        check(files.len() + stack.len() <= 500, "exec folder too large")?;
                     }
                 }
                 files.sort();
