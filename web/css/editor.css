@@ -3,7 +3,7 @@
 .cm-editor { background: transparent; user-select: text; -webkit-user-select: text; }
 .cm-editor.cm-focused { outline: none; }
 .cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
-.cm-editor .cm-content { padding: 0 !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
+.cm-editor .cm-content { padding: 0 var(--s4) !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
 .cm-editor .cm-line { padding: 0 !important; }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
 .cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
@@ -96,7 +96,6 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .hint-btn kbd { font: inherit; color: var(--ink-faint); margin-left: 6px; }
 .cm-editor .cm-gutters { margin-left: calc(-4ch - 34px); padding-right: var(--s4); border-right: 0; box-shadow: inset -1px 0 0 var(--hairline); }
 .cm-editor .cm-gutters + .cm-content, .cm-editor .cm-content { }
-.numbered .cm-editor .cm-line { padding-left: var(--s4) !important; }
 
 /* Inkdrop-like detail: small italic heading hashes, warm headings, tinted strong, dim list dashes ---- */
 .cm-editor.cm-editor.cm-live .cm-h .cm-hmark { font-size: 0.62em; font-style: italic; font-weight: 400; letter-spacing: 0.02em; color: var(--syntax-marker); margin-right: 0.2em; vertical-align: baseline; opacity: 0.9; }
@@ -105,7 +104,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .markers-show .cm-editor .cm-lmark { color: var(--syntax-heading); opacity: 0.75; }
 .markers-show .cm-editor .cm-li { padding-left: 2ch !important; text-indent: -2ch; }
 .markers-show .cm-icode { box-shadow: 0 0 0 1px var(--hairline); }
-.markers-show .numbered .cm-editor .cm-li, .numbered.markers-show .cm-editor .cm-li { padding-left: calc(var(--s4) + 2ch) !important; }
+.markers-show .numbered .cm-editor .cm-li, .numbered.markers-show .cm-editor .cm-li { padding-left: 2ch !important; }
 .cm-editor.cm-live .cm-h1 { padding-top: var(--s4) !important; padding-bottom: var(--s1) !important; }
 .cm-editor.cm-live .cm-h2 { padding-top: var(--s3) !important; padding-bottom: 0 !important; }
 .cm-editor.cm-live .cm-h3 { padding-top: var(--s2) !important; padding-bottom: 0 !important; }
@@ -117,9 +116,6 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 
 .cm-editor .cm-gutters { margin-left: 0 !important; padding-right: var(--s3); min-width: 3ch; }
 .cm-editor .cm-gutterElement { text-align: right; }
-.cm-editor .cm-line { padding-left: var(--s4) !important; }
-.numbered .cm-editor .cm-line { padding-left: var(--s4) !important; }
-.cm-source .cm-line { padding-right: var(--s4) !important; }
 .editor-host { min-height: 60vh; }
 
 /* Smooth caret + selection ---------------------------------- */
@@ -173,3 +169,6 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 /* Readable editor width: cap and centre the editor column in source mode */
 .column[data-mode="source"] { max-width: var(--editor-max, none); }
 [data-editor-width="readable"] .column[data-mode="source"] { margin-left: auto; margin-right: auto; }
+
+/* One box per line: side padding lives on .cm-content, so the selection layer, the active-line band and the line itself share the same left and right edges. */
+.cm-editor .cm-activeLine { box-shadow: none; background: var(--hover); }

@@ -580,7 +580,7 @@ const CATS = [
 ];
 const MOD = isMac ? "⌘" : "Ctrl+";
 const HOTKEYS = [
-  ["Command palette", MOD + "K"], ["New note", MOD + "N"], ["Insert template", MOD + "T"], ["Save now", MOD + "S"],
+  ["Command palette", MOD + "K"], ["New note", MOD + "N"], ["Insert template", MOD + "T"], ["Edit tags", MOD + "⇧T"], ["Save now", MOD + "S"],
   ["Search notes", MOD + "F"], ["Edit", MOD + "1"], ["Edit and preview", MOD + "2"], ["Preview", MOD + "3"],
   ["Hide sidebar", MOD + "\\"], ["Focus on the editor", MOD + "."], ["Settings", MOD + ","],
   ["Bold", MOD + "B"], ["Italic", MOD + "I"], ["Open link under cursor", MOD + "click"],
@@ -855,7 +855,7 @@ function wire() {
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
-  $("btn-tags").onclick = () => { $("tag-input")?.focus(); };
+  $("btn-tags").onclick = () => tagMenu();
   $("btn-more").onclick = () => {
     const m = byId(S.current);
     showMenu($("btn-more"), [
@@ -940,7 +940,7 @@ function wire() {
       if (k === ",") return hit(() => (settingsOpen() ? closeSettings() : openSettings()));
       if (P.open || settingsOpen()) return;
       if (k === "n") return hit(newNote);
-      if (k === "t") return hit(openTemplates);
+      if (k === "t") return hit(e.shiftKey ? tagMenu : openTemplates);
       if (k === "s") return hit(flush);
       if (k === "f") return hit(() => { $("filter").focus(); $("filter").select(); });
       if (k === "1") return hit(() => setMode("source"));
@@ -981,6 +981,23 @@ async function syncExternal() {
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o.backlinks);
   }
+}
+
+// Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
+async function tagMenu() {
+  const m = byId(S.current);
+  if (!m || m.trashed) return;
+  const set = async (tags) => { upsert(await api.setTags(m.id, [...new Set(tags)])); renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(); };
+  const used = new Map();
+  for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
+  const mine = byId(m.id).tags;
+  const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+  const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
+  showMenu($("btn-tags"), [
+    { input: "Add a tag…", onSubmit: (v) => set([...mine, ...v.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)]) },
+    ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
+    ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
+  ], { align: "right", width: 220 });
 }
 
 async function boot() {
@@ -1161,6 +1178,18 @@ async function selftest() {
   // settings window
   await openSettings();
   await sleep(250);
+  { // tag button opens a popover with an input
+    $("btn-tags").click(); await sleep(120);
+    const ok = !!document.querySelector("#menu input");
+    check("hash button opens tag popover", ok);
+    closeMenu();
+  }
+  { // selection layer shares the line's box: left edges align
+    editor.focus(); editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.line(1).to } }); await sleep(250);
+    const sel = document.querySelector(".cm-selectionBackground")?.getBoundingClientRect();
+    const line = document.querySelector(".cm-line")?.getBoundingClientRect();
+    check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
+  }
   check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 9);
   document.querySelector('[data-cat="fonts"]').click();
   await sleep(100);
