@@ -21,7 +21,7 @@ const marked = new Marked({
       return `<a href="#" data-url="${esc(href || "")}"${title ? ` title="${esc(title)}"` : ""}>${inner}</a>`;
     },
     image({ href, text }) {
-      return /^(data:image\/|https?:)/.test(href || "") ? `<img src="${esc(href)}" alt="${esc(text || "")}">` : esc(text || "");
+      return /^data:image\/(png|jpe?g|gif|webp|avif);/i.test(href || "") ? `<img src="${esc(href)}" alt="${esc(text || "")}">` : esc(text || "");
     },
   },
   extensions: [{

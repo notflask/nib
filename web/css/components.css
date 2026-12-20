@@ -417,3 +417,5 @@
 .sec-btn, .hint-btn { min-width: 28px; min-height: 28px; }
 .app.no-sidebar .sidebar, .app.focus .sidebar, .app.focus .list { visibility: hidden; transition: margin var(--t-base) var(--ease), opacity var(--t-base) var(--ease), visibility 0s linear var(--t-base); }
 .scrim { backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* tag pills: same ring-with-faint-fill look as the sidebar dots */
+.pill { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hue) 55%, transparent); background: color-mix(in srgb, var(--hue) 10%, transparent); }
