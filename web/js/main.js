@@ -7,6 +7,8 @@ import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
 import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon } from "./glyphs.js";
 import { THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
+import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
+import { initAgents, agentsPageHtml, wireAgentsPage } from "./agents.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -570,7 +572,9 @@ const CATS = [
   { id: "themes", label: "Themes", icon: "palette" },
   { id: "fonts", label: "Fonts", icon: "type" },
   { id: "editor", label: "Editor", icon: "edit" },
+  ...EXTRA_CATS,
   { id: "files", label: "Files", icon: "folder" },
+  { id: "agents", label: "Agents", icon: "bot" },
   { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
   { id: "about", label: "About", icon: "info" },
 ];
@@ -627,6 +631,8 @@ const ROWS = [
   { cat: "editor", section: "Input" },
   { cat: "editor", key: "spellcheck", label: "Spell check", type: "switch" },
   { cat: "editor", key: "vim", label: "Vim keys", hint: "Motions and : commands (:w, :set nu, :set rnu, :set wrap).", type: "switch" },
+
+  ...EXTRA_ROWS,
 
   { cat: "files", section: "Vault" },
   { cat: "files", label: "Vault folder", type: "vault" },
@@ -696,6 +702,10 @@ function renderSettings({ animate = false } = {}) {
   } else {
     title = catOf(PREF.cat).label;
     html = ROWS.filter((r) => r.cat === PREF.cat && (!r.when || r.when(cur))).map((r) => rowHtml(r, cur)).join("");
+    if (PREF.cat === "agents") {
+      const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
+      agentsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "agents" && !PREF.q.trim()) body.innerHTML = h; });
+    }
   }
   $("pref-title").textContent = title;
   body.innerHTML = html;
@@ -734,6 +744,7 @@ function closeSettings() {
 const settingsOpen = () => !$("settings").hidden && !$("settings").classList.contains("out");
 
 function wireSettings() {
+  wireAgentsPage($("settings-body"), () => renderSettings());
   $("settings-close").innerHTML = icon("close");
   $("pref-search-icon").innerHTML = icon("search", 16);
   $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
@@ -956,6 +967,22 @@ function wire() {
 }
 
 // ── Boot ──────────────────────────────────────────────────
+// Pick up changes made outside the editor (agents, other apps).
+async function syncExternal() {
+  if (P.open) return;
+  const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
+  if (!changed.length) return;
+  await refreshAll();
+  const cur = S.current != null ? byId(S.current) : null;
+  if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
+  else if (cur && changed.includes(cur.id) && !S.dirty) {
+    const o = await api.read(cur.id);
+    S.patching = true; editor.patchDoc(o.body); S.patching = false;
+    if (S.mode !== "source") previewNow();
+    renderMeta(o.meta); renderBacklinks(o.backlinks);
+  }
+}
+
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
@@ -1018,6 +1045,7 @@ async function boot() {
   });
   wire();
   wireSettings();
+  initAgents({ openNote: (id) => openNote(id), onChanged: syncExternal, openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
@@ -1037,20 +1065,7 @@ async function boot() {
 
   if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
-  setInterval(async () => {
-    if (P.open) return;
-    const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
-    if (!changed.length) return;
-    await refreshAll();
-    const cur = S.current != null ? byId(S.current) : null;
-    if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
-    else if (cur && changed.includes(cur.id) && !S.dirty) {
-      const o = await api.read(cur.id);
-      S.patching = true; editor.patchDoc(o.body); S.patching = false;
-      if (S.mode !== "source") previewNow();
-      renderMeta(o.meta); renderBacklinks(o.backlinks);
-    }
-  }, 1500);
+  setInterval(syncExternal, 1500);
   setInterval(renderList, 60000);
 }
 
@@ -1146,7 +1161,7 @@ async function selftest() {
   // settings window
   await openSettings();
   await sleep(250);
-  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 7);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 9);
   document.querySelector('[data-cat="fonts"]').click();
   await sleep(100);
   check("category switch shows Fonts rows", $("pref-title").textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));
