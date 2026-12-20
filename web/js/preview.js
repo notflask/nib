@@ -1,4 +1,5 @@
 // Rendered Markdown preview. Raw HTML is escaped, links are routed through callbacks, code blocks use the editor's code theme.
+import { previewImage, hydrateImages } from "./images.js";
 import { Marked } from "marked";
 import { highlightInto } from "./editor.js";
 
@@ -20,7 +21,9 @@ const marked = new Marked({
       const inner = this.parser.parseInline(tokens);
       return `<a href="#" data-url="${esc(href || "")}"${title ? ` title="${esc(title)}"` : ""}>${inner}</a>`;
     },
-    image({ href, text }) {
+    image({ href, text, raw }) {
+      const image = previewImage(raw, esc);
+      if (image) return image;
       return /^data:image\/(png|jpe?g|gif|webp|avif);/i.test(href || "") ? `<img src="${esc(href)}" alt="${esc(text || "")}">` : esc(text || "");
     },
   },
@@ -55,6 +58,7 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote }) {
   function render(md) {
     const mine = ++token;
     host.innerHTML = marked.parse(stripFront(md));
+    hydrateImages(host, md);
     for (const a of host.querySelectorAll("a.wikilink")) if (hasNote && !hasNote(a.dataset.wiki)) a.classList.add("missing");
     for (const li of host.querySelectorAll("li > input[type=checkbox]")) li.parentElement.classList.add("task");
     for (const c of host.querySelectorAll("pre.pv-code code")) {

@@ -1,6 +1,7 @@
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
+import { imageWidgets } from "./images.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -209,6 +210,7 @@ function wrap(m) {
 
 // ── Public API ────────────────────────────────────────────
 export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, hasNote, onVimMode, onTemplates, settings }) {
+  const imageSlot = new Compartment();
   const numSlot = new Compartment();
   const wrapSlot = new Compartment();
   const vimSlot = new Compartment();
@@ -265,6 +267,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     }),
     vimSlot.of(cfg.vim ? vim() : []),
     numSlot.of(numbers(cfg.lineNumbers)),
+    imageSlot.of(cfg.inlineImages ? imageWidgets : []),
     wrapSlot.of(cfg.wordWrap ? EditorView.lineWrapping : []),
     tabSlot.of(tabExt(cfg)),
     mdSupport,
@@ -330,6 +333,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
       cfg = next;
       parent.classList.toggle("numbered", next.lineNumbers !== "off");
       const effects = [];
+      if (prev.inlineImages !== next.inlineImages) effects.push(imageSlot.reconfigure(next.inlineImages ? imageWidgets : []));
       if (prev.lineNumbers !== next.lineNumbers) effects.push(numSlot.reconfigure(numbers(next.lineNumbers)));
       if (prev.wordWrap !== next.wordWrap) effects.push(wrapSlot.reconfigure(next.wordWrap ? EditorView.lineWrapping : []));
       if (prev.vim !== next.vim) effects.push(vimSlot.reconfigure(next.vim ? vim() : []));

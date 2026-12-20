@@ -56,6 +56,7 @@ export const DEFAULTS = Object.freeze({
   fontSize: 16,            // px
   lineHeight: 1.7,         // unitless
   lineNumbers: "absolute", // off | absolute | relative
+  inlineImages: true,
   wordWrap: true,
   vim: false,
   smoothCursor: true,      // animated caret and selection
@@ -107,6 +108,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   if (Number.isFinite(input.previewSize)) o.previewSize = Math.round(clamp(input.previewSize, RANGE.previewSize));
   if (Number.isFinite(input.previewLineHeight)) o.previewLineHeight = Math.round(clamp(input.previewLineHeight, RANGE.previewLineHeight) * 20) / 20;
   pick("lineNumbers", (v) => ["off", "absolute", "relative"].includes(v));
+  pick("inlineImages", (v) => typeof v === "boolean");
   pick("wordWrap", (v) => typeof v === "boolean");
   pick("vim", (v) => typeof v === "boolean");
   pick("smoothCursor", (v) => typeof v === "boolean");

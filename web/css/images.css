@@ -1,0 +1,26 @@
+.note-image {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: var(--r-md);
+}
+.note-image img { display: block; width: 100%; object-fit: contain; border-radius: inherit; }
+.note-image:focus-visible, .note-image:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.image-dialog {
+  width: min(520px, 85vw);
+  padding: var(--s5);
+  color: var(--ink);
+  background: var(--raised-glass);
+  backdrop-filter: var(--pop-blur);
+  -webkit-backdrop-filter: var(--pop-blur);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  box-shadow: 0 16px 40px var(--shadow-key);
+  animation: pop-in var(--t-fast) var(--ease);
+}
+.image-dialog ul { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; padding: var(--s2); }
+.image-dialog button + button { margin-left: var(--s2); }
