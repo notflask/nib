@@ -1,4 +1,5 @@
 mod files;
+mod github_snippet;
 mod mcp;
 mod plugins;
 mod md;
@@ -364,6 +365,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
+            github_snippet::fetch_github_snippet,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
             mcp::agents_install, mcp::agents_uninstall,
