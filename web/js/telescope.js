@@ -4,8 +4,9 @@ import { EditorView } from "@codemirror/view";
 import { icon } from "./icons.js";
 import { THEMES, themeVars, applyTheme } from "./themes.js";
 import { pluginSources } from "./plugins.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("telescope", {
   groupRecent: "Recent Notes",
   groupHeadings: "Headings",
   groupTodos: "Todos",
@@ -40,7 +41,7 @@ export const TEXT = {
   outlineCloseAria: "Close outline",
   outlineEmpty: "No headings in this note",
   linePrefix: "L",
-};
+});
 
 const RECENT_KEY = "telescope.recent.v1";
 const OUTLINE_KEY = "telescope.outline.v1";

@@ -2,8 +2,9 @@
 // the whiteboard editor (ext/draw-editor.js) is a separate lazy chunk that opens in a glass overlay.
 import { findFences } from "../extensions.js";
 import { PALETTE, parseScene, picture } from "./draw-model.js";
+import { i18nObject, f, tx, txn } from "../i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("draw", {
   insert: "Insert drawing",
   slash: "Drawing",
   slashHint: "Whiteboard",
@@ -12,7 +13,7 @@ export const TEXT = {
   invalid: "This drawing is invalid or over the size limits (1 MiB, 500 elements, 20,000 points).",
   title: "Drawing",
   tooLarge: "Drawing is too large to save",
-};
+});
 export { PALETTE };
 
 const LANG = "nib-draw";

@@ -6,6 +6,7 @@ const P = {
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M15.5 15.5L20 20",
   compose: "M11.5 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V12.5 M17.2 4.3l2.5 2.5-8 8-3.2.7.7-3.2z",
   plus: "M12 5v14 M5 12h14",
+  globe: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z M3.5 12h17 M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z",
   sidebar: "M5 5.5h14A1.5 1.5 0 0 1 20.5 7v10a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17V7A1.5 1.5 0 0 1 5 5.5z M9.5 5.5v13",
   edit: "M15.5 5l3.5 3.5L8.5 19H5v-3.5z M13.5 7l3.5 3.5",
   focusIn: "M5 19l5.5-5.5 M10.5 17.5v-4h-4 M19 5l-5.5 5.5 M13.5 6.5v4h4",
@@ -74,6 +75,7 @@ const P = {
 
 /** Inline SVG string. `size` in px. */
 import { glyphPath } from "./glyphs.js";
+import { N, tx } from "./i18n.js";
 
 export function icon(name, size = 16) {
   if (name === "nib") {
@@ -94,4 +96,7 @@ export function statusMark(s, size = 14) {
   return `<svg class="st" style="--st:var(--status-${s})" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }
 
-export const STATUS_NAMES = ["No status", "Active", "On Hold", "Completed", "Dropped"];
+/** English status names: the stable tokens of the search syntax (status:Active). */
+export const STATUS_EN = [N("No status"), N("Active"), N("On Hold"), N("Completed"), N("Dropped")];
+/** Translated status names, indexable and iterable like an array. */
+export const STATUS_NAMES = new Proxy(STATUS_EN, { get: (t, p, r) => (typeof p === "string" && /^\d+$/.test(p) ? tx(t[p]) : Reflect.get(t, p, r)) });

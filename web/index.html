@@ -10,30 +10,30 @@
   <div id="app" class="app">
     <aside class="sidebar" id="sidebar">
       <div class="titlebar" data-tauri-drag-region>
-        <button class="icon-btn" id="btn-sidebar" aria-label="Hide sidebar"></button>
+        <button class="icon-btn" id="btn-sidebar" aria-label="Hide sidebar" data-i18n-aria="Hide sidebar"></button>
       </div>
       <div class="nav-scroll" id="nav-scroll">
-        <nav class="nav" id="nav" aria-label="Notebooks"></nav>
+        <nav class="nav" id="nav" aria-label="Notebooks" data-i18n-aria="Notebooks"></nav>
         <div class="nav-plugins" id="nav-plugins" hidden></div>
       </div>
-      <div class="agents-wrap"><div id="agents-panel" class="agents-panel" hidden role="dialog" aria-label="Agent activity"></div><button id="agents-btn" class="agents-btn" aria-haspopup="dialog" aria-expanded="false"></button></div>
+      <div class="agents-wrap"><div id="agents-panel" class="agents-panel" hidden role="dialog" aria-label="Agent activity" data-i18n-aria="Agent activity"></div><button id="agents-btn" class="agents-btn" aria-haspopup="dialog" aria-expanded="false"></button></div>
       <footer class="side-foot">
         <span id="save-state" class="save-state">Saved</span>
         <div class="bar-group">
-          <button class="icon-btn" id="btn-settings" aria-label="Settings"></button>
+          <button class="icon-btn" id="btn-settings" aria-label="Settings" data-i18n-aria="Settings"></button>
         </div>
       </footer>
     </aside>
 
-    <section class="list" aria-label="Notes">
+    <section class="list" aria-label="Notes" data-i18n-aria="Notes">
       <header class="toolbar" data-tauri-drag-region>
-        <button class="icon-btn reopen" id="btn-sidebar-open" aria-label="Show sidebar"></button>
-        <button class="icon-btn" id="btn-new" aria-label="New note"></button>
+        <button class="icon-btn reopen" id="btn-sidebar-open" aria-label="Show sidebar" data-i18n-aria="Show sidebar"></button>
+        <button class="icon-btn" id="btn-new" aria-label="New note" data-i18n-aria="New note"></button>
       </header>
       <h2 id="list-title" class="list-title">All Notes</h2>
       <label class="filter">
         <span id="filter-icon"></span>
-        <input id="filter" aria-label="Search notes" type="text" placeholder="Search" spellcheck="false" autocomplete="off">
+        <input id="filter" aria-label="Search notes" data-i18n-aria="Search notes" type="text" placeholder="Search" data-i18n-ph="Search" spellcheck="false" autocomplete="off">
       </label>
       <button id="sort-chip" aria-haspopup="menu"></button>
       <div class="rows" id="rows"></div>
@@ -43,25 +43,25 @@
       <header class="toolbar pane-bar" data-tauri-drag-region>
         <div class="bar-group">
           <button class="icon-btn" id="btn-outline" type="button"></button>
-          <button class="icon-btn" id="btn-focus" aria-label="Focus on the editor"></button>
-          <button class="icon-btn" id="btn-back" aria-label="Back"></button>
-          <button class="icon-btn" id="btn-forward" aria-label="Forward"></button>
+          <button class="icon-btn" id="btn-focus" aria-label="Focus on the editor" data-i18n-aria="Focus on the editor"></button>
+          <button class="icon-btn" id="btn-back" aria-label="Back" data-i18n-aria="Back"></button>
+          <button class="icon-btn" id="btn-forward" aria-label="Forward" data-i18n-aria="Forward"></button>
         </div>
         <div class="segmented" id="modes" role="tablist">
-          <button role="tab" data-mode="source" aria-label="Edit Markdown"></button>
-          <button role="tab" data-mode="split" aria-label="Edit and preview"></button>
-          <button role="tab" data-mode="preview" aria-label="Preview"></button>
+          <button role="tab" data-mode="source" aria-label="Edit Markdown" data-i18n-aria="Edit Markdown"></button>
+          <button role="tab" data-mode="split" aria-label="Edit and preview" data-i18n-aria="Edit and preview"></button>
+          <button role="tab" data-mode="preview" aria-label="Preview" data-i18n-aria="Preview"></button>
         </div>
         <div class="bar-group">
-          <button class="icon-btn" id="btn-pin" aria-label="Pin note"></button>
-          <button class="icon-btn" id="btn-tags" aria-label="Add a tag"></button>
-          <button class="icon-btn" id="btn-more" aria-label="More"></button>
+          <button class="icon-btn" id="btn-pin" aria-label="Pin note" data-i18n-aria="Pin note"></button>
+          <button class="icon-btn" id="btn-tags" aria-label="Add a tag" data-i18n-aria="Add a tag"></button>
+          <button class="icon-btn" id="btn-more" aria-label="More" data-i18n-aria="More"></button>
         </div>
       </header>
 
       <div class="scroller" id="scroller">
         <div class="column" id="column">
-          <input id="title" aria-label="Note title" class="title" type="text" placeholder="Untitled" spellcheck="false" autocomplete="off">
+          <input id="title" aria-label="Note title" data-i18n-aria="Note title" class="title" type="text" placeholder="Untitled" data-i18n-ph="Untitled" spellcheck="false" autocomplete="off">
           <div class="meta" id="meta"></div>
           <div class="body" id="body">
             <div id="editor" class="editor-host"></div>
@@ -75,19 +75,19 @@
 
       <div class="empty" id="empty" hidden>
         <div id="empty-icon"></div>
-        <p>No note selected</p>
+        <p data-i18n="No note selected">No note selected</p>
         <button class="btn primary" id="btn-empty-new"></button>
       </div>
     </main>
   </div>
 
   <div class="scrim" id="palette" hidden>
-    <div class="palette" id="palette-dialog" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette" id="palette-dialog" role="dialog" aria-modal="true" aria-label="Command palette" data-i18n-aria="Command palette">
       <div class="palette-input" id="palette-head">
-        <button class="p-back" id="palette-back" type="button" aria-label="Back" hidden></button>
+        <button class="p-back" id="palette-back" type="button" aria-label="Back" data-i18n-aria="Back" hidden></button>
         <div class="p-field">
           <span class="p-lead-icon" id="palette-icon"></span>
-          <input id="palette-q" aria-label="Command palette" type="text" placeholder="Type a command or note title" spellcheck="false" autocomplete="off">
+          <input id="palette-q" aria-label="Command palette" data-i18n-aria="Command palette" type="text" placeholder="Type a command or note title" data-i18n-ph="Type a command or note title" spellcheck="false" autocomplete="off">
         </div>
       </div>
       <div class="palette-list" id="palette-list" role="listbox"></div>
@@ -96,13 +96,13 @@
   </div>
 
   <div class="scrim" id="settings" hidden>
-    <div class="sheet pref" role="dialog" aria-label="Settings" aria-modal="true">
+    <div class="sheet pref" role="dialog" aria-label="Settings" data-i18n-aria="Settings" aria-modal="true">
       <aside class="pref-nav">
-        <label class="pref-search"><span id="pref-search-icon"></span><input id="pref-search" aria-label="Search settings" type="text" placeholder="Search settings…" spellcheck="false" autocomplete="off"></label>
+        <label class="pref-search"><span id="pref-search-icon"></span><input id="pref-search" aria-label="Search settings" data-i18n-aria="Search settings" type="text" placeholder="Search settings…" data-i18n-ph="Search settings…" spellcheck="false" autocomplete="off"></label>
         <nav class="pref-cats" id="pref-cats" role="tablist" aria-orientation="vertical"></nav>
       </aside>
       <section class="pref-main">
-        <header class="pref-head"><h2 id="pref-title"></h2><button class="icon-btn" id="settings-close" aria-label="Close settings"></button></header>
+        <header class="pref-head"><h2 id="pref-title"></h2><button class="icon-btn" id="settings-close" aria-label="Close settings" data-i18n-aria="Close settings"></button></header>
         <div class="appearance-preview" id="appearance-preview" hidden></div>
         <div class="pref-body" id="settings-body"></div>
       </section>

@@ -3,13 +3,14 @@ import { hoverTooltip, EditorView, tooltips } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { api } from "./api.js";
 import { createPreview } from "./preview.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("links", {
   create: "Create and link", line: "Copy note link to line", section: "Copy note link to section",
   paste: ["Plain URL", "With page title", "[](url) empty title", "<url> angle brackets"],
   linked: "Linked from", mentions: "Unlinked mentions", empty: "Empty note",
   failed: "Couldn’t create link", copyFailed: "Couldn’t copy link", open: "⌘-click to open",
-};
+});
 
 function rank(title, query) {
   const name = title.toLowerCase();

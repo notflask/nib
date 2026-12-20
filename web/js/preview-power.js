@@ -6,10 +6,11 @@
 import { highlightInto, guessLanguage } from "./editor.js";
 import { icon } from "./icons.js";
 import { blockRenderer, claimedLang, ensureLoaded, previewHooks, syntaxes } from "./extensions.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 // Mermaid diagrams and KaTeX math are extensions (ext/mermaid.js, ext/math.js) that plug into the hooks below.
 
 /** All user-visible strings for i18n. */
-export const TEXT = {
+export const TEXT = i18nObject("preview-power", {
   copy: "Copy",
   copied: "Copied",
   copyFailed: "Copy failed",
@@ -34,8 +35,8 @@ export const TEXT = {
   findNoMatches: "0 / 0",
   footnotesLabel: "Footnotes",
   backToRef: "Back to reference",
-  lineRange: (a, b) => (a === b ? `L${a}` : `L${a}–L${b}`),
-};
+  lineRange: (a, b) => (a === b ? `L${a}` : `L${a}–L${b}`),  // language-neutral
+});
 
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));

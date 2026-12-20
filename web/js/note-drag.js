@@ -1,7 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = { missing: "Note unavailable in this vault" };
+export const TEXT = i18nObject("note-drag", { missing: "Note unavailable in this vault" });
 
 export function transfer(data, drag, note) {
   data.effectAllowed = "copyMove";

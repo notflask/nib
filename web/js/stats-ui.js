@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { el } from "./history-ui.js";
+import { i18nObject, f, tx, txn, locale } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("stats-ui", {
   title:"Activity", notes:"Notes created", tasks:"Tasks completed", current:"Current streak",
   best:"Longest streak", day:"day", days:"days", year:"52 weeks", hint:"Weeks start on Monday. Create a note or complete a task to continue your daily streak.",
-};
+});
 const DAY = 86400000;
 function localDay(time) {
   const d = new Date(time);
@@ -45,7 +46,7 @@ function draw(host, {weeks, current, best}) {
     const caption = el(host, "p");
     const high = Math.max(1,...weeks.map(w => w[kind]));
     weeks.forEach((week,i) => {
-      const label = new Date(week.day*DAY).toLocaleDateString(undefined,{timeZone:"UTC"}) + " · " + T[kind] + " " + week[kind];
+      const label = new Date(week.day*DAY).toLocaleDateString(locale(),{timeZone:"UTC"}) + " · " + T[kind] + " " + week[kind];
       const b = el(bars, "button");
       b.title = label;
       b.setAttribute("aria-label", label);

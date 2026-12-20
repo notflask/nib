@@ -2,7 +2,7 @@
 // The syntax is registered with the Markdown parser; KaTeX itself is a lazy chunk imported on the first formula.
 import { TEXT as PV } from "../preview-power.js";
 
-export const TEXT = { error: PV.mathError };
+export const TEXT = { get error() { return PV.mathError; } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let lib = null;
 const load = () => (lib ||= import("katex").then((m) => m.default || m));

@@ -1,8 +1,9 @@
 import { fuzzyMatch } from "./search-ui.js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("organize", {
   enter: "Open as workspace", exit: "Exit workspace", up: "Move up", down: "Move down",
   saveError: "Couldn’t save notebook layout", note: "Copy note ID", link: "Copy note link",
   book: "Copy notebook ID", tag: "Copy tag ID", copyError: "Couldn’t copy to clipboard",
@@ -11,7 +12,7 @@ export const TEXT = {
   failure: "Couldn’t save. Check the vault or copy your draft before discarding.",
   discard: "Discard draft", confirm: "Confirm discard", saved: "Saved",
   create: "Create tag", suggestions: "Tag suggestions",
-};
+});
 
 const parent = f => f.slice(0, Math.max(0, f.lastIndexOf("/")));
 const under = (f, root) => f === root || f.startsWith(root + "/");

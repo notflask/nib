@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
 import { autocompletion } from "@codemirror/autocomplete";
@@ -216,7 +217,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const hint = () => {
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
-    el.innerHTML = 'Just start typing, or <button type="button" class="hint-btn">Choose a template <kbd>⌘T</kbd></button>';
+    el.innerHTML = `${tx("Just start typing, or")} <button type="button" class="hint-btn">${tx("Choose a template")} <kbd>⌘T</kbd></button>`;
     el.querySelector("button").addEventListener("mousedown", (e) => { e.preventDefault(); });
     el.querySelector("button").onclick = () => onTemplates?.();
     return el;

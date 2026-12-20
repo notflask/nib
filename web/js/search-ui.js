@@ -21,13 +21,14 @@ export function fuzzyMatch(text, query) {
 }
 
 import { invoke } from "@tauri-apps/api/core";
-import { STATUS_NAMES } from "./icons.js";
+import { STATUS_EN } from "./icons.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("search-ui", {
   suggestions: "Search filters",
   empty: 'No notes match. Try book:Work, tag:ideas, status:Active, title:"weekly plan" or body:meeting. Use - to exclude a word.',
   relevance: "Relevance",
-};
+});
 
 let generation = 0;
 export async function search(state, query, render) {
@@ -155,7 +156,7 @@ export function installSearch(input, state, apply, open) {
     select(0);
   }
   input.addEventListener("focus", () => {
-    values = { book: state.folders.filter(Boolean), tag: [...new Set(state.notes.flatMap(n => n.tags))], status: STATUS_NAMES };
+    values = { book: state.folders.filter(Boolean), tag: [...new Set(state.notes.flatMap(n => n.tags))], status: STATUS_EN };
     suggest();
   });
   input.addEventListener("blur", close);

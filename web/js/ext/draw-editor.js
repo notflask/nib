@@ -2,15 +2,16 @@
 import { icon } from "../icons.js";
 import { invoke } from "@tauri-apps/api/core";
 import { FONT, LIMITS, PALETTE, WIDTHS, bounds, box, geometry, hit, picture, render, serializeScene, svgIsClean } from "./draw-model.js";
+import { i18nObject, f, tx, txn } from "../i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("draw-editor", {
   title: "Drawing",
   save: "Save drawing",
   cancel: "Cancel",
   discard: "Unsaved changes. Press Esc again to discard.",
-  tools: { v: "Select", r: "Rectangle", e: "Ellipse", d: "Diamond", l: "Line", a: "Arrow", p: "Pen", t: "Text", x: "Eraser", h: "Hand" },
+  toolV: "Select", toolR: "Rectangle", toolE: "Ellipse", toolD: "Diamond", toolL: "Line", toolA: "Arrow", toolP: "Pen", toolT: "Text", toolX: "Eraser", toolH: "Hand",
   colors: ["Ink", "Accent", "Blue", "Green", "Amber", "Violet"],
-  width: (w) => `Stroke ${w}`,
+  width: f("Stroke {0}"),
   fill: "Fill",
   dash: "Dashed",
   rough: "Sketch",
@@ -23,8 +24,9 @@ export const TEXT = {
   canvas: "Drawing canvas",
   tooLarge: "Over the size limits: simplify the drawing to save.",
   zoom: (k) => `${Math.round(k * 100)}%`,
-  count: (n) => `${n} selected`,
-};
+  count: (n) => txn(n, "{n} selected", "{n} selected"),
+});
+const tools = () => ({ v: TEXT.toolV, r: TEXT.toolR, e: TEXT.toolE, d: TEXT.toolD, l: TEXT.toolL, a: TEXT.toolA, p: TEXT.toolP, t: TEXT.toolT, x: TEXT.toolX, h: TEXT.toolH });
 
 const TOOL_ICON = { v: "pointer", r: "square", e: "circle", d: "diamond", l: "minus", a: "arrowRight", p: "pen", t: "type", x: "trash", h: "hand" };
 const NS = "http://www.w3.org/2000/svg";
@@ -68,7 +70,7 @@ export function openDrawEditor(api, initial, onSave) {
   const sep = () => Object.assign(document.createElement("span"), { className: "nd-sep" });
   const group = (...items) => { const g = document.createElement("div"); g.className = "nd-group"; g.append(...items); return g; };
 
-  const toolBtns = Object.entries(TEXT.tools).map(([k, label]) => btn("tool", `${label} (${k.toUpperCase()})`, icon(TOOL_ICON[k], 16), { tool: k }));
+  const toolBtns = Object.entries(tools()).map(([k, label]) => btn("tool", `${label} (${k.toUpperCase()})`, icon(TOOL_ICON[k], 16), { tool: k }));
   const colorBtns = PALETTE.map((p, i) => { const b = btn("color", TEXT.colors[i], "", { c: i }); b.style.setProperty("--sw", `var(--${p})`); return b; });
   const widthBtns = WIDTHS.map((w) => btn("width", TEXT.width(w), `<i style="height:${Math.max(1, w)}px"></i>`, { w }));
   const toggle = (key, label, glyph) => btn("flag", label, glyph, { flag: key });
@@ -412,7 +414,7 @@ export function openDrawEditor(api, initial, onSave) {
   }
 
   // ── keyboard ──
-  const TOOL_KEYS = new Set(Object.keys(TEXT.tools));
+  const TOOL_KEYS = new Set(Object.keys(tools()));
   o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag;
   o.beforeClose = () => {
     if (!S.dirty || S.armed) return true;

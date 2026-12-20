@@ -2,8 +2,9 @@ import { templateBody } from "./agent-activity.js";
 import { Marked } from "marked";
 import { api } from "./api.js";
 import { TEXT as data } from "./templates-data.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("templates-lib", {
   settings: "Templates", choose: "Choose a template", search: "Search templates…",
   start: "Start from", name: "Notebook name", create: "Create notebook", cancel: "Cancel",
   insert: "Insert template", none: "No matching templates", mine: "My templates",
@@ -13,8 +14,8 @@ export const TEXT = {
   empty: "An empty notebook with no notes or tags.", invalid: "Enter a single notebook name.",
   changed: "The active note changed. Reopen the picker.", failed: "Could not finish. Check the vault before retrying.",
   unsaved: "Save the current note first.", untitled: "Untitled",
-};
-export const templateCategory = { id: "templates", label: TEXT.settings, icon: "template" };
+});
+export const templateCategory = { id: "templates", get label() { return TEXT.settings; }, icon: "template" };
 const folder = "Templates";
 const library = Object.entries(data.library).flatMap(([category, entries]) =>
   entries.map(([name, heading, rest]) => ({ category, name, body: "## " + heading + "\n\n{{cursor}}\n\n" + rest + "\n" })));

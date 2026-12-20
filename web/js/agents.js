@@ -4,6 +4,7 @@ import { logoSvg, logoColor } from "./agent-logos.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { icon } from "./icons.js";
+import { tx, txn } from "./i18n.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $ = (id) => document.getElementById(id);
@@ -15,10 +16,10 @@ const hueOf = (name) => HUES[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0
 
 function rel(ms) {
   const m = Math.floor((Date.now() - ms) / 60000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
+  if (m < 1) return tx("now");
+  if (m < 60) return tx("{n}m", { n: m });
   const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+  return h < 24 ? tx("{n}h", { n: h }) : tx("{n}d", { n: Math.floor(h / 24) });
 }
 
 // Own glyph: rounded tile with the agent's initial on a tint made from its name.
@@ -44,7 +45,7 @@ function renderBar() {
   if (!b) return;
   b.dataset.live = n > 0;
   b.setAttribute("aria-expanded", A.panelOpen);
-  b.innerHTML = `<span class="ag-stack">${A.connected.slice(0, 3).map((c) => agentGlyph(c.agent, 20)).join("")}</span><span class="ag-text">${n ? `${n} agent${n === 1 ? "" : "s"} connected` : "Agents"}</span>${icon("chevronDown", 16)}`;
+  b.innerHTML = `<span class="ag-stack">${A.connected.slice(0, 3).map((c) => agentGlyph(c.agent, 20)).join("")}</span><span class="ag-text">${n ? txn(n, "{n} agent connected", "{n} agents connected") : tx("Agents")}</span>${icon("chevronDown", 16)}`;
 }
 
 function renderPanel() {
@@ -93,26 +94,26 @@ export async function agentsPageHtml() {
   try {
     [info, cfg, clients] = await Promise.all([invoke("agents_info"), invoke("agents_get_config"), invoke("agents_detect")]);
   } catch (e) {
-    return `<div class="s-empty">The agent server is not available. ${esc(e)}</div>`;
+    return `<div class="s-empty">${esc(tx("The agent server is not available. {error}", { error: String(e) }))}</div>`;
   }
   A.info = info; A.cfg = cfg;
   const connected = A.connected.length;
   const status = info.running
-    ? `<span class="ag-dot on"></span>Running on 127.0.0.1:${info.port}${connected ? `, ${connected} connected` : ""}`
-    : `<span class="ag-dot"></span>Not running`;
-  const rows = clients.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.label, 22)}<span class="ag-lbl">${esc(c.label)}<span class="s-hint">${c.installed ? "Connected in its config file" : c.found ? "Found on this computer" : "Not found"}</span></span></div>
-      <button class="btn ${c.installed ? "quiet" : "primary"}" data-ag-client="${esc(c.client)}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? "Remove" : "Add"}</button></div>`).join("");
+    ? `<span class="ag-dot on"></span>${esc(tx("Running on 127.0.0.1:{port}", { port: info.port }))}${connected ? esc(", " + tx("{n} connected", { n: connected })) : ""}`
+    : `<span class="ag-dot"></span>${tx("Not running")}`;
+  const rows = clients.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.label, 22)}<span class="ag-lbl">${esc(c.label)}<span class="s-hint">${c.installed ? tx("Connected in its config file") : c.found ? tx("Found on this computer") : tx("Not found")}</span></span></div>
+      <button class="btn ${c.installed ? "quiet" : "primary"}" data-ag-client="${esc(c.client)}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? tx("Remove") : tx("Add")}</button></div>`).join("");
   const showHint = !connected;
-  return `<div class="s-section">Server</div>
-    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("info", 16)}</span><span class="s-text">Status<span class="s-hint">Local only. Agents authenticate with a private token.</span></span></div><span class="s-value ag-status">${status}</span></div>
-    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("eye", 16)}</span><span class="s-text">Read-only<span class="s-hint">Agents can read and search, but not change notes.</span></span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="Read-only"></button></div>
-    <div class="s-section">Agents</div>${rows}
-    ${showHint ? `<div class="s-block ag-hint"><p>Add an agent above and restart it. This hint disappears once an agent connects.</p><p>Another client? Copy the connection details:</p>
-      <div class="ag-copy"><button class="btn quiet" data-ag-copy="cmd">Copy Claude Code command</button><button class="btn quiet" data-ag-copy="url">Copy URL</button><button class="btn quiet" data-ag-copy="token">Copy token</button></div></div>` : ""}
+  return `<div class="s-section">${tx("Server")}</div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("info", 16)}</span><span class="s-text">${tx("Status")}<span class="s-hint">${tx("Local only. Agents authenticate with a private token.")}</span></span></div><span class="s-value ag-status">${status}</span></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("eye", 16)}</span><span class="s-text">${tx("Read-only")}<span class="s-hint">${tx("Agents can read and search, but not change notes.")}</span></span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="${tx("Read-only")}"></button></div>
+    <div class="s-section">${tx("Agents")}</div>${rows}
+    ${showHint ? `<div class="s-block ag-hint"><p>${tx("Add an agent above and restart it. This hint disappears once an agent connects.")}</p><p>${tx("Another client? Copy the connection details:")}</p>
+      <div class="ag-copy"><button class="btn quiet" data-ag-copy="cmd">${tx("Copy Claude Code command")}</button><button class="btn quiet" data-ag-copy="url">${tx("Copy URL")}</button><button class="btn quiet" data-ag-copy="token">${tx("Copy token")}</button></div></div>` : ""}
     ${settingsFeed(activityHtml())}
-    <div class="s-section">Permissions</div>
-    ${A.connected.length ? A.connected.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.agent, 22)}<span class="ag-lbl">${esc(c.agent)}<span class="s-hint">Last seen ${rel(c.lastSeen)} ago</span></span></div>
-      <button class="switch" role="switch" data-ag-write="${esc(c.agent)}" aria-checked="${cfg.agents[c.agent]?.write !== false}" aria-label="Allow ${esc(c.agent)} to write"></button></div>`).join("") : `<div class="s-empty ag-none">Connected agents appear here with a write switch.</div>`}`;
+    <div class="s-section">${tx("Permissions")}</div>
+    ${A.connected.length ? A.connected.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.agent, 22)}<span class="ag-lbl">${esc(c.agent)}<span class="s-hint">${esc(tx("Last seen {time} ago", { time: rel(c.lastSeen) }))}</span></span></div>
+      <button class="switch" role="switch" data-ag-write="${esc(c.agent)}" aria-checked="${cfg.agents[c.agent]?.write !== false}" aria-label="${esc(tx("Allow {name} to write", { name: c.agent }))}"></button></div>`).join("") : `<div class="s-empty ag-none">${tx("Connected agents appear here with a write switch.")}</div>`}`;
 }
 
 export function wireAgentsPage(root, rerender) {
@@ -124,14 +125,14 @@ export function wireAgentsPage(root, rerender) {
     const b = e.target.closest("[data-ag-client]");
     if (b) {
       b.disabled = true;
-      try { await invoke(b.dataset.agDo === "install" ? "agents_install" : "agents_uninstall", { client: b.dataset.agClient }); } catch (err) { b.textContent = "Failed"; console.error(err); return; }
+      try { await invoke(b.dataset.agDo === "install" ? "agents_install" : "agents_uninstall", { client: b.dataset.agClient }); } catch (err) { b.textContent = tx("Failed"); console.error(err); return; }
       return rerender();
     }
     const c = e.target.closest("[data-ag-copy]");
     if (c && A.info) {
       const v = { cmd: A.info.commandHttp.claudeCode, url: A.info.url, token: A.info.token }[c.dataset.agCopy];
       await navigator.clipboard.writeText(v).catch(() => {});
-      c.dataset.orig ??= c.textContent; c.textContent = "Copied"; clearTimeout(c._t); c._t = setTimeout(() => (c.textContent = c.dataset.orig), 1200);
+      c.dataset.orig ??= c.textContent; c.textContent = tx("Copied"); clearTimeout(c._t); c._t = setTimeout(() => (c.textContent = c.dataset.orig), 1200);
       return;
     }
     const ro = e.target.closest("[data-ag-readonly]");

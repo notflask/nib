@@ -2,8 +2,9 @@
 // Columns are `## Headings`, cards are task or bullet lines. The board only rewrites the lines it touches.
 import { icon } from "../icons.js";
 import { NEW_BOARD, addCard, addColumn, boardFlag, cardParts, columnParts, deleteCard, deleteColumn, editCard, moveCard, moveColumn, parseBoard, renameColumn, toggleCard } from "./kanban-model.js";
+import { i18nObject, f, tx, txn } from "../i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("kanban", {
   title: "Board",
   toggle: "Toggle board view",
   newBoard: "New board",
@@ -13,7 +14,7 @@ export const TEXT = {
   addColumn: "Add column",
   columnPlaceholder: "Column name",
   empty: "No cards",
-  cardCount: (n) => `${n} ${n === 1 ? "card" : "cards"}`,
+  cardCount: (n) => txn(n, "{n} card", "{n} cards"),
   wip: (n, max) => `${n}/${max}`,
   wipOver: "Over the work-in-progress limit",
   rename: "Rename column",
@@ -32,7 +33,7 @@ export const TEXT = {
   noColumns: "This board has no columns yet.",
   menu: "Column menu",
   dragCard: "Card",
-};
+});
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const COLLAPSE_KEY = "kanban.collapsed";

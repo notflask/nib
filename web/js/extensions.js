@@ -1,18 +1,19 @@
+import { i18nObject, f, tx, txn } from "./i18n.js";
 // Extensions framework: first-party, optional, lazily loaded modules (Mermaid, Math, Kanban, Drawing, Presentations).
 // An extension is defined once (cheap metadata); its code is only imported when it is enabled and needed.
 // Everything it registers goes through the `api` object below, so turning it off disposes it completely, without a reload.
 // Third-party plugins (sandboxed iframes, docs/plugins.md) are a separate system.
 
-export const TEXT = {
+export const TEXT = i18nObject("extensions", {
   title: "Built-in extensions",
   command: "Extensions…",
   intro: "Optional features. Turn off what you do not use: its code is not loaded and it adds nothing to menus or the preview.",
   on: "On",
   off: "Off",
-  loadFailed: (name) => `Could not load the ${name} extension`,
-  toggleLabel: (name) => `Enable ${name}`,
+  loadFailed: f("Could not load the {0} extension"),
+  toggleLabel: f("Enable {0}"),
   overlayClose: "Close",
-};
+});
 
 const KEY = "extensions.enabled";
 const defs = new Map();      // id -> definition (metadata + loader)
@@ -44,7 +45,8 @@ function emit(what) { for (const f of listeners) { try { f(what); } catch (e) { 
  */
 export function defineExtension(def) {
   if (!def?.id || typeof def.load !== "function") throw new Error("extension needs id and load()");
-  defs.set(def.id, { defaultEnabled: true, langs: [], lazy: false, ...def });
+  // Keep getters (translated name/description) live instead of copying their current value.
+  defs.set(def.id, Object.defineProperties({ defaultEnabled: true, langs: [], lazy: false }, Object.getOwnPropertyDescriptors(def)));
 }
 export function undefineExtension(id) { disable(id); defs.delete(id); }
 

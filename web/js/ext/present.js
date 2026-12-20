@@ -1,8 +1,9 @@
 // Presentations (extension): turn the current note into full-screen slides.
 // Slides are split at `---` lines (else at H1/H2 headings) and rendered with the app's own Markdown renderer.
 import { icon } from "../icons.js";
+import { i18nObject, f, tx, txn } from "../i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("present", {
   command: "Present note",
   button: "Present note",
   overview: "Overview",
@@ -14,7 +15,7 @@ export const TEXT = {
   empty: "This note has nothing to present yet.",
   keys: "← → move · O overview · F full screen · P print · Esc exit",
   slide: (n) => `Slide ${n}`,
-};
+});
 
 // ── Pure helpers (tested in the selftest) ────────────────────────────────────
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;

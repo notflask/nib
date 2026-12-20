@@ -1,3 +1,4 @@
+import { tx } from "./i18n.js";
 import { custom, fields, newTheme, saveTheme, deleteTheme, importTheme, validateTheme } from "./themes.js";
 
 export function editTheme(body, id, base, preview, finish) {
@@ -6,22 +7,22 @@ export function editTheme(body, id, base, preview, finish) {
   editor.className = "theme-editor";
   editor.innerHTML = `
     <div class="theme-actions">
-      <input class="s-input" type="text" aria-label="Theme name" maxlength="48" placeholder="Theme name">
-      <select aria-label="Base"><option value="light">Light</option><option value="dark">Dark</option></select>
+      <input class="s-input" type="text" aria-label="${tx("Theme name")}" maxlength="48" placeholder="${tx("Theme name")}">
+      <select aria-label="${tx("Base")}"><option value="light">${tx("Light")}</option><option value="dark">${tx("Dark")}</option></select>
     </div>
     <div class="theme-fields">${Object.entries(fields).map(([k, label]) =>
-      `<label><input type="color" data-color="${k}">${label}</label>`).join("")}</div>
+      `<label><input type="color" data-color="${k}">${tx(label)}</label>`).join("")}</div>
     <div class="theme-actions">
-      <button class="btn primary" data-theme-action="save">Save</button>
-      <button class="btn quiet" data-theme-action="cancel">Cancel</button>
-      <button class="btn quiet" data-theme-action="duplicate">Duplicate</button>
-      <button class="btn quiet" data-theme-action="delete">Delete</button>
-      <button class="btn quiet" data-theme-action="export">Export</button>
-      <button class="btn quiet" data-theme-action="import">Import…</button>
+      <button class="btn primary" data-theme-action="save">${tx("Save")}</button>
+      <button class="btn quiet" data-theme-action="cancel">${tx("Cancel")}</button>
+      <button class="btn quiet" data-theme-action="duplicate">${tx("Duplicate")}</button>
+      <button class="btn quiet" data-theme-action="delete">${tx("Delete")}</button>
+      <button class="btn quiet" data-theme-action="export">${tx("Export")}</button>
+      <button class="btn quiet" data-theme-action="import">${tx("Import…")}</button>
     </div>
     <div hidden>
-      <textarea class="s-input" aria-label="Theme JSON" placeholder="Paste theme JSON" spellcheck="false"></textarea>
-      <button class="btn quiet" data-theme-action="load">Preview import</button>
+      <textarea class="s-input" aria-label="${tx("Theme JSON")}" placeholder="${tx("Paste theme JSON")}" spellcheck="false"></textarea>
+      <button class="btn quiet" data-theme-action="load">${tx("Preview import")}</button>
     </div>
     <output role="status"></output>`;
   body.replaceChildren(editor);
@@ -43,7 +44,7 @@ export function editTheme(body, id, base, preview, finish) {
   }
   editor.oninput = ({ target }) => {
     notice.textContent = "";
-    remove.textContent = "Delete";
+    remove.textContent = tx("Delete"); delete remove.dataset.armed;
     if (target === name) draft.name = name.value;
     if (target.dataset.color) {
       draft[target.dataset.color] = target.value;
@@ -59,30 +60,30 @@ export function editTheme(body, id, base, preview, finish) {
   };
   editor.onclick = async ({ target }) => {
     const action = target.dataset.themeAction;
-    if (action !== "delete") remove.textContent = "Delete";
+    if (action !== "delete") { remove.textContent = tx("Delete"); delete remove.dataset.armed; }
     try {
       switch (action) {
         case "save": return finish(saveTheme(draft, id));
         case "cancel": return finish();
         case "duplicate":
           id = undefined;
-          draft.name = draft.name.slice(0, 43) + " copy";
+          draft.name = draft.name.slice(0, 43) + tx(" copy");
           refresh();
           break;
         case "delete":
-          if (remove.textContent === "Delete") { remove.textContent = "Confirm delete"; return; }
+          if (!remove.dataset.armed) { remove.dataset.armed = "1"; remove.textContent = tx("Confirm delete"); return; }
           deleteTheme(id);
           return finish("default");
         case "export": {
           const value = JSON.stringify(validateTheme(draft), null, 2);
           try {
             await navigator.clipboard.writeText(value);
-            notice.textContent = "Theme JSON copied.";
+            notice.textContent = tx("Theme JSON copied.");
           } catch {
             json.parentElement.hidden = false;
             json.value = value;
             json.select();
-            notice.textContent = "Press ⌘C to copy.";
+            notice.textContent = tx("Press ⌘C to copy.");
           }
           break;
         }
@@ -96,7 +97,7 @@ export function editTheme(body, id, base, preview, finish) {
           delete versions.dark;
           id = undefined;
           refresh();
-          notice.textContent = "Imported. Save to keep this theme.";
+          notice.textContent = tx("Imported. Save to keep this theme.");
           break;
       }
     } catch (error) {

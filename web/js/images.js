@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("images", {
   setting: "Show images in the editor",
   resize: "Resize image",
   presets: ["Auto", "Small", "Half", "Full"],
@@ -12,7 +13,7 @@ export const TEXT = {
   cleanupFailed: "Couldn’t complete image cleanup.",
   changed: "The note changed during import. Please try again.",
   missing: "Image unavailable",
-};
+});
 
 const syntax = /!\[([^\]\n]*)\]\(([^\s()]+)(?:\s+"([^"\n]*)")?\)/g;
 const attachment = /^(?:\.\.\/)*\.attachments\/([a-f0-9]{64}\.(?:png|jpg|gif|webp|svg))$/;

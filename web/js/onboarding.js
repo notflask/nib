@@ -2,11 +2,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { icon } from "./icons.js";
 import { agentGlyph } from "./agents.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
 export const STORAGE_KEY = "onboarded.v1";
 
 // All user-visible strings live here (flat keys, {placeholder} interpolation).
-export const TEXT = {
+export const TEXT = i18nObject("onboarding", {
   appName: "Nib",
   tagline: "Plain Markdown notes. Local-first. Agent-ready.",
   paletteEntry: "Welcome tour",
@@ -85,7 +86,7 @@ export const TEXT = {
   dialogLabel: "Welcome to Nib",
   tourDialogLabel: "Nib walkthrough",
   progressLabel: "Setup progress",
-};
+});
 
 const FALLBACK_CLIENTS = [
   { client: "claude-code", label: "Claude Code", found: false, installed: false },
