@@ -1,3 +1,4 @@
+import { agentTest } from "./agent-test.js";
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders, templateBody } from "./agent-activity.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
@@ -2639,6 +2640,7 @@ async function selftest() {
   check("Move to includes empty sub-notebooks", P.items.some(it => it.id === "mv:" + nested));
   closePalette({ immediate: true });
   await pickNav("all");
+  await agentTest({check, editor, note:byId(selfId), noteRow, navRow, dragOnto, book:navBook(nested)});
   check("drag note into child", await dragOnto(document.querySelector(`#rows [data-id="${selfId}"]`), navBook(nested), () => byId(selfId).folder === nested && navBook(nested)?.querySelector(".count").textContent === "1"));
   await pickNav("nb:" + nested);
   const branch = () => document.querySelector(`[data-nav="nb:${tree}"]`);
