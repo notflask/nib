@@ -73,9 +73,12 @@ export const DEFAULTS = Object.freeze({
   glass: 55,               // % see-through when transparency is on
   transparency: true,      // translucent window, macOS style
   animations: true,
+  seasonSnow: false,       // December–January falling snow (off by default)
+  seasonLights: false,     // December–January top-edge garland (off by default)
+  seasonSnowIntensity: 50, // % snow particle density (10..100)
 });
 
-export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85] };
+export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
 const KEY = "settings.v1";
 
 function clamp(v, [lo, hi]) { return Math.min(hi, Math.max(lo, v)); }
@@ -121,6 +124,9 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
+  pick("seasonSnow", (v) => typeof v === "boolean");
+  pick("seasonLights", (v) => typeof v === "boolean");
+  if (Number.isFinite(input.seasonSnowIntensity)) o.seasonSnowIntensity = Math.round(clamp(input.seasonSnowIntensity, RANGE.seasonSnowIntensity) / 10) * 10;
   if (Number.isFinite(input.fontSize)) o.fontSize = Math.round(clamp(input.fontSize, RANGE.fontSize));
   if (Number.isFinite(input.lineHeight)) o.lineHeight = Math.round(clamp(input.lineHeight, RANGE.lineHeight) * 20) / 20;
   return o;
