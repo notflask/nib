@@ -2459,6 +2459,7 @@ let season = null;
 
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
+  if (flags.solidWindow) document.documentElement.classList.add("solid-window");
   if (flags.selftest) localStorage.setItem(OB_KEY, "1");
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
   if (flags.codetheme) settings.set({ codeTheme: flags.codetheme });

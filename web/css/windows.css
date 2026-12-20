@@ -5,3 +5,4 @@
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
   .platform-win body { background-color: var(--paper-c); }
 }
+.platform-win.solid-window body { background-color: var(--paper-c); }

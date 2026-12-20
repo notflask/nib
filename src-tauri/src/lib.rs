@@ -290,11 +290,18 @@ async fn pick_vault(app: State<'_, App>) -> Result<Option<String>, String> {
 /// Dev/test switches from the environment: NOTES_THEME, NOTES_MODE, NOTES_SELECT, NOTES_NAV,
 /// NOTES_PALETTE, NOTES_PALETTE_Q, NOTES_SIDEBAR. Lets screenshots start in a given state.
 #[tauri::command]
-fn flags() -> std::collections::HashMap<String, String> {
-    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu", "welcome", "date", "season_prompt"]
+fn flags(_window: tauri::WebviewWindow) -> std::collections::HashMap<String, String> {
+    let flags = ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu", "welcome", "date", "season_prompt"]
         .iter()
         .filter_map(|k| std::env::var(format!("NOTES_{}", k.to_uppercase())).ok().map(|v| (k.to_string(), v)))
-        .collect()
+        .collect::<std::collections::HashMap<_, _>>();
+    #[cfg(windows)]
+    if window_vibrancy::apply_acrylic(&_window, Some((110, 110, 110, 45))).is_err() {
+        let mut fallback = flags;
+        fallback.insert("solidWindow".into(), "1".into());
+        return fallback;
+    }
+    flags
 }
 
 #[tauri::command]
