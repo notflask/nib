@@ -39,7 +39,7 @@ export function openDrawEditor(api, initial, onSave) {
     els: initial.map((e) => ({ ...e, p: e.p.map((q) => [...q]) })),
     sel: new Set(), tool: "v",
     style: { c: 0, w: 2, fill: false, dash: false, rough: false },
-    view: { x: 0, y: 0, k: 1 }, grid: false, undo: [], redo: [], clip: null, dirty: false, armed: false, space: false,
+    view: { x: 0, y: 0, k: 1 }, grid: !!api.config?.().grid, undo: [], redo: [], clip: null, dirty: false, armed: false, space: false,
   };
   let drag = null, textInput = null;
 

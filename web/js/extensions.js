@@ -57,6 +57,36 @@ export function isEnabled(id) {
 }
 export const isActive = (id) => live.has(id);
 
+const CFG_KEY = "ext.settings.v1"; // { extId: { key: value } }, shared between devices (see config-sync.js)
+const readCfg = () => { try { const v = JSON.parse(localStorage.getItem(CFG_KEY) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+/** Current values of an extension's settings (defaults filled in, unknown or wrongly typed values ignored). */
+export function extConfig(id) {
+  const d = defs.get(id), saved = readCfg()[id] || {};
+  const out = {};
+  for (const s of d?.settings || []) {
+    const v = saved[s.key];
+    out[s.key] = s.type === "switch" ? (typeof v === "boolean" ? v : s.default)
+      : (s.options || []).some(([k]) => k === v) ? v : s.default;
+  }
+  return out;
+}
+const cap = (t) => t.replace(/(^|[-_])(\w)/g, (_, __, c) => c.toUpperCase());
+/** Mirrors every extension setting onto <html data-x-<id>-<key>="value"> so CSS can react to it live. */
+export function applyExtConfig() {
+  for (const d of defs.values()) {
+    if (!d.settings?.length) continue;
+    const cfg = extConfig(d.id);
+    for (const [k, v] of Object.entries(cfg)) document.documentElement.dataset["x" + cap(d.id) + cap(k)] = String(v);
+  }
+}
+export function setExtConfig(id, key, value) {
+  const all = readCfg();
+  all[id] = { ...(all[id] || {}), [key]: value };
+  try { localStorage.setItem(CFG_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
+  applyExtConfig();
+  emit({ type: "config", id });
+}
+
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(override)); } catch { /* storage blocked */ } }
 
 export async function setEnabled(id, on) {
@@ -161,6 +191,8 @@ function makeApi(def, bag) {
       onChange: (fn) => { const off = host.onBodyChange?.(fn); if (off) bag.disposers.push(off); return off; },
     },
     settings: { get: () => host.settings?.() ?? {} },
+    /** This extension's own settings (see `settings` in its definition). */
+    config: () => extConfig(def.id),
     toast: (m) => host.toast?.(m),
     openSettings: (cat) => host.openSettings?.(cat),
     /** Show or hide this note's registered note view (the host decides which one matches). */

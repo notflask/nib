@@ -16,3 +16,16 @@
 
 /* The hidden attribute must win over component display rules (empty board-toggle button on non-board notes). */
 [hidden] { display: none !important; }
+
+/* Per-extension settings, driven by <html data-x-<ext>-<key>> (see applyExtConfig in extensions.js) */
+html[data-x-kanban-width="narrow"] .kb-col { width: 244px; } html[data-x-kanban-width="narrow"] .kb-col.is-closed { width: 200px; }
+html[data-x-kanban-width="wide"] .kb-col { width: 372px; } html[data-x-kanban-width="wide"] .kb-col.is-closed { width: 260px; }
+html[data-x-kanban-density="compact"] .kb-card { padding: var(--s2) var(--s3); } html[data-x-kanban-density="compact"] .kb-cards { gap: var(--s1); }
+html[data-x-kanban-chips="false"] .kb-chips, html[data-x-kanban-desc="false"] .kb-desc { display: none; }
+html[data-x-mermaid-height="s"] .preview .pv-mermaid-stage { max-height: 280px; }
+html[data-x-mermaid-height="l"] .preview .pv-mermaid-stage { max-height: 680px; }
+html[data-x-mermaid-height="auto"] .preview .pv-mermaid-stage { max-height: none; }
+html[data-x-mermaid-label="false"] .preview .pv-mermaid-label { visibility: hidden; }
+html[data-x-math-size="s"] .preview .katex { font-size: .94em; } html[data-x-math-size="l"] .preview .katex { font-size: 1.28em; }
+html[data-x-math-align="left"] .preview .pv-math-block { text-align: left; } html[data-x-math-align="left"] .preview .katex-display { text-align: left; } html[data-x-math-align="left"] .preview .katex-display > .katex { text-align: left; }
+html[data-x-draw-height="s"] .nd-svg { max-height: 260px; } html[data-x-draw-height="l"] .nd-svg { max-height: 680px; }

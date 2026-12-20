@@ -88,6 +88,10 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   o.sticky = true;
   const root = o.body;
   root.classList.add("pr-root");
+  const cfg = api.config();
+  root.dataset.size = cfg.size; root.dataset.transition = cfg.transition;
+  root.classList.toggle("no-progress", !cfg.progress); root.classList.toggle("no-count", !cfg.count);
+  if (cfg.center) root.dataset.layout = "center";
   if (layout) root.dataset.layout = layout.toLowerCase().replace(/[^a-z0-9-]/g, "");
   root.innerHTML = `<div class="pr-stage"><div class="pr-slides"></div></div>
     <div class="pr-bar" role="toolbar"><span class="pr-count" aria-live="polite"></span><span class="pr-jump"></span><span class="pr-gap"></span>
@@ -133,7 +137,7 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     el.dataset.dir = dir > 0 ? "next" : "prev";
     if (prev !== el) {
       holder.replaceChildren(el);
-      if (animate && !reduced()) { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
+      if (animate && !reduced() && cfg.transition !== "none") { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
     }
     for (const n of [i - 1, i + 1]) if (n >= 0 && n < slides.length) slideEl(n); // prefetch
     for (const k of [...cache.keys()]) if (Math.abs(k - i) > 3) cache.delete(k);

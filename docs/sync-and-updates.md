@@ -53,7 +53,7 @@ update; they would need a manual reinstall.
 ## Shared settings
 
 While Drive sync is on, app settings travel with the vault: appearance, fonts, editor options, language, custom
-themes, hotkeys, notebook icons, built-in extension switches and the **values** of plugin settings. They are mirrored
+themes, hotkeys, notebook icons, built-in extension switches and their settings (Kanban, Mermaid, Math, Drawing, Presentations) and the **values** of plugin settings. They are mirrored
 into `.nib/config.json` inside the vault, which the sync engine uploads like a note (last writer wins, no conflict
 copy). A new device adopts the shared settings on its first sync. Plugin code, plugin permissions, window state and
 the Google sign-in are never synced.
