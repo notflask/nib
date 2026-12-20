@@ -180,6 +180,8 @@ export function parse(source, cfg = {}) {
       axes: cfg.axes ?? true,
       controls: cfg.controls || "hover",
       frame: cfg.frame ?? true,
+      exports: cfg.exports ?? true,
+      readout: cfg.readout ?? true,
       rotate: cfg.rotate ?? true,
       showTitle: cfg.title ?? false,
       speed: cfg.speed || "normal",
@@ -198,7 +200,7 @@ export function parse(source, cfg = {}) {
       if (opt) {
         const [, k, v] = opt;
         if (/^[xyz]$/.test(k)) o[k] = range(v);
-        else if (/^(grid|axes|legend|frame|rotate)$/.test(k)) {
+        else if (/^(grid|axes|legend|frame|rotate|exports|readout)$/.test(k)) {
           check(["on", "off"].includes(v));
           o[k] = v === "on";
         } else if (k === "controls") {

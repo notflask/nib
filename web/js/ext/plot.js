@@ -108,7 +108,7 @@ export function activate(api) {
       }
     }
     const svg = button("svg", () => output("svg"));
-    for (const k of ["png", "save"]) button(k, () => output(k));
+    const exporters = [svg, ...["png", "save"].map((k) => button(k, () => output(k)))];
     const expand = button("expand", () => {
       overlay = api.createOverlay({
         wide: true,
@@ -198,7 +198,8 @@ export function activate(api) {
         errors.textContent = o.errors.map((n) => T.invalid + " " + n).join("\n");
         grid.set(o.grid);
         wire.b.hidden = spin.b.hidden = !three;
-        svg.hidden = three;
+        root.dataset.readout = o.readout ? "1" : "0";
+        for (const b of exporters) b.hidden = !o.exports || (b === svg && three);
         rotate = o.rotate && three && !matchMedia("(prefers-reduced-motion: reduce)").matches;
         spin.set(rotate);
         layers(panel, o, edit);

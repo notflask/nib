@@ -1088,5 +1088,7 @@ export default {
   "ext-defs.mathSpacing": "Відступ блоків",
   "ext-defs.spTight": "Вузько",
   "ext-defs.spNormal": "Звичайно",
-  "ext-defs.spRoomy": "Широко"
+  "ext-defs.spRoomy": "Широко",
+  "ext-plot.exports": "Кнопки копіювання та збереження",
+  "ext-plot.readout": "Координати курсора"
 };

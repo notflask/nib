@@ -81,6 +81,8 @@ export function defineBuiltinExtensions() {
     seg("controls", "controls", "hover", [["always", "ctrlAlways"], ["hover", "ctrlHover"], ["hidden", "ctrlHidden"]], plotText),
     sw("title", "showTitle", false, plotText),
     sw("frame", "frame", true, plotText),
+    sw("exports", "exports", true, plotText),
+    sw("readout", "readout", true, plotText),
   ] });
   def("mermaid", { icon: "flow", size: "≈ 2.7 MB when used", lazy: true, langs: ["mermaid"], load: () => import("./ext/mermaid.js"), settings: [
     seg("height", "mermaidHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"], ["auto", "hAuto"]]),

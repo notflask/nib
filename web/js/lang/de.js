@@ -1074,5 +1074,7 @@ export default {
   "ext-defs.mathSpacing": "Blockabstand",
   "ext-defs.spTight": "Eng",
   "ext-defs.spNormal": "Normal",
-  "ext-defs.spRoomy": "Weit"
+  "ext-defs.spRoomy": "Weit",
+  "ext-plot.exports": "Kopieren- und Speichern-Knöpfe",
+  "ext-plot.readout": "Cursor-Koordinaten"
 };

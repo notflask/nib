@@ -1088,5 +1088,7 @@ export default {
   "ext-defs.mathSpacing": "Отступ блоков",
   "ext-defs.spTight": "Узкий",
   "ext-defs.spNormal": "Обычный",
-  "ext-defs.spRoomy": "Широкий"
+  "ext-defs.spRoomy": "Широкий",
+  "ext-plot.exports": "Кнопки копирования и сохранения",
+  "ext-plot.readout": "Координаты курсора"
 };

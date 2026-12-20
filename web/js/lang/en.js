@@ -259,6 +259,8 @@ export default {
   "ext-plot.ctrlHover": "On hover",
   "ext-plot.ctrlHidden": "Hidden",
   "ext-plot.frame": "Frame around plots",
+  "ext-plot.exports": "Copy and save buttons",
+  "ext-plot.readout": "Cursor coordinates",
   "ext-plot.spinSpeed": "Spin speed",
   "ext-plot.slow": "Slow",
   "ext-plot.normal": "Normal",

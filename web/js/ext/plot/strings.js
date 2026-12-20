@@ -37,6 +37,8 @@ export const T = i18nObject("ext-plot", {
   ctrlHover: "On hover",
   ctrlHidden: "Hidden",
   frame: "Frame around plots",
+  exports: "Copy and save buttons",
+  readout: "Cursor coordinates",
   spinSpeed: "Spin speed",
   slow: "Slow",
   normal: "Normal",
