@@ -593,6 +593,29 @@ struct Process {
     hash: String,
     next: u64,
 }
+// A grandchild can keep stdout open after the plugin exits. Observe exit
+// without reaping so Drop still owns the process group ID when it signals it.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn wait_exit(pid: u32) -> bool {
+    loop {
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        // SAFETY: waitid writes to a valid siginfo buffer; no contents are read.
+        if unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        } == 0
+        {
+            return true;
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return false;
+        }
+    }
+}
 impl Drop for Process {
     fn drop(&mut self) {
         #[cfg(unix)]
@@ -665,6 +688,27 @@ pub fn plugins_proc_start(app: AppHandle, state: State<Plugins>, id: String) -> 
         hash,
         next: 0,
     };
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let pid = p.child.id();
+        let owner = app.clone();
+        let key = id.clone();
+        let identity = pending.clone();
+        std::thread::Builder::new()
+            .spawn(move || {
+                if wait_exit(pid) {
+                    if let Ok(mut map) = owner.state::<Plugins>().0.lock() {
+                        if map
+                            .get(&key)
+                            .is_some_and(|p| Arc::ptr_eq(&p.pending, &identity))
+                        {
+                            map.remove(&key);
+                        }
+                    }
+                }
+            })
+            .map_err(err)?;
+    }
     let mut stdin = p.child.stdin.take().ok_or("missing stdin")?;
     let stdout = p.child.stdout.take().ok_or("missing stdout")?;
     let stderr = p.child.stderr.take().ok_or("missing stderr")?;
@@ -943,6 +987,28 @@ mod tests {
         assert_eq!(load(dir, "data.json").unwrap(), v);
         fs::write(dir.join("data.json"), vec![b' '; MB + 1]).unwrap();
         assert!(load(dir, "data.json").is_err());
+    }
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn exit_without_pipe_eof() {
+        use std::os::unix::process::CommandExt;
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 5 & exit 0"])
+            .stdout(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let p = Process {
+            child,
+            input: mpsc::sync_channel(1).0,
+            pending: Pending::default(),
+            hash: String::new(),
+            next: 0,
+        };
+        assert!(wait_exit(pid));
+        drop(p);
+        assert!(!wait_exit(pid));
     }
     #[test]
     fn line_limit() {
