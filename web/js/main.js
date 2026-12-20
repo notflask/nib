@@ -1,3 +1,4 @@
+import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
@@ -171,10 +172,7 @@ function folderChoices(run) {
 }
 
 function notebookPrompt(anchor, parent = "") {
-  showMenu(anchor, [
-    { head: folderLabel(parent) },
-    { input: "Notebook name", onSubmit: name => changeFolder(null, joinFolder(parent, name)) },
-  ]);
+  templates.startNotebook(templateContext(), parent);
 }
 
 function renameNotebook(anchor, folder) {
@@ -558,38 +556,15 @@ function statusMenu(anchor, m = byId(S.current)) {
 }
 
 // ── Templates ─────────────────────────────────────────────
-const TEMPLATES = [
-  { title: "Meeting notes", body: "## Agenda\n\n- \n\n## Notes\n\n\n## Action items\n\n- [ ] \n" },
-  { title: "Daily note", body: "## Today\n\n- [ ] \n\n## Log\n\n" },
-  { title: "Project spec", body: "## Goal\n\n\n## Non-goals\n\n\n## Approach\n\n\n## Open questions\n\n- \n" },
-  { title: "Bug report", body: "## Summary\n\n\n## Steps to reproduce\n\n1. \n\n## Expected\n\n\n## Actual\n\n" },
-  { title: "Code snippet", body: "```\n\n```\n" },
-];
+function templateContext() {
+  return { S, editor, flush, newNote, openNote, setMode, closeSettings, refreshAll, rememberFolds, pickNav,
+    title: () => $("title").value, trashed: () => byId(S.current)?.trashed, error: setState };
+}
 
-async function openTemplates({ fresh = false } = {}) {
-  if (!fresh && S.current == null) return;
-  const mine = S.notes.filter((n) => !n.trashed && n.folder === "Templates");
-  const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: (await api.read(n.id)).body })));
-  const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
-  // from the sidebar row: make a new note from the chosen template; from the editor: insert at the caret
-  const use = fresh ? async (t) => { await newNote(); editor.insert(t.body); } : (t) => editor.insert(t.body);
-  openPalette({
-    mode: "templates",
-    icon: "template",
-    placeholder: fresh ? PALETTE_TEXT.templateNewPlaceholder : PALETTE_TEXT.templateInsertPlaceholder,
-    ariaLabel: PALETTE_TEXT.groupTemplates,
-    provider: (q) => all.filter((t) => fuzzyMatch(t.title, q).ok)
-      .map((t) => ({
-        id: "t:" + t.title,
-        group: PALETTE_TEXT.groupTemplates,
-        title: t.title,
-        sub: t.hint,
-        type: PALETTE_TEXT.typeTemplate,
-        icon: "template",
-        hints: [{ label: PALETTE_TEXT.hintUseTemplate, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
-        run: () => use(t),
-      })),
-  });
+function openTemplates({ fresh = false } = {}) {
+  if (!fresh && (S.current == null || byId(S.current)?.trashed)) return;
+  closePalette({ immediate: true });
+  return templates.choose(templateContext(), fresh).catch(e => setState(String(e)));
 }
 
 function renderBacklinks(note) {
@@ -1358,6 +1333,7 @@ const CATS = [
   { id: "fonts", label: "Fonts", icon: "type" },
   { id: "editor", label: "Editor", icon: "edit" },
   ...EXTRA_CATS,
+  templates.templateCategory,
   { id: "files", label: "Files", icon: "folder" },
   { id: "activity", label: STATS.title, icon: "clock" },
   { id: "backup", label: ARCHIVE.backup, icon: "folder" },
@@ -1605,6 +1581,7 @@ function renderSettings({ animate = false } = {}) {
   }
   $("pref-title").textContent = title;
   body.innerHTML = html;
+  if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
   body.classList.remove("enter");
@@ -2280,6 +2257,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (e.target.closest?.("dialog.tpl")) return;
     const dialog = document.querySelector(".key-help[open]");
     if (dialog) {
       if (e.key === "Escape") { e.preventDefault(); dialog.close(); }
@@ -2558,6 +2536,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  templates.templateSelftest(check);
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
