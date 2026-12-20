@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createPreview } from "./preview.js";
+import { selftestPreviewPower } from "./preview-power.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
 import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcons } from "./glyphs.js";
@@ -2779,6 +2780,8 @@ async function selftest() {
     check("turning seasonal toggles off removes canvas and garland", !document.getElementById("season-snow") && !document.getElementById("season-lights"));
     season.setDateOverride(null);
   }
+
+  await selftestPreviewPower({ preview, host: $("preview"), setMode, check, sleep });
 
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
   await sleep(900);

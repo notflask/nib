@@ -1016,3 +1016,131 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
     closeLightbox,
   };
 }
+
+// ── Selftest suite (called from main.js selftest) ────────────────────────────
+export async function selftestPreviewPower({ preview, host, setMode, check, sleep }) {
+  const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const sample = [
+    "# Preview Power",
+    "",
+    "<!-- secret html comment -->",
+    "<script>window.__pvXss=1</script><img src=x onerror=\"window.__pvXss=2\"><mark onclick=\"window.__pvXss=3\">bad</mark>",
+    "",
+    "Highlight <mark>important span</mark>, water H~2~O, energy E=mc^2^, and ~~struck~~.",
+    "",
+    "Cross **element** match test and ref[^n1].",
+    "",
+    "Swatches: `#D6451F`, `rgb(42, 120, 200)`, `hsl(140 50% 45%)`, plain `token`.",
+    "",
+    "- [x] Completed task",
+    "- [ ] Pending task",
+    "",
+    "Inline math $a^2 + b^2 = c^2$ and numbered block:",
+    "",
+    "$$",
+    "\\int_0^1 x^2\\,dx = \\frac{1}{3}",
+    "$$",
+    "",
+    "```js filename=\"demo.js\" title=\"Greeting\" line=2-3",
+    "const name = 'Nib';",
+    "function greet(who) {",
+    "  return `Hello ${who}`;",
+    "}",
+    "```",
+    "",
+    "```mermaid",
+    "graph LR",
+    "  A[Start] --> B[End]",
+    "```",
+    "",
+    "https://github.com/rust-lang/rust/blob/main/README.md#L1-L5",
+    "",
+    `![Pixel sample](${TINY_PNG})`,
+    "",
+    "[^n1]: Footnote explanation here.",
+  ].join("\n");
+
+  setMode("preview");
+  preview.set(sample, true);
+  await sleep(1200);
+
+  check("preview-power sanitizes scripts and event handlers", !window.__pvXss && !host.querySelector("script"));
+  check("preview-power hides HTML comments", !(host.textContent || "").includes("secret html comment"));
+  check("preview-power renders <mark> highlight", host.querySelector("mark")?.textContent === "important span");
+  check("preview-power renders sub, sup, strikethrough, task list",
+    host.querySelector("sub")?.textContent === "2"
+    && host.querySelector("sup:not(.pv-fn-ref)")?.textContent === "2"
+    && host.querySelector("del")?.textContent === "struck"
+    && host.querySelectorAll("li.task input[type=checkbox]").length === 2);
+  check("preview-power renders GFM footnotes",
+    !!host.querySelector(".pv-fn-ref a[data-fn-jump]")
+    && (host.querySelector(".pv-footnotes li")?.textContent || "").includes("Footnote explanation here."));
+  check("preview-power renders color swatches for hex/rgb/hsl only",
+    host.querySelectorAll("code.pv-color-code .pv-swatch").length === 3);
+
+  const wrap = host.querySelector(".pv-code-wrap");
+  check("preview-power code block meta, line highlights, copy button",
+    !!wrap
+    && (wrap.querySelector(".pv-code-lang")?.textContent || "").includes("JavaScript")
+    && wrap.querySelector(".pv-code-file")?.textContent === "demo.js"
+    && wrap.querySelector(".pv-code-title")?.textContent === "Greeting"
+    && wrap.querySelectorAll(".pv-hl-line.is-hl").length === 2
+    && wrap.querySelectorAll(".pv-lnum.is-hl").length === 2
+    && !!wrap.querySelector(".pv-code-copy"));
+
+  check("preview-power lazy-loads KaTeX inline + numbered block",
+    !!host.querySelector(".pv-math-inline .katex")
+    && !!host.querySelector(".pv-math-block .katex")
+    && host.querySelector(".pv-eq-num")?.textContent === "(1)");
+
+  const mmd = host.querySelector(".pv-mermaid");
+  const mmdSvg = mmd?.querySelector(".pv-mermaid-canvas svg");
+  check("preview-power lazy-loads Mermaid SVG without scripts", !!mmdSvg && !mmdSvg.querySelector("script"));
+  mmd?.querySelector('[data-m-act="in"]')?.click();
+  const zoomedPct = mmd?.querySelector(".pv-m-pct")?.textContent;
+  mmd?.querySelector('[data-m-act="reset"]')?.click();
+  const resetPct = mmd?.querySelector(".pv-m-pct")?.textContent;
+  mmd?.querySelector('[data-m-act="full"]')?.click();
+  await sleep(60);
+  const lbHasSvg = !!document.querySelector(".pv-lb-scrim .pv-lb-canvas svg");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await sleep(40);
+  check("preview-power Mermaid zoom, reset, fullscreen viewer",
+    zoomedPct === "125%" && resetPct === "100%" && lbHasSvg && !document.querySelector(".pv-lb-scrim"));
+
+  const ghCard = host.querySelector(".pv-gh-card");
+  check("preview-power GitHub card renders without auto-fetching",
+    !!ghCard && ghCard.querySelector(".pv-gh-load")?.textContent === TEXT.loadSnippet && ghCard.querySelector(".pv-gh-body")?.hidden === true);
+
+  host.querySelector("img.pv-img")?.click();
+  await sleep(60);
+  const lbHasImg = !!document.querySelector(".pv-lb-scrim .pv-lb-img");
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await sleep(40);
+  check("preview-power image click opens zoomable lightbox", lbHasImg && !document.querySelector(".pv-lb-scrim"));
+
+  // Find-in-preview across elements and inside syntax-highlighted code blocks
+  preview.find.search("Cross element");
+  const crossHits = preview.find.state().count;
+  preview.find.search("who");
+  const codeHits = preview.find.state().count;
+  const hitInCode = !!host.querySelector("pre.pv-code mark.pv-find-hit");
+  preview.find.next();
+  const nextActive = preview.find.state().active;
+  preview.find.prev();
+  const prevActive = preview.find.state().active;
+  preview.find.close();
+  check("preview-power find-in-preview across elements + code blocks",
+    crossHits >= 1 && codeHits >= 2 && hitInCode && nextActive === 1 && prevActive === 0 && !host.querySelector("mark.pv-find-hit"));
+
+  // Performance: 500-line note renders fast synchronously
+  const bigLines = [];
+  for (let i = 1; i <= 100; i++) {
+    bigLines.push(`## Section ${i}`, "", `Paragraph ${i} with <mark>highlight</mark>, \`#D6451F\`, and H~2~O.`, "", `- [x] Task ${i}`);
+  }
+  const t0 = performance.now();
+  preview.set(bigLines.join("\n"), true);
+  const dt = performance.now() - t0;
+  check(`preview-power 500-line note renders fast (${Math.round(dt)}ms)`, dt < 250);
+  setMode("source");
+}
