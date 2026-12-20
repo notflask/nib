@@ -14,7 +14,7 @@ pub struct Note {
     pub folder: String,
     pub title: String,
     pub body: String,
-    front: Vec<(String, String)>,
+    front: String,
     pub modified: SystemTime,
     /// Mtime of the file as we last read or wrote it. Differs on external change.
     disk_mtime: SystemTime,
@@ -23,14 +23,31 @@ pub struct Note {
 
 impl Note {
     fn front_get(&self, key: &str) -> Option<&str> {
-        self.front.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.front.lines().find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            (k == key).then(|| v.trim())
+        })
     }
 
     fn front_set(&mut self, key: &str, value: Option<String>) {
-        self.front.retain(|(k, _)| k != key);
-        if let Some(v) = value {
-            self.front.push((key.to_string(), v));
+        let newline = if self.front.starts_with("---\r\n") { "\r\n" } else { "\n" };
+        if self.front.is_empty() && value.is_some() {
+            self.front = "---\n---\n\n".into();
         }
+        let mut lines = self.front.split_inclusive('\n');
+        let Some(open) = lines.next() else { return };
+        let mut out = open.to_owned();
+        let mut pending = value.as_deref();
+        for line in lines {
+            let own = line.split_once(':').is_some_and(|(k,_)| k == key);
+            if own || line.trim_end() == "---" {
+                if let Some(v) = pending.take() {
+                    out.push_str(&format!("{key}: {v}{newline}"));
+                }
+            }
+            if !own { out.push_str(line); }
+        }
+        self.front = out;
     }
 
     /// 0 none · 1 active · 2 on hold · 3 completed · 4 dropped
@@ -72,35 +89,28 @@ impl Note {
     }
 
     fn serialize(&self) -> String {
-        if self.front.is_empty() {
-            return self.body.clone();
-        }
-        let mut s = String::from("---\n");
-        for (k, v) in &self.front {
-            s.push_str(&format!("{k}: {v}\n"));
-        }
-        s.push_str("---\n\n");
-        s.push_str(&self.body);
-        s
+        let gap = if !self.front.is_empty() && !self.front.ends_with('\n') && !self.body.is_empty() { "\n" } else { "" };
+        format!("{}{gap}{}", self.front, self.body)
     }
 }
 
-fn split_front(text: &str) -> (Vec<(String, String)>, String) {
-    let Some(rest) = text.strip_prefix("---\n") else {
-        return (Vec::new(), text.to_string());
-    };
-    let Some(end) = rest.find("\n---") else {
-        return (Vec::new(), text.to_string());
-    };
-    let front = rest[..end]
-        .lines()
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-        .collect();
-    let after = &rest[end + 4..];
-    let body = after.strip_prefix('\n').unwrap_or(after);
-    let body = body.strip_prefix('\n').unwrap_or(body);
-    (front, body.to_string())
+fn split_front(text: &str) -> (String, String) {
+    let mut lines = text.split_inclusive('\n');
+    if let Some(open @ ("---\n" | "---\r\n")) = lines.next() {
+        let mut end = open.len();
+        let mut mapping = false;
+        for line in lines {
+            end += line.len();
+            if matches!(line, "---" | "---\n" | "---\r\n") {
+                if !mapping { break; }
+                let rest = &text[end..];
+                let body = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
+                return (text[..text.len()-body.len()].into(), body.into());
+            }
+            mapping |= line.split_once(':').is_some_and(|(k,_)| !k.is_empty() && !k.contains(char::is_whitespace));
+        }
+    }
+    (String::new(), text.into())
 }
 
 /// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code.
@@ -271,7 +281,7 @@ impl Vault {
             folder: folder.to_string(),
             title,
             body: body.to_owned(),
-            front: Vec::new(),
+            front: String::new(),
             modified: SystemTime::now(),
             disk_mtime: SystemTime::UNIX_EPOCH,
             trashed: false,
@@ -553,6 +563,22 @@ mod tests {
         v.notes[i].disk_mtime = fs::metadata(&v.notes[i].path).unwrap().modified().unwrap();
         assert!(v.rescan(None).contains(&i));
         assert_eq!(v.notes[i].body,"changed");
+    }
+
+    #[test]
+    fn preserve_raw_metadata() {
+        let root = tmp("raw");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        for text in ["---\nprose\n---\nbody", "---\nx: y\n----\n", "---\r\nx:\r\n - a\r\n# c\r\ny: |\r\n  foo\r\nplain\r\nstatus: active\r\n---\r\nbody"] {
+            let n = &mut v.notes[i];
+            (n.front,n.body) = split_front(text);
+            assert_eq!(n.serialize(), text);
+            if n.status() == 1 {
+                n.set_status(3);
+                assert_eq!(n.serialize(), text.replace("active","done"));
+            } else { assert_eq!(n.body,text); }
+        }
     }
 
     #[test]
