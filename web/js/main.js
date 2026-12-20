@@ -1,3 +1,4 @@
+import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
@@ -46,6 +47,7 @@ const byId = (id) => S.notes.find((n) => n.id === id);
 const upsert = (m) => {
   const i = S.notes.findIndex((n) => n.id === m.id);
   if (i >= 0) S.notes[i] = m; else S.notes.push(m);
+  if (S.query.trim()) void applyFilter(S.query);
 };
 const tagHue = (tag) => [...tag].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5;
 
@@ -74,9 +76,10 @@ function inNav(n, nav) {
 }
 
 function visible() {
+  if (S.matches) return Array.from(S.matches.keys(), id => S.notes[id]).filter(n => n && inNav(n, S.nav));
   const { sortBy, sortDirection, groupPinned } = settings.get();
   return S.notes
-    .filter((n) => inNav(n, S.nav) && (!S.matches || S.matches.has(n.id)))
+    .filter((n) => inNav(n, S.nav))
     .sort((a, b) => {
       if (groupPinned && a.pinned !== b.pinned) return b.pinned - a.pinned;
       const diff = sortBy === "title" ? a.title.localeCompare(b.title) : a[sortBy] - b[sortBy];
@@ -348,6 +351,8 @@ function listTitle() {
 }
 
 function noteRow(n, preview = false) {
+  const hit = !preview && S.matches?.get(n.id);
+  const excerpt = hit?.excerpt ?? n.excerpt;
   const c = settings.get();
   const time = c.sortBy === "created" ? n.created : n.modified;
   const stamp = c.rowTime === "absolute" ? new Date(time).toLocaleDateString() : relTime(time);
@@ -358,9 +363,9 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${esc(n.title)}</span></div>
+    <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
-    ${c.rowExcerpt && n.excerpt ? `<div class="row-excerpt">${esc(n.excerpt)}</div>` : ""}</button>`;
+    ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
 
 function sortMenu() {
@@ -377,11 +382,9 @@ function renderList() {
   $("list-title").textContent = listTitle();
   const rows = visible();
   const box = $("rows");
-  const top = box.scrollTop;
-  box.innerHTML = rows.length
-    ? rows.map(n => noteRow(n)).join("")
-    : `<div class="rows-empty">${S.query ? "No notes match" : S.nav === "trash" ? "Trash is empty" : "No notes here"}</div>`;
-  box.scrollTop = top;
+  $("sort-chip").disabled = !!S.matches;
+  if (S.matches) $("sort-chip").textContent = SEARCH_TEXT.relevance;
+  renderResults(box, rows, noteRow, S.matches ? SEARCH_TEXT.empty : S.nav === "trash" ? "Trash is empty" : "No notes here");
 }
 
 function renderChrome() {
@@ -515,23 +518,7 @@ async function addTagToNote(noteId, tag) {
   renderList();
 }
 
-async function applyFilter(q) {
-  S.query = q;
-  if (!q.trim()) {
-    S.matches = null;
-    renderList();
-    return;
-  }
-  const tagTokens = [];
-  const textQ = q.replace(/(?:^|\s)#([^\s#]+)/g, (_, t) => { tagTokens.push(t.toLowerCase()); return " "; }).trim();
-  const base = textQ ? await api.list(textQ) : S.notes;
-  if (q !== S.query) return;
-  const filtered = tagTokens.length
-    ? base.filter((n) => tagTokens.every((t) => n.tags.some((nt) => nt.toLowerCase() === t)))
-    : base;
-  S.matches = new Set(filtered.map((n) => n.id));
-  renderList();
-}
+const applyFilter = q => search(S, q, renderList);
 
 function addTagToFilter(tag) {
   const input = $("filter");
@@ -932,28 +919,6 @@ const PALETTE_TEXT = {
 
 const formatNoteCount = (n) => (n === 1 ? PALETTE_TEXT.noteCountOne : PALETTE_TEXT.noteCountMany.replace("{n}", String(n)));
 const MOD_KEY_CAP = isMac ? "⌘" : "Ctrl";
-
-function fuzzyMatch(text, query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return { ok: true, score: 0, indices: [] };
-  const s = String(text);
-  const lower = s.toLowerCase();
-  const sub = lower.indexOf(q);
-  if (sub >= 0) {
-    const indices = [];
-    for (let i = sub; i < sub + q.length; i++) indices.push(i);
-    const boundary = sub === 0 || /[\s/_\-.]/.test(lower[sub - 1]) ? 20 : 0;
-    return { ok: true, score: 100 + boundary - sub, indices };
-  }
-  const indices = [];
-  let qi = 0;
-  for (let i = 0; i < lower.length && qi < q.length; i++) {
-    if (lower[i] === q[qi]) { indices.push(i); qi++; }
-  }
-  if (qi < q.length) return { ok: false, score: -1, indices: [] };
-  const span = indices[indices.length - 1] - indices[0] + 1;
-  return { ok: true, score: 50 - (span - q.length), indices };
-}
 
 function highlightText(text, query) {
   const s = String(text);
@@ -2194,15 +2159,9 @@ function wire() {
   };
   $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) setMode(b.dataset.mode); });
 
-  let ft;
-  $("filter").addEventListener("input", (e) => {
-    clearTimeout(ft);
-    const val = e.target.value;
-    ft = setTimeout(() => applyFilter(val), 80);
-  });
-  $("filter").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.target.value = ""; e.target.dispatchEvent(new Event("input")); e.target.blur(); }
-    if (e.key === "Enter") { const f = visible()[0]; if (f) { openNote(f.id); editor.focus(); } }
+  installSearch($("filter"), S, applyFilter, () => {
+    const f = visible()[0];
+    if (f) { openNote(f.id); editor.focus(); }
   });
 
   const title = $("title");
@@ -2665,9 +2624,7 @@ async function selftest() {
   await openNote(selfId);
   check("empty notebook tree removed", !S.folders.includes(tree + " renamed"));
   check("tags + status stored", byId(S.current).tags.join() === "alpha,beta" && byId(S.current).status === 2);
-  S.query = "bold"; S.matches = new Set((await api.list("bold")).map((n) => n.id));
-  check("filter finds body text", S.matches.has(S.current));
-  S.query = ""; S.matches = null;
+  await searchTests(check, $("filter"), S, applyFilter, sleep);
   const id = S.current;
   await toggleTrash();
   check("trash hides note", !visible().some((n) => n.id === id) && byId(id).trashed);
