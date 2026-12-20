@@ -1,4 +1,5 @@
-import { powerExtensions } from "./editor-power.js";
+import { powerComplete, powerExtensions } from "./editor-power.js";
+import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
@@ -187,7 +188,7 @@ const sourceStyle = HighlightStyle.define([
 ]);
 
 // ── Public API ────────────────────────────────────────────
-export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links, onVimMode, onTemplates, settings }) {
+export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = autocompletion({ override: [powerComplete], icons: false, interactionDelay: 0, activateOnTypingDelay: 60 }), onVimMode, onTemplates, settings }) {
   const imageSlot = new Compartment();
   const numSlot = new Compartment();
   const wrapSlot = new Compartment();

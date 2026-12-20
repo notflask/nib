@@ -3265,6 +3265,7 @@ async function selftest() {
     key("Escape"); closeSettings();
     settings.set({ vimNavigation: false });
   }
+  closeSettings(); settings.set({ vim: false, vimNavigation: false }); await sleep(600);
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await log("DONE");
 }
