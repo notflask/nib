@@ -187,10 +187,16 @@ function renderList() {
   const box = $("rows");
   const top = box.scrollTop;
   box.innerHTML = rows.length
-    ? rows.map((n) => `<button class="row" data-id="${n.id}" aria-selected="${n.id === S.current}">
-        <div class="row-top"><span>${esc(folderLabel(n.folder))}</span><span>${relTime(n.modified)}</span></div>
+    ? rows.map((n) => {
+        const tasks = n.tasksTotal
+          ? `<span class="row-tasks" title="${n.tasksDone} of ${n.tasksTotal} tasks done">${icon("tasks", 14)}<span class="bar"><i style="width:${Math.round((n.tasksDone / n.tasksTotal) * 100)}%"></i></span><span>${n.tasksDone} of ${n.tasksTotal}</span></span>` : "";
+        const tags = n.tags.slice(0, 3).map((t) => `<span class="pill" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}</span>`).join("") + (n.tags.length > 3 ? `<span class="row-more">+${n.tags.length - 3}</span>` : "");
+        return `<button class="row" data-id="${n.id}" aria-selected="${n.id === S.current}">
+        <div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>
         <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${n.status ? statusMark(n.status, 14) : ""}<span class="t">${esc(n.title)}</span></div>
-        <div class="row-excerpt">${esc(n.excerpt)}</div></button>`).join("")
+        <div class="row-info"><span class="row-time">${relTime(n.modified)}</span>${tasks}${tags}</div>
+        <div class="row-excerpt">${esc(n.excerpt)}</div></button>`;
+      }).join("")
     : `<div class="rows-empty">${S.query ? "No notes match" : S.nav === "trash" ? "Trash is empty" : "No notes here"}</div>`;
   box.scrollTop = top;
 }

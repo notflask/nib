@@ -26,6 +26,8 @@ struct NoteMeta {
     pinned: bool,
     tags: Vec<String>,
     trashed: bool,
+    tasks_done: usize,
+    tasks_total: usize,
 }
 
 #[derive(Serialize)]
@@ -42,6 +44,7 @@ struct Opened {
 }
 
 fn meta(id: usize, n: &Note) -> NoteMeta {
+    let (tasks_done, tasks_total) = md::tasks(&n.body);
     NoteMeta {
         id,
         title: n.title.clone(),
@@ -52,6 +55,8 @@ fn meta(id: usize, n: &Note) -> NoteMeta {
         pinned: n.pinned(),
         tags: n.tags(),
         trashed: n.trashed,
+        tasks_done,
+        tasks_total,
     }
 }
 
