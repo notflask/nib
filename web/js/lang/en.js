@@ -283,7 +283,7 @@ export default {
   "ext-defs.mathPreambleLatex": "Your LaTeX definitions",
   "ext-defs.mathPreambleTypst": "Your Typst definitions",
   "ext-defs.mathHintLatex": "Shorthands for every formula: \\newcommand, \\renewcommand, \\def, \\DeclareMathOperator, or short: \\R := \\mathbb{R}. One per line, % starts a comment.",
-  "ext-defs.mathHintTypst": "Code placed before every formula: #let functions and values. After #let ul(x) = underline(x) you can write #ul[text] or $ul(x)$. Typst loads on first use and takes a few seconds once.",
+  "ext-defs.mathHintTypst": "Code placed before every formula: #let functions and values. After #let ul(x) = underline(x) you can write #ul[text] inside a formula. Typst loads on first use and takes a few seconds once.",
   "ext-defs.mathPlaceholderLatex": "\\newcommand{\\R}{\\mathbb{R}}\n\\eps := \\varepsilon",
   "ext-defs.mathPlaceholderTypst": "#let ul(body) = underline(offset: 2pt, body)",
   "ext-defs.kanbanName": "Kanban boards",

@@ -9,7 +9,7 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   mathMode: "Formula language", mathLatex: "LaTeX", mathTypst: "Typst",
   mathPreambleLatex: "Your LaTeX definitions", mathPreambleTypst: "Your Typst definitions",
   mathHintLatex: "Shorthands for every formula: \\newcommand, \\renewcommand, \\def, \\DeclareMathOperator, or short: \\R := \\mathbb{R}. One per line, % starts a comment.",
-  mathHintTypst: "Code placed before every formula: #let functions and values. After #let ul(x) = underline(x) you can write #ul[text] or $ul(x)$. Typst loads on first use and takes a few seconds once.",
+  mathHintTypst: "Code placed before every formula: #let functions and values. After #let ul(x) = underline(x) you can write #ul[text] inside a formula. Typst loads on first use and takes a few seconds once.",
   mathPlaceholderLatex: "\\newcommand{\\R}{\\mathbb{R}}\n\\eps := \\varepsilon",
   mathPlaceholderTypst: "#let ul(body) = underline(offset: 2pt, body)",
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",

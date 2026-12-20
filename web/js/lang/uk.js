@@ -1067,7 +1067,7 @@ export default {
   "ext-defs.mathPreambleLatex": "Ваші визначення LaTeX",
   "ext-defs.mathPreambleTypst": "Ваші визначення Typst",
   "ext-defs.mathHintLatex": "Скорочення для кожної формули: \\newcommand, \\renewcommand, \\def, \\DeclareMathOperator або коротко: \\R := \\mathbb{R}. По одному в рядку, % починає коментар.",
-  "ext-defs.mathHintTypst": "Код перед кожною формулою: функції та значення #let. Після #let ul(x) = underline(x) можна писати #ul[текст] або $ul(x)$. Typst завантажується при першому використанні й один раз займає кілька секунд.",
+  "ext-defs.mathHintTypst": "Код перед кожною формулою: функції та значення #let. Після #let ul(x) = underline(x) можна писати #ul[текст] у формулі. Typst завантажується при першому використанні й один раз займає кілька секунд.",
   "ext-defs.mathPlaceholderLatex": "\\newcommand{\\R}{\\mathbb{R}}\n\\eps := \\varepsilon",
   "ext-defs.mathPlaceholderTypst": "#let ul(body) = underline(offset: 2pt, body)",
   "extensions.insertExamples": "Вставити приклади",

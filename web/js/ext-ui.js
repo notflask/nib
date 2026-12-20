@@ -50,7 +50,10 @@ const codeViews = new Map(); // "ext:key" -> EditorView of the code field curren
 const saveTimers = new Map();
 
 /** Call after the settings body was rendered: turns every code placeholder into a CodeMirror editor. */
+const pendingSaves = new Map(); // "ext:key" -> function that writes the unsaved text now
+
 export async function mountExtEditors(root) {
+  for (const flush of [...pendingSaves.values()]) flush(); // a redraw must not lose the last keystrokes
   for (const [k, v] of codeViews) if (!v.dom.isConnected) { v.destroy(); codeViews.delete(k); }
   const hosts = [...root.querySelectorAll("[data-ext-code]")];
   if (!hosts.length) return;
@@ -63,7 +66,9 @@ export async function mountExtEditors(root) {
       value: extConfig(id)[key] || "", lang: h.dataset.lang, placeholderText: h.dataset.ph,
       onChange: (text) => { // saved while typing, without redrawing the page, so the caret stays put
         clearTimeout(saveTimers.get(k));
-        saveTimers.set(k, setTimeout(() => setExtConfig(id, key, text), 450));
+        const write = () => { clearTimeout(saveTimers.get(k)); pendingSaves.delete(k); setExtConfig(id, key, text); };
+        pendingSaves.set(k, write);
+        saveTimers.set(k, setTimeout(write, 450));
       },
     });
     codeViews.set(k, view);

@@ -59,8 +59,11 @@ export function warmUpTypst() {
 const MARK = "#010203";
 const cache = new Map(); // typst source -> svg
 const hex = (css) => {
-  const m = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(css || "");
-  return m ? "#" + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("") : "#000000";
+  const to = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  let m = /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/.exec(css || "");
+  if (m) return "#" + [m[1], m[2], m[3]].map((n) => to(Number(n))).join("");
+  m = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(css || ""); // WebKit reports mixed colors this way
+  return m ? "#" + [m[1], m[2], m[3]].map((n) => to(Number(n) * 255)).join("") : "#000000";
 };
 const typstSource = (expr, display, cfg, px, color) => {
   const head = `#set page(width: auto, height: auto, margin: 0pt, fill: none)\n#set text(size: ${px}pt, fill: rgb("${color}"))\n#set par(leading: 0pt, spacing: 0pt)\n`;
@@ -94,6 +97,17 @@ async function renderTypst(expr, display, cfg, host) {
   return svg;
 }
 
+/** Typst output is plain vector shapes. Drop anything active anyway (a note from elsewhere could carry #link("javascript:…")). */
+function cleanSvg(el) {
+  for (const n of el.querySelectorAll("script, foreignObject, iframe, object, embed")) n.remove();
+  for (const n of el.querySelectorAll("*")) {
+    for (const a of [...n.attributes]) {
+      const name = a.name.toLowerCase(), val = a.value.trim().toLowerCase();
+      if (name.startsWith("on") || ((name === "href" || name === "xlink:href") && !val.startsWith("#"))) n.removeAttribute(a.name);
+    }
+  }
+}
+
 /** Once the SVG is in the DOM: hide the baseline marker and align inline formulas with the text baseline. */
 function alignTypst(el, display) {
   const svg = el.querySelector("svg");
@@ -119,6 +133,7 @@ export async function renderMathInto(el, expr, display = false) {
   const cfg = mathConfig();
   if (cfg.mode === "typst") {
     el.innerHTML = await renderTypst(expr, display, cfg, el);
+    cleanSvg(el);
     el.dataset.engine = "typst";
     alignTypst(el, display);
   } else {
