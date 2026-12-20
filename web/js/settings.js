@@ -116,6 +116,8 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("wordWrap", (v) => typeof v === "boolean");
   pick("vimNavigation", (v) => typeof v === "boolean");
   pick("vim", (v) => typeof v === "boolean");
+  // The browser version has no Vim: touch screens have no Esc key, and a synced desktop setting must not trap the editor.
+  if (typeof __WEB__ !== "undefined" && __WEB__) { o.vim = false; o.vimNavigation = false; }
   pick("smoothCursor", (v) => typeof v === "boolean");
   pick("activeLine", (v) => typeof v === "boolean");
   pick("spellcheck", (v) => typeof v === "boolean");

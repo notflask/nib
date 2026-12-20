@@ -1105,7 +1105,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? tx("Turn word wrap off") : tx("Turn word wrap on"), icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: tx("Cycle line numbers"), icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
-    { id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
+    ...(typeof __WEB__ !== "undefined" && __WEB__ ? [] : [{ id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) }]),
     { id: "sidebar", title: tx("Toggle sidebar"), keys: actionKeys("sidebar"), icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
@@ -1607,7 +1607,7 @@ const ROWS = [
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
   { cat: "editor", section: N("Input") },
   { cat: "editor", key: "spellcheck", label: N("Spell check"), type: "switch" },
-  { cat: "editor", key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
+  { cat: "editor", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
 
   ...EXTRA_ROWS,
 
@@ -1615,7 +1615,7 @@ const ROWS = [
   { cat: "files", label: N("Vault folder"), type: "vault" },
 
   { cat: "hotkeys", section: N("Shortcuts") },
-  { cat: "hotkeys", key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
+  { cat: "hotkeys", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
   ...ACTIONS.map((a) => ({ cat: "hotkeys", get label() { return a.label; }, type: "hotkey", id: a.id })),
   { cat: "hotkeys", section: N("Fixed") },
   ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
