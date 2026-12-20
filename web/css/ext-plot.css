@@ -1,0 +1,172 @@
+.np-root {
+  color: var(--ink);
+  font: 13px/1.45 system-ui;
+  margin: 12px 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: var(--raised-glass);
+}
+.np-title:not(:empty) {
+  padding: 12px 14px 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+.np-bar,
+.np-legend {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 7px;
+}
+.np-root [hidden],
+.np-legend:empty,
+.np-stage output:empty {
+  display: none !important;
+}
+.np-bar button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.np-bar button:hover,
+.np-bar button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--accent);
+}
+.np-expand {
+  margin-left: auto;
+}
+.np-box {
+  position: relative;
+  height: 360px;
+  min-height: 150px;
+}
+.np-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  outline-offset: -3px;
+}
+.np-stage:active {
+  cursor: grabbing;
+}
+.np-stage > svg,
+.np-stage > canvas {
+  display: block;
+  margin: 0;
+  max-width: none;
+}
+.np-stage > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 12px;
+}
+.np-stage output,
+.np-panel {
+  position: absolute;
+  right: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--raised-glass);
+  -webkit-backdrop-filter: var(--pop-blur);
+  backdrop-filter: var(--pop-blur);
+  box-shadow:
+    0 0 0 1px var(--hairline-strong),
+    0 4px 16px var(--shadow-ambient);
+}
+.np-stage output {
+  bottom: 10px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.np-panel {
+  top: 10px;
+  max-height: calc(100% - 24px);
+  width: min(315px, 90%);
+  overflow: auto;
+}
+.np-panel > div {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 24px 72px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 0;
+}
+.np-panel span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.np-panel input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.np-panel input[type="color"] {
+  padding: 0;
+  height: 23px;
+  border: 0;
+  background: none;
+}
+.np-panel input[type="checkbox"] {
+  appearance: none;
+  border: 1.6px solid currentColor;
+  border-radius: 80% 10%;
+  transform: rotate(45deg);
+  height: 14px;
+  width: 14px;
+  color: var(--ink);
+  opacity: 0.5;
+}
+.np-panel input:checked {
+  opacity: 1;
+  background: radial-gradient(var(--accent) 40%, transparent 45%);
+}
+.np-panel select {
+  grid-column: 2/-1;
+  color: inherit;
+  background: var(--paper-c);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 5px;
+}
+.np-key {
+  border-left: 3px solid;
+  padding: 0 8px;
+  overflow-wrap: anywhere;
+}
+.np-errors {
+  white-space: pre-line;
+  padding-inline: 10px;
+  color: var(--ink-soft);
+}
+.np-overlay .np-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin: 0;
+}
+.np-overlay .np-box {
+  flex: 1;
+}
+@media print {
+  .np-bar,
+  .np-panel,
+  .np-stage output {
+    display: none;
+  }
+  .np-root {
+    break-inside: avoid;
+  }
+}
