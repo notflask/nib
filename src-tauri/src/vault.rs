@@ -110,11 +110,13 @@ impl Note {
             let item = line.trim();
             !item.is_empty() && !item.starts_with('#')
         }).take_while(|line| continues_value(line)).map(str::trim);
-        let first = first.trim();
-        let last = rest.clone().last().unwrap_or(first);
-        let flow = first.starts_with('[') && (last.ends_with(']') || closes_flow(last));
-        let first = if flow { &first[1..] } else { first };
-        std::iter::once(first).chain(rest)
+        let mut parts: Vec<&str> = std::iter::once(first.trim()).chain(rest).collect();
+        let last = parts.last().copied().unwrap_or("");
+        // the opening bracket may sit on its own line below `tags:`
+        let open = parts.iter().position(|p| !p.is_empty());
+        let flow = open.is_some_and(|i| parts[i].starts_with('[')) && (last.ends_with(']') || closes_flow(last));
+        if flow { if let Some(i) = open { parts[i] = &parts[i][1..]; } }
+        parts.into_iter()
             .flat_map(|item| {
                 let value = if let Some(tag) = item.strip_prefix("- ") {
                     tag
@@ -714,6 +716,16 @@ mod tests {
         tags.push("new".into());
         v.set_tags(i, &tags).unwrap();
         assert_eq!(v.notes[i].tags(), ["project[1]", "[[ref]]", "new"]);
+    }
+
+    #[test]
+    fn flow_tags_with_opener_on_own_line() {
+        let root = tmp("flow-own-line");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        let n = &mut v.notes[i];
+        (n.front, n.body) = split_front("---\ntags:\n  [\n    a,\n    b]\n---\nBody");
+        assert_eq!(n.tags(), ["a", "b"]);
     }
 
     #[test]
