@@ -38,6 +38,8 @@ pub struct Config {
     pub data: PathBuf,
     pub allow_register: bool,
     pub quota: u64,
+    /// Registration closes by itself once this many accounts exist (0 = no limit).
+    pub max_users: u64,
 }
 
 pub struct AppState {
@@ -169,6 +171,12 @@ async fn register(State(st): State<Shared>, Json(c): Json<Credentials>) -> Res<J
     if !st.cfg.allow_register {
         return Err(ApiError(StatusCode::FORBIDDEN, "Registration is closed."));
     }
+    if st.cfg.max_users > 0 {
+        let n: i64 = st.db.lock().unwrap().query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).map_err(internal)?;
+        if n as u64 >= st.cfg.max_users {
+            return Err(ApiError(StatusCode::FORBIDDEN, "Registration is closed."));
+        }
+    }
     let email = clean_email(&c.email).ok_or(BAD("Enter a valid e-mail address."))?;
     if c.password.chars().count() < 10 {
         return Err(BAD("Use at least 10 characters for the password."));
@@ -294,10 +302,48 @@ async fn delete_account(State(st): State<Shared>, headers: HeaderMap, Json(c): J
     {
         let db = st.db.lock().unwrap();
         db.execute("DELETE FROM files WHERE user_id = ?1", params![id]).map_err(internal)?;
+        db.execute("DELETE FROM secrets WHERE user_id = ?1", params![id]).map_err(internal)?;
         db.execute("DELETE FROM sessions WHERE user_id = ?1", params![id]).map_err(internal)?;
         db.execute("DELETE FROM users WHERE id = ?1", params![id]).map_err(internal)?;
     }
     let _ = fs::remove_dir_all(user_dir(&st, id));
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ── secret: one opaque, client-side encrypted block per account (the app keeps its Google Drive access in it) ──
+
+const MAX_SECRET: usize = 16 * 1024;
+
+#[derive(Deserialize)]
+struct Secret {
+    blob: String,
+}
+
+async fn get_secret(State(st): State<Shared>, headers: HeaderMap) -> Res<Json<Value>> {
+    let (id, _) = auth(&st, &headers)?;
+    let blob: Option<String> = st.db.lock().unwrap().query_row("SELECT blob FROM secrets WHERE user_id = ?1", params![id], |r| r.get(0)).optional().map_err(internal)?;
+    blob.map(|b| Json(json!({ "blob": b }))).ok_or(ApiError(StatusCode::NOT_FOUND, "Nothing stored."))
+}
+
+async fn put_secret(State(st): State<Shared>, headers: HeaderMap, Json(s): Json<Secret>) -> Res<Json<Value>> {
+    let (id, _) = auth(&st, &headers)?;
+    if s.blob.is_empty() || s.blob.len() > MAX_SECRET {
+        return Err(BAD("The stored block has a bad size."));
+    }
+    st.db
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO secrets (user_id, blob, updated) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET blob = ?2, updated = ?3",
+            params![id, s.blob, now() as i64],
+        )
+        .map_err(internal)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn delete_secret(State(st): State<Shared>, headers: HeaderMap) -> Res<Json<Value>> {
+    let (id, _) = auth(&st, &headers)?;
+    st.db.lock().unwrap().execute("DELETE FROM secrets WHERE user_id = ?1", params![id]).map_err(internal)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -403,6 +449,7 @@ pub fn open_db(file: &FsPath) -> rusqlite::Result<Connection> {
         "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
          CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, created INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS secrets (user_id INTEGER PRIMARY KEY, blob TEXT NOT NULL, updated INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS files (user_id INTEGER NOT NULL, vault TEXT NOT NULL, path TEXT NOT NULL, md5 TEXT NOT NULL,
             size INTEGER NOT NULL, modified INTEGER NOT NULL, PRIMARY KEY (user_id, vault, path));",
     )?;
@@ -420,6 +467,7 @@ pub fn app(cfg: Config, db: Connection) -> Router {
         .route("/v1/me", get(me))
         .route("/v1/password", post(change_password))
         .route("/v1/account", delete(delete_account))
+        .route("/v1/secret", get(get_secret).put(put_secret).delete(delete_secret))
         .route("/v1/vaults/{vault}/files", get(list_files))
         .route("/v1/vaults/{vault}/files/{*path}", get(get_file).put(put_file).delete(delete_file))
         .layer(DefaultBodyLimit::max(MAX_FILE + 1024))
@@ -433,8 +481,9 @@ async fn main() {
     let bind: SocketAddr = std::env::var("NIB_BIND").unwrap_or_else(|_| "127.0.0.1:8787".into()).parse().expect("NIB_BIND must look like 127.0.0.1:8787");
     let quota_mb: u64 = std::env::var("NIB_QUOTA_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
     let allow_register = std::env::var("NIB_ALLOW_REGISTER").map(|v| v != "0").unwrap_or(true);
+    let max_users: u64 = std::env::var("NIB_MAX_USERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let db = open_db(&data.join("nib.sqlite")).expect("cannot open the database");
-    let router = app(Config { data, allow_register, quota: quota_mb * 1024 * 1024 }, db);
+    let router = app(Config { data, allow_register, quota: quota_mb * 1024 * 1024, max_users }, db);
     let listener = tokio::net::TcpListener::bind(bind).await.expect("cannot bind");
     println!("nib-server listening on http://{bind} (registration {})", if allow_register { "open" } else { "closed" });
     axum::serve(listener, router).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await.expect("server error");

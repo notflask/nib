@@ -8,6 +8,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use argon2::Argon2;
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -28,7 +34,11 @@ struct Config {
     server: String,
     token: String,
     email: String,
+    /// Sync notes through the Nib server (off by default: the notes live in Google Drive).
     enabled: bool,
+    /// Key (base64) derived from the password, and its salt. Lets this device re-encrypt the Google access without the password.
+    key: String,
+    salt: String,
 }
 
 fn path() -> Option<std::path::PathBuf> {
@@ -167,6 +177,121 @@ impl Remote for NibRemote {
     }
 }
 
+// ── the Google Drive access carried by the account ──────
+//
+// The account stores one opaque block on the server: the Google connection, encrypted on the device with a key derived from the
+// account password (argon2id + ChaCha20-Poly1305). The server never sees the password or the plaintext. Every device that signs
+// in decrypts it and is connected to Google Drive without another Google sign-in.
+
+const AAD: &[u8] = b"nib-secret-v1";
+
+fn derive(password: &str, salt: &[u8]) -> Res<[u8; 32]> {
+    let mut key = [0u8; 32];
+    Argon2::default().hash_password_into(password.as_bytes(), salt, &mut key).map_err(|e| e.to_string())?;
+    Ok(key)
+}
+
+fn random<const N: usize>() -> Res<[u8; N]> {
+    let mut b = [0u8; N];
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+fn seal(key: &[u8; 32], salt: &[u8], plain: &[u8]) -> Res<String> {
+    let nonce = random::<12>()?;
+    let ct = ChaCha20Poly1305::new(Key::from_slice(key))
+        .encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad: AAD })
+        .map_err(|_| "Could not encrypt the Google access")?;
+    Ok(json!({ "v": 1, "salt": B64.encode(salt), "nonce": B64.encode(nonce), "ct": B64.encode(ct) }).to_string())
+}
+
+/// Decrypts a block with a key (the salt inside the block is returned so the caller can keep using the same key).
+fn open_block(blob: &str, key_for: impl FnOnce(&[u8]) -> Res<[u8; 32]>) -> Res<(Vec<u8>, [u8; 32], Vec<u8>)> {
+    let v: Value = serde_json::from_str(blob).map_err(|_| "The stored Google access is unreadable")?;
+    let part = |k: &str| B64.decode(v[k].as_str().unwrap_or_default()).map_err(|_| "The stored Google access is unreadable".to_string());
+    let (salt, nonce, ct) = (part("salt")?, part("nonce")?, part("ct")?);
+    if v["v"] != 1 || nonce.len() != 12 {
+        return Err("The stored Google access has an unknown format".into());
+    }
+    let key = key_for(&salt)?;
+    let plain = ChaCha20Poly1305::new(Key::from_slice(&key))
+        .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ct, aad: AAD })
+        .map_err(|_| "The stored Google access does not match this password")?;
+    Ok((plain, key, salt))
+}
+
+fn stored_key(c: &Config) -> Option<([u8; 32], Vec<u8>)> {
+    let key: [u8; 32] = B64.decode(&c.key).ok()?.try_into().ok()?;
+    let salt = B64.decode(&c.salt).ok()?;
+    (!salt.is_empty()).then_some((key, salt))
+}
+
+/// Uploads the local Google connection, encrypted. No-op without a key or without a Google connection.
+fn push(c: &Config) -> Res<()> {
+    let (Some((key, salt)), Some(g)) = (stored_key(c), crate::sync::google_export()) else { return Ok(()) };
+    let blob = seal(&key, &salt, g.to_string().as_bytes())?;
+    call(c, reqwest::Method::PUT, "/v1/secret", Some(json!({ "blob": blob })), Some(&c.token)).map(|_| ())
+}
+
+/// After connecting Google on this device: hand the connection to the account (best effort, in the background).
+pub(crate) fn push_google() {
+    let c = load();
+    if c.token.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = push(&c);
+    });
+}
+
+/// After signing out of Google (which revokes the token): remove the now useless copy.
+pub(crate) fn clear_google() {
+    let c = load();
+    if c.token.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = call(&c, reqwest::Method::DELETE, "/v1/secret", None, Some(&c.token));
+    });
+}
+
+/// Right after signing in: take over the Google access stored in the account, or store this device's.
+/// Returns "adopted", "pushed", "none" or "unreadable".
+fn after_sign_in(c: &mut Config, password: &str) -> Res<&'static str> {
+    let remote = match call(c, reqwest::Method::GET, "/v1/secret", None, Some(&c.token)) {
+        Ok(v) => v["blob"].as_str().map(str::to_owned),
+        Err(e) if e.contains("Nothing stored") => None,
+        Err(e) => return Err(e),
+    };
+    let local = crate::sync::google_export().is_some();
+    let adopt = match (&remote, local) {
+        (Some(blob), false) => match open_block(blob, |salt| derive(password, salt)) {
+            Ok((plain, key, salt)) => {
+                let v: Value = serde_json::from_slice(&plain).map_err(|_| "The stored Google access is unreadable")?;
+                crate::sync::google_import(&v)?;
+                c.key = B64.encode(key);
+                c.salt = B64.encode(salt);
+                Some("adopted")
+            }
+            Err(_) => Some("unreadable"),
+        },
+        _ => None,
+    };
+    if let Some(done) = adopt {
+        return Ok(done);
+    }
+    // Nothing to adopt (or this device already has Google): this device's access becomes the account's.
+    let salt = random::<16>()?;
+    c.key = B64.encode(derive(password, &salt)?);
+    c.salt = B64.encode(salt);
+    if local {
+        save(c)?;
+        push(c)?;
+        return Ok("pushed");
+    }
+    Ok("none")
+}
+
 // ── commands (main window only) ─────────────────────────
 
 fn only_main(w: &Window) -> Res<()> {
@@ -190,10 +315,12 @@ async fn sign_in(route: &'static str, email: String, password: String) -> Res<Va
         let v = call(&c, reqwest::Method::POST, route, Some(json!({ "email": email, "password": password })), None)?;
         c.token = v["token"].as_str().ok_or("Unexpected reply from the Nib server")?.to_owned();
         c.email = v["email"].as_str().unwrap_or(&email).to_owned();
-        c.enabled = true;
+        c.enabled = false;
+        save(&c)?;
+        let google = after_sign_in(&mut c, &password);
         save(&c)?;
         crate::sync::force_now();
-        Ok(json!({ "email": c.email }))
+        Ok(json!({ "email": c.email, "google": google.unwrap_or("none") }))
     })
     .await
 }
@@ -249,8 +376,14 @@ pub fn account_set_enabled(window: Window, enabled: bool) -> Res<()> {
 pub async fn account_change_password(window: Window, current: String, new: String) -> Res<()> {
     only_main(&window)?;
     blocking(move || {
-        let c = load();
-        call(&c, reqwest::Method::POST, "/v1/password", Some(json!({ "current": current, "new": new })), Some(&c.token)).map(|_| ())
+        let mut c = load();
+        call(&c, reqwest::Method::POST, "/v1/password", Some(json!({ "current": current, "new": new })), Some(&c.token))?;
+        // The Google access is encrypted with the password: encrypt it again with the new one.
+        let salt = random::<16>()?;
+        c.key = B64.encode(derive(&new, &salt)?);
+        c.salt = B64.encode(salt);
+        save(&c)?;
+        push(&c)
     })
     .await
 }
@@ -290,6 +423,22 @@ mod tests {
         assert_eq!(base_url(&mk("https://nib.example/")).unwrap(), "https://nib.example");
         assert!(base_url(&mk("http://127.0.0.1:8787")).is_ok());
         assert_eq!(base_url(&mk("")).unwrap(), DEFAULT_SERVER);
+    }
+
+    #[test]
+    fn google_access_round_trips_and_needs_the_right_password() {
+        let salt = [7u8; 16];
+        let key = derive("correct horse battery", &salt).unwrap();
+        let blob = seal(&key, &salt, br#"{"refreshToken":"abc"}"#).unwrap();
+        assert!(!blob.contains("abc"));
+        let (plain, k2, s2) = open_block(&blob, |s| derive("correct horse battery", s)).unwrap();
+        assert_eq!(plain, br#"{"refreshToken":"abc"}"#);
+        assert_eq!((k2, s2), (key, salt.to_vec()));
+        assert!(open_block(&blob, |s| derive("another password!", s)).is_err());
+        let mut broken: Value = serde_json::from_str(&blob).unwrap();
+        broken["ct"] = json!(B64.encode(b"tampered tampered tampered"));
+        assert!(open_block(&broken.to_string(), |s| derive("correct horse battery", s)).is_err());
+        assert!(open_block("not json", |s| derive("x", s)).is_err());
     }
 
     #[test]

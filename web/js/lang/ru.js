@@ -1142,7 +1142,7 @@ export default {
   "templates-lib.copyFailed": "Не удалось скопировать",
   "ui.could_not_move_the_note_1u79od5": "Не удалось переместить заметку",
   "sync-ui.nibTitle": "Аккаунт Nib",
-  "sync-ui.nibIntro": "Держите это хранилище синхронизированным на всех устройствах. Заметки хранятся на сервере Nib и передаются по зашифрованному соединению.",
+  "sync-ui.nibIntro": "Ваш аккаунт Nib переносит подключение к Google Drive на каждое устройство: войдите один раз, и синхронизация начнётся. Доступ к Google шифруется вашим паролем, прежде чем покинуть это устройство.",
   "sync-ui.signIn": "Войти",
   "sync-ui.create": "Создать аккаунт",
   "sync-ui.email": "Эл. почта",
@@ -1160,9 +1160,13 @@ export default {
   "sync-ui.accountDeleted": "Аккаунт удалён",
   "sync-ui.signedInToast": "Вы вошли",
   "sync-ui.signedOutToast": "Вы вышли",
-  "sync-ui.nibAuto": "Синхронизировать с сервером Nib",
+  "sync-ui.nibAuto": "Также хранить заметки на сервере Nib",
   "sync-ui.usage": "Занято {used} из {quota}",
   "sync-ui.googleSection": "Google Drive",
   "sync-ui.needBoth": "Введите почту и пароль.",
-  "vaults-ui.syncAll": "Синхронизировать все хранилища"
+  "vaults-ui.syncAll": "Синхронизировать все хранилища",
+  "sync-ui.nibAutoHint": "Хранит заметки на сервере Nib вместо Google Drive. Google Drive приоритетнее, пока подключён.",
+  "sync-ui.googleAdopted": "Вы вошли. Google Drive подключён.",
+  "sync-ui.googleUnreadable": "Вы вошли, но сохранённый доступ к Google не подходит к этому паролю. Подключите Google заново.",
+  "sync-ui.googleShared": "Общий доступ через ваш аккаунт Nib. Выход из Google здесь отключит все ваши устройства."
 };

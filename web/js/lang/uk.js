@@ -1142,7 +1142,7 @@ export default {
   "templates-lib.copyFailed": "Не вдалося скопіювати",
   "ui.could_not_move_the_note_1u79od5": "Не вдалося перемістити нотатку",
   "sync-ui.nibTitle": "Обліковий запис Nib",
-  "sync-ui.nibIntro": "Тримайте цей сховок синхронізованим на всіх пристроях. Нотатки зберігаються на сервері Nib і передаються через шифроване з'єднання.",
+  "sync-ui.nibIntro": "Ваш обліковий запис Nib переносить підключення до Google Drive на кожен пристрій: увійдіть один раз, і синхронізація почнеться. Доступ до Google шифрується вашим паролем, перш ніж залишити цей пристрій.",
   "sync-ui.signIn": "Увійти",
   "sync-ui.create": "Створити обліковий запис",
   "sync-ui.email": "Е-пошта",
@@ -1160,9 +1160,13 @@ export default {
   "sync-ui.accountDeleted": "Обліковий запис видалено",
   "sync-ui.signedInToast": "Ви увійшли",
   "sync-ui.signedOutToast": "Ви вийшли",
-  "sync-ui.nibAuto": "Синхронізувати із сервером Nib",
+  "sync-ui.nibAuto": "Також зберігати нотатки на сервері Nib",
   "sync-ui.usage": "Використано {used} із {quota}",
   "sync-ui.googleSection": "Google Drive",
   "sync-ui.needBoth": "Введіть е-пошту й пароль.",
-  "vaults-ui.syncAll": "Синхронізувати всі сховища"
+  "vaults-ui.syncAll": "Синхронізувати всі сховища",
+  "sync-ui.nibAutoHint": "Зберігає нотатки на сервері Nib замість Google Drive. Google Drive має пріоритет, поки підключений.",
+  "sync-ui.googleAdopted": "Ви увійшли. Google Drive підключено.",
+  "sync-ui.googleUnreadable": "Ви увійшли, але збережений доступ до Google не відповідає цьому паролю. Підключіть Google знову.",
+  "sync-ui.googleShared": "Спільне через ваш обліковий запис Nib. Вихід із Google тут від’єднає всі ваші пристрої."
 };

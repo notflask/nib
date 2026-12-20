@@ -270,6 +270,7 @@ fn finish_connect(listener: TcpListener, state: String, verifier: String, redire
         *lock(&TOKEN) = Some((t.to_owned(), Instant::now() + Duration::from_secs(v["expires_in"].as_u64().unwrap_or(3000).saturating_sub(60))));
     }
     FORCE.store(true, Ordering::SeqCst);
+    crate::account::push_google(); // best effort: other devices signed in to the Nib account get this connection
     Ok(())
 }
 
@@ -779,6 +780,33 @@ pub(crate) fn forget_vault_state(root: &Path) {
     }
 }
 
+/// The Google connection as JSON (what the Nib account carries to other devices), or None when not connected.
+pub(crate) fn google_export() -> Option<Value> {
+    let c = load_config();
+    (!c.refresh_token.is_empty()).then(|| json!({
+        "clientId": c.client_id, "clientSecret": c.client_secret, "refreshToken": c.refresh_token, "email": c.email, "name": c.name,
+    }))
+}
+
+/// Adopts a Google connection exported on another device.
+pub(crate) fn google_import(v: &Value) -> Res<()> {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    if s("refreshToken").is_empty() {
+        return Err("The stored Google access is empty".into());
+    }
+    let mut c = load_config();
+    c.client_id = s("clientId");
+    c.client_secret = s("clientSecret");
+    c.refresh_token = s("refreshToken");
+    c.email = s("email");
+    c.name = s("name");
+    c.enabled = true;
+    save_config(&c)?;
+    *lock(&TOKEN) = None;
+    FORCE.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
 fn google_on(c: &Config) -> bool {
     c.enabled && !c.refresh_token.is_empty()
 }
@@ -1027,6 +1055,7 @@ pub fn sync_disconnect(window: Window, app: State<crate::App>) -> Res<()> {
         }
     }
     *lock(&STATUS) = None;
+    crate::account::clear_google(); // the token is revoked everywhere, so the copy in the Nib account is dead too
     Ok(())
 }
 

@@ -37,7 +37,7 @@ export const TEXT = i18nObject("sync-ui", {
   error: "Sync failed",
   localVault: "This vault does not sync. Turn it on under Vaults.",
   nibTitle: "Nib account",
-  nibIntro: "Keep this vault in step across your devices. Notes are stored on the Nib server and sent over an encrypted connection.",
+  nibIntro: "Your Nib account brings your Google Drive connection to every device: sign in once and syncing starts. The Google access is encrypted with your password before it leaves this device.",
   signIn: "Sign in", create: "Create account", email: "E-mail", password: "Password",
   passwordNew: "Password (at least 10 characters)",
   signOut: "Sign out", nibSignedIn: "Signed in as {email}",
@@ -46,7 +46,11 @@ export const TEXT = i18nObject("sync-ui", {
   deleteHint: "Removes your account and every note stored on the server. Notes on this device stay.",
   deletePrompt: "Enter your password to delete the account",
   accountDeleted: "Account deleted", signedInToast: "Signed in", signedOutToast: "Signed out",
-  nibAuto: "Sync with the Nib server",
+  nibAuto: "Also keep notes on the Nib server",
+  nibAutoHint: "Stores notes on the Nib server instead of Google Drive. Google Drive takes priority while it is connected.",
+  googleAdopted: "Signed in. Google Drive is connected.",
+  googleUnreadable: "Signed in, but the stored Google access does not match this password. Connect Google again.",
+  googleShared: "Shared through your Nib account. Signing out of Google here disconnects all your devices.",
   usage: "{used} of {quota} used",
   googleSection: "Google Drive",
   needBoth: "Enter e-mail and password.",
@@ -115,7 +119,7 @@ export async function syncPage(body) {
     nib(card(host, T.nibTitle, "nib-card"), a);
     const g = card(host, T.googleSection, "g-card");
     if (!s.connected) disconnected(g, s);
-    else connected(g, s);
+    else connected(g, s, a.signedIn);
     paint(s, false);
   }
   function paint(s, light) {
@@ -184,12 +188,13 @@ export async function syncPage(body) {
       const go = btn(mode === "create" ? T.create : T.signIn, "primary", async () => {
         if (!email.value.trim() || !pw.value) { note(T.needBoth); return; }
         note("");
-        await invoke(mode === "create" ? "account_register" : "account_login", { email: email.value.trim(), password: pw.value });
+        const res = await invoke(mode === "create" ? "account_register" : "account_login", { email: email.value.trim(), password: pw.value });
         pw.value = "";
         // signing in means "sync this vault": switch it on, otherwise nothing would happen
         const root = await invoke("vault_path").catch(() => "");
         if (root) await invoke("vault_set_sync", { path: String(root), on: true }).catch(() => {});
-        toast(T.signedInToast);
+        if (res?.google === "unreadable") toast(T.googleUnreadable, { kind: "error", ms: 6000 });
+        else toast(res?.google === "adopted" ? T.googleAdopted : T.signedInToast);
         await render(true);
       });
       for (const i of [email, pw]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
@@ -223,8 +228,7 @@ export async function syncPage(body) {
       await invoke("account_set_enabled", { enabled: on }).catch((e) => note(String(e)));
       await render();
     };
-    row(card, T.nibAuto, T.autoHint, sw);
-    row(card, T.now, T.folderHint, btn(T.now, "quiet sync-now", async () => { await invoke("sync_now"); setTimeout(render, 300); }));
+    row(card, T.nibAuto, T.nibAutoHint, sw);
 
     const sec = fold(card, T.changePw, "");
     const cur = field("password", T.currentPw, "current-password");
@@ -297,7 +301,7 @@ export async function syncPage(body) {
     setup.append(id, secret, save);
   }
 
-  function connected(box, s) {
+  function connected(box, s, shared) {
     const who = s.name && s.email ? `${s.name} · ${s.email}` : s.email || s.name || "Google";
     const head = el(box, "div", "", "sync-account");
     const av = el(head, "div", (s.name || s.email || "G").trim().charAt(0).toUpperCase(), "sync-avatar");
@@ -344,6 +348,7 @@ export async function syncPage(body) {
       setTimeout(render, 300);
     });
     row(box, T.now, T.folderHint, now);
+    if (shared) el(box, "p", T.googleShared, "sync-fine");
   }
 
   await render();

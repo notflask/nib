@@ -5,9 +5,12 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 
 fn server(allow: bool, quota: u64) -> (Router, tempdir::Dir) {
+    server_with(allow, quota, 0)
+}
+fn server_with(allow: bool, quota: u64, max_users: u64) -> (Router, tempdir::Dir) {
     let dir = tempdir::Dir::new();
     let db = open_db(&dir.path().join("t.sqlite")).unwrap();
-    (app(Config { data: dir.path().to_path_buf(), allow_register: allow, quota }, db), dir)
+    (app(Config { data: dir.path().to_path_buf(), allow_register: allow, quota, max_users }, db), dir)
 }
 
 mod tempdir {
@@ -175,4 +178,35 @@ async fn password_change_and_account_deletion() {
     assert_eq!(call(&app, "DELETE", "/v1/account", Some(&t1), Some(json!({"password":"a brand new password"})), None).await.0, StatusCode::OK);
     assert_eq!(call(&app, "GET", "/v1/me", Some(&t1), None, None).await.0, StatusCode::UNAUTHORIZED);
     assert!(!dir.path().join("users/1").exists());
+}
+
+#[tokio::test]
+async fn secret_block_round_trip() {
+    let (app, _d) = server(true, 1 << 30);
+    let a = signup(&app, "a@example.com").await;
+    let b = signup(&app, "b@example.com").await;
+    assert_eq!(call(&app, "GET", "/v1/secret", Some(&a), None, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "PUT", "/v1/secret", Some(&a), Some(json!({"blob": "opaque-1"})), None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "PUT", "/v1/secret", Some(&a), Some(json!({"blob": "opaque-2"})), None).await.0, StatusCode::OK);
+    let (_, r) = call(&app, "GET", "/v1/secret", Some(&a), None, None).await;
+    assert_eq!(json(&r)["blob"], "opaque-2");
+    // other accounts and anonymous callers see nothing
+    assert_eq!(call(&app, "GET", "/v1/secret", Some(&b), None, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(call(&app, "GET", "/v1/secret", None, None, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&app, "PUT", "/v1/secret", Some(&a), Some(json!({"blob": ""})), None).await.0, StatusCode::BAD_REQUEST);
+    let big = "x".repeat(MAX_SECRET + 1);
+    assert_eq!(call(&app, "PUT", "/v1/secret", Some(&a), Some(json!({"blob": big})), None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, "DELETE", "/v1/secret", Some(&a), None, None).await.0, StatusCode::OK);
+    assert_eq!(call(&app, "GET", "/v1/secret", Some(&a), None, None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn registration_closes_at_the_user_limit() {
+    let (app, _d) = server_with(true, 1 << 30, 1);
+    signup(&app, "first@example.com").await;
+    let (s, _) = call(&app, "POST", "/v1/register", None, Some(json!({"email":"second@example.com","password":"correct horse battery"})), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // the first account can still sign in
+    let (s, _) = call(&app, "POST", "/v1/login", None, Some(json!({"email":"first@example.com","password":"correct horse battery"})), None).await;
+    assert_eq!(s, StatusCode::OK);
 }

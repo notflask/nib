@@ -1128,7 +1128,7 @@ export default {
   "templates-lib.copyFailed": "Kopieren fehlgeschlagen",
   "ui.could_not_move_the_note_1u79od5": "Notiz konnte nicht verschoben werden",
   "sync-ui.nibTitle": "Nib-Konto",
-  "sync-ui.nibIntro": "Halte diesen Vault auf allen Geräten auf dem gleichen Stand. Notizen liegen auf dem Nib-Server und werden verschlüsselt übertragen.",
+  "sync-ui.nibIntro": "Dein Nib-Konto bringt deine Google-Drive-Verbindung auf jedes Gerät: einmal anmelden, und der Sync startet. Der Google-Zugang wird mit deinem Passwort verschlüsselt, bevor er dieses Gerät verlässt.",
   "sync-ui.signIn": "Anmelden",
   "sync-ui.create": "Konto erstellen",
   "sync-ui.email": "E-Mail",
@@ -1146,9 +1146,13 @@ export default {
   "sync-ui.accountDeleted": "Konto gelöscht",
   "sync-ui.signedInToast": "Angemeldet",
   "sync-ui.signedOutToast": "Abgemeldet",
-  "sync-ui.nibAuto": "Mit dem Nib-Server synchronisieren",
+  "sync-ui.nibAuto": "Notizen zusätzlich auf dem Nib-Server speichern",
   "sync-ui.usage": "{used} von {quota} belegt",
   "sync-ui.googleSection": "Google Drive",
   "sync-ui.needBoth": "E-Mail und Passwort eingeben.",
-  "vaults-ui.syncAll": "Alle Vaults synchronisieren"
+  "vaults-ui.syncAll": "Alle Vaults synchronisieren",
+  "sync-ui.nibAutoHint": "Speichert Notizen auf dem Nib-Server statt in Google Drive. Google Drive hat Vorrang, solange es verbunden ist.",
+  "sync-ui.googleAdopted": "Angemeldet. Google Drive ist verbunden.",
+  "sync-ui.googleUnreadable": "Angemeldet, aber der gespeicherte Google-Zugang passt nicht zu diesem Passwort. Verbinde Google neu.",
+  "sync-ui.googleShared": "Über dein Nib-Konto geteilt. Wenn du dich hier bei Google abmeldest, werden alle deine Geräte getrennt."
 };
