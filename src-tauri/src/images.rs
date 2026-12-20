@@ -40,7 +40,7 @@ fn sniff(b: &[u8]) -> Option<&'static str> {
         && (rest.contains("</svg>") || rest.trim_end().ends_with("/>")))
     .then_some("svg")
 }
-fn name(b: &[u8]) -> Option<String> {
+pub(crate) fn name(b: &[u8]) -> Option<String> {
     if b.len() > MAX {
         return None;
     }
@@ -72,7 +72,7 @@ fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
     }
     Ok(b)
 }
-fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
+pub(crate) fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
     let Some(n) = name(b) else { return Ok(None) };
     if let Err(e) = files::write(root, &root.join(DIR).join(&n), b, true) {
         if e.kind() != io::ErrorKind::AlreadyExists {

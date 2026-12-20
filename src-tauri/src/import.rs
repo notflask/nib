@@ -1,0 +1,635 @@
+use crate::{err, files, images, vault::clean_title, with, App};
+use base64::Engine;
+use regex::Regex;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    fs,
+    io::{self, Read, Result},
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
+};
+use tauri::State;
+
+const FILE: u64 = 25 << 20;
+const TOTAL: u64 = 128 << 20;
+const COUNT: usize = 4096;
+fn require(ok: bool) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(io::ErrorKind::InvalidData.into())
+    }
+}
+fn ext(p: &Path) -> String {
+    p.extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase()
+}
+fn valid(p: &Path) -> Result<()> {
+    let s = p.to_str().unwrap_or("");
+    require(
+        s.len() <= 1024
+            && s.split('/').count() <= 32
+            && s.split('/').all(|c| {
+                !c.is_empty()
+                    && !c.starts_with('.')
+                    && !c.contains([':', '\\', '\0'])
+                    && !c.ends_with('.')
+                    && c.trim() == c
+            }),
+    )
+}
+#[derive(Default)]
+struct Sources {
+    entries: usize,
+    size: u64,
+    data: BTreeMap<PathBuf, Vec<u8>>,
+}
+impl Sources {
+    fn count(&mut self) -> Result<()> {
+        self.entries += 1;
+        require(self.entries <= COUNT)
+    }
+    fn add(&mut self, p: PathBuf, r: impl Read, limit: u64) -> Result<()> {
+        valid(&p)?;
+        let mut b = vec![];
+        let n = r.take(limit + 1).read_to_end(&mut b)? as u64;
+        self.size += n;
+        require(n <= limit && self.size <= TOTAL && self.data.insert(p, b).is_none())
+    }
+    fn visit(&mut self, root: &Path, p: &Path, selected: bool) -> Result<()> {
+        self.count()?;
+        let rel = p.strip_prefix(root).map_err(io::Error::other)?;
+        valid(rel)?;
+        let m = p.symlink_metadata()?;
+        if m.is_dir() {
+            for child in fs::read_dir(p)? {
+                let child = child?;
+                if !child.file_name().to_string_lossy().starts_with('.') {
+                    self.visit(root, &child.path(), false)?
+                } else {
+                    self.count()?
+                }
+            }
+            return Ok(());
+        }
+        require(m.is_file() && m.len() <= TOTAL)?;
+        let f = files::read(root, p)?;
+        if selected && ext(p) == "zip" {
+            let mut zip = zip::ZipArchive::new(f)?;
+            require(zip.len() <= COUNT)?;
+            for i in 0..zip.len() {
+                self.count()?;
+                let entry = zip.by_index(i)?;
+                let name = entry.name().trim_end_matches('/');
+                require(
+                    !name.starts_with('/')
+                        && !name.contains('\\')
+                        && !name.split('/').any(|x| x == "..")
+                        && !entry.is_symlink(),
+                )?;
+                if entry.is_dir()
+                    || name.starts_with("__MACOSX/")
+                    || name.split('/').any(|x| x.starts_with('.'))
+                {
+                    continue;
+                }
+                let path = PathBuf::from(name);
+                let limit = FILE.min(entry.compressed_size().saturating_mul(200));
+                require(entry.size() <= limit)?;
+                self.add(path, entry, limit)?;
+            }
+        } else {
+            self.add(rel.to_owned(), f, FILE)?
+        }
+        Ok(())
+    }
+}
+
+fn url(s: &str) -> String {
+    let s = s.trim();
+    if s.contains(':')
+        && !["https://", "http://", "mailto:"]
+            .iter()
+            .any(|x| s.starts_with(x))
+    {
+        return String::new();
+    }
+    s.replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29")
+}
+fn html(input: &str, media: &HashMap<String, String>) -> Result<String> {
+    fn walk(
+        n: ego_tree::NodeRef<scraper::Node>,
+        out: &mut String,
+        depth: usize,
+        media: &HashMap<String, String>,
+        pre: bool,
+    ) -> Result<()> {
+        require(depth < 96 && out.len() <= FILE as usize)?;
+        if let Some(t) = n.value().as_text() {
+            if pre {
+                out.push_str(t)
+            } else {
+                out.push_str(&t.replace('<', "&lt;"))
+            }
+            return Ok(());
+        }
+        let el = n.value().as_element();
+        let tag = el.map_or("", |e| e.name());
+        let attr = |k| el.and_then(|e| e.attr(k)).unwrap_or("");
+        let mut end = String::new();
+        match tag {
+            "script" | "style" | "head" | "iframe" | "object" | "template" => return Ok(()),
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                out.push_str(&format!(
+                    "\n\n{} ",
+                    "#".repeat((tag.as_bytes()[1] - b'0') as usize)
+                ));
+                end = "\n\n".into()
+            }
+            "div" | "p" | "ul" | "ol" | "table" => {
+                out.push('\n');
+                end = "\n".into()
+            }
+            "br" => out.push('\n'),
+            "li" => out.push_str(
+                if n.parent()
+                    .and_then(|p| p.value().as_element())
+                    .is_some_and(|e| e.name() == "ol")
+                {
+                    "\n1. "
+                } else {
+                    "\n- "
+                },
+            ),
+            "strong" | "b" => end = "**".into(),
+            "i" | "em" => end = "*".into(),
+            "pre" => {
+                out.push_str("\n```\n");
+                end = "\n```\n".into()
+            }
+            "code" if !pre => end = "`".into(),
+            "a" => {
+                out.push('[');
+                end = format!("]({})", url(attr("href")))
+            }
+            "img" => out.push_str(&format!(
+                "![{}]({})",
+                attr("alt").replace(']', ""),
+                url(attr("src"))
+            )),
+            "en-media" => {
+                if let Some(link) = media.get(attr("hash")) {
+                    out.push_str(link)
+                }
+            }
+            "tr" => {
+                out.push('|');
+                end = "\n".into();
+                if !n.prev_siblings().any(|s| s.value().is_element())
+                    && !n.parent().is_some_and(|p| {
+                        p.prev_siblings()
+                            .any(|s| s.value().as_element().is_some_and(|e| e.name() == "thead"))
+                    })
+                {
+                    end.push('|');
+                    end.push_str(
+                        &" --- |".repeat(n.children().filter(|c| c.value().is_element()).count()),
+                    );
+                    end.push('\n')
+                }
+            }
+            "th" | "td" => {
+                out.push(' ');
+                end = " |".into()
+            }
+            _ => {}
+        }
+        if matches!(end.as_str(), "*" | "**" | "`") {
+            out.push_str(&end)
+        }
+        for c in n.children() {
+            walk(c, out, depth + 1, media, pre || tag == "pre")?
+        }
+        out.push_str(&end);
+        Ok(())
+    }
+    let doc = scraper::Html::parse_fragment(input);
+    let mut out = String::new();
+    walk(doc.tree.root(), &mut out, 0, media, false)?;
+    Ok(out.trim().to_owned())
+}
+#[derive(Default)]
+struct Plan {
+    root: PathBuf,
+    assets: BTreeMap<String, Vec<u8>>,
+    notes: Vec<Draft>,
+    taken: HashSet<String>,
+    conflicts: Vec<String>,
+    links: HashMap<PathBuf, PathBuf>,
+    bytes: u64,
+}
+struct Draft {
+    path: PathBuf,
+    body: String,
+    source: Option<PathBuf>,
+    previous: Option<[u8; 32]>,
+}
+fn strip(s: &str) -> String {
+    static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i) [a-f0-9]{32}$").unwrap());
+    ID.replace(s, "").into_owned()
+}
+fn metadata(tags: Vec<&str>, dates: String, body: String) -> String {
+    if tags.is_empty() && dates.is_empty() {
+        return body;
+    }
+    format!("---\n{dates}tags: {}\n---\n{body}", serde_json::json!(tags))
+}
+impl Plan {
+    fn asset(&mut self, b: Vec<u8>) -> Result<String> {
+        require(self.assets.len() < COUNT)?;
+        let n = images::name(&b).unwrap_or_else(|| format!("{}.bin", hex(&b)));
+        self.assets.entry(n.clone()).or_insert(b);
+        Ok(format!(".attachments/{n}"))
+    }
+    fn reserve(
+        &mut self,
+        dir: &Path,
+        title: &str,
+        body: String,
+        source: Option<PathBuf>,
+        book: Option<&str>,
+    ) -> Result<()> {
+        require(self.notes.len() < COUNT)?;
+        let mut title = clean_title(title);
+        if title.is_empty() {
+            title = "Untitled".into()
+        }
+        let mut path = dir.join(format!("{title}.md"));
+        let mut i = 1;
+        let mut previous = None;
+        let mut body = body;
+        loop {
+            valid(&path)?;
+            let key = path.to_string_lossy().to_lowercase();
+            let full = self.root.join(&path);
+            if !self.taken.contains(&key) {
+                if !full.try_exists()? {
+                    self.taken.insert(key);
+                    break;
+                }
+                if let Some(marker) = book {
+                    let mut old = String::new();
+                    files::read(&self.root, &full)?
+                        .take(FILE + 1)
+                        .read_to_string(&mut old)?;
+                    require(old.len() <= FILE as usize)?;
+                    if old.starts_with(marker) {
+                        let known: HashSet<_> = old.lines().collect();
+                        let new = body
+                            .lines()
+                            .filter(|l| !l.is_empty() && !known.contains(l))
+                            .collect::<Vec<_>>()
+                            .join("\n\n");
+                        if new.is_empty() {
+                            return Ok(());
+                        }
+                        previous = Some(Sha256::digest(old.as_bytes()).into());
+                        body = format!("{old}\n\n{new}");
+                        self.taken.insert(key);
+                        break;
+                    }
+                }
+            }
+            i += 1;
+            path = dir.join(format!("{title} {i}.md"));
+        }
+        if i > 1 && previous.is_none() {
+            self.conflicts.push(format!("{title} → {}", path.display()))
+        }
+        if let Some(src) = &source {
+            self.links.insert(src.clone(), path.clone());
+        }
+        if let Some(marker) = book.filter(|_| previous.is_none()) {
+            body = format!("{marker}\n\n{body}")
+        }
+        self.bytes += body.len() as u64;
+        require(self.bytes <= TOTAL && body.len() <= FILE as usize)?;
+        self.notes.push(Draft {
+            path,
+            body,
+            source,
+            previous,
+        });
+        Ok(())
+    }
+    fn kindle(&mut self, dir: &Path, s: &str) -> Result<()> {
+        let mut books: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        for block in s.split("==========") {
+            let mut lines = block.trim().trim_start_matches('\u{feff}').lines();
+            let (Some(title), Some(info)) = (lines.next(), lines.next()) else {
+                continue;
+            };
+            if info.to_lowercase().contains("bookmark") {
+                continue;
+            }
+            let quote = lines.collect::<Vec<_>>().join(" ");
+            let quote = quote.trim();
+            if !quote.is_empty() && seen.insert((title, quote.to_owned())) {
+                books.entry(title).or_default().push(format!("> {quote}"))
+            }
+        }
+        for (title, quotes) in books {
+            self.reserve(
+                dir,
+                title,
+                quotes.join("\n\n"),
+                None,
+                Some(&format!("<!-- kindle:{} -->", hex(title.as_bytes()))),
+            )?
+        }
+        Ok(())
+    }
+    fn enex(&mut self, dir: &Path, s: &str) -> Result<()> {
+        let start = s.find("<en-export").ok_or(io::ErrorKind::InvalidData)?;
+        let xml = roxmltree::Document::parse_with_options(
+            &s[start..],
+            roxmltree::ParsingOptions {
+                nodes_limit: 250000,
+                ..Default::default()
+            },
+        )
+        .map_err(io::Error::other)?;
+        for note in xml
+            .root_element()
+            .children()
+            .filter(|n| n.has_tag_name("note"))
+        {
+            let field = |key: &str| {
+                note.children()
+                    .find(|c| c.has_tag_name(key))
+                    .and_then(|c| c.text())
+                    .unwrap_or("")
+            };
+            let mut media = HashMap::new();
+            let mut extras = String::new();
+            for r in note.children().filter(|c| c.has_tag_name("resource")) {
+                let data = r
+                    .children()
+                    .find(|c| c.has_tag_name("data"))
+                    .and_then(|c| c.text())
+                    .unwrap_or("");
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data.split_whitespace().collect::<String>())
+                    .map_err(io::Error::other)?;
+                let hash = format!("{:x}", md5::compute(&bytes));
+                let path = self.asset(bytes)?;
+                let link = format!(
+                    "{}[resource]({}{path})",
+                    if path.ends_with(".bin") { "" } else { "!" },
+                    "../".repeat(dir.components().count())
+                );
+                extras.push_str(&format!("\n\n{link}"));
+                media.insert(hash, link);
+            }
+            let mut body = html(field("content"), &media)?;
+            if !field("content").contains("en-media") {
+                body.push_str(&extras)
+            }
+            let tags = note
+                .children()
+                .filter(|c| c.has_tag_name("tag"))
+                .filter_map(|c| c.text())
+                .collect();
+            let mut dates = String::new();
+            for key in ["created", "updated"] {
+                if !field(key).is_empty() {
+                    dates.push_str(&format!("{key}: {}\n", serde_json::json!(field(key))))
+                }
+            }
+            self.reserve(dir, field("title"), metadata(tags, dates, body), None, None)?
+        }
+        Ok(())
+    }
+    fn prepare(root: PathBuf, folder: &str, sources: Sources) -> Result<Self> {
+        if !folder.is_empty() {
+            valid(Path::new(folder))?
+        }
+        let mut plan = Self {
+            root,
+            ..Default::default()
+        };
+        static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)#([\w/-]+)").unwrap());
+        for (p, b) in sources.data {
+            let mut dir = PathBuf::from(folder);
+            let mut title = strip(&p.file_stem().unwrap().to_string_lossy());
+            for part in p.parent().unwrap().iter() {
+                let part = part.to_string_lossy();
+                if let Some(bundle) = part.strip_suffix(".textbundle") {
+                    title = bundle.into()
+                } else {
+                    dir.push(strip(&part))
+                }
+            }
+            let kind = ext(&p);
+            if !matches!(
+                kind.as_str(),
+                "md" | "markdown" | "html" | "htm" | "txt" | "enex"
+            ) {
+                if images::name(&b).is_some() {
+                    let target = plan.asset(b)?;
+                    plan.links.insert(p, target.into());
+                }
+                continue;
+            }
+            let s = String::from_utf8(b).map_err(io::Error::other)?;
+            let body = match kind.as_str() {
+                "enex" => {
+                    plan.enex(&dir, &s)?;
+                    continue;
+                }
+                "txt"
+                    if p.file_name()
+                        .unwrap()
+                        .eq_ignore_ascii_case("My Clippings.txt") =>
+                {
+                    plan.kindle(&dir, &s)?;
+                    continue;
+                }
+                "html" | "htm" => html(&s, &HashMap::new())?,
+                "md" | "markdown" if !s.starts_with("---") => {
+                    let mut seen = HashSet::new();
+                    let tags = TAG
+                        .captures_iter(&s)
+                        .map(|c| c.get(1).unwrap().as_str())
+                        .filter(|t| seen.insert(*t))
+                        .collect();
+                    metadata(tags, String::new(), s.clone())
+                }
+                _ => s,
+            };
+            plan.reserve(&dir, &title, body, Some(p), None)?;
+        }
+        plan.relink()?;
+        Ok(plan)
+    }
+    fn relink(&mut self) -> Result<()> {
+        let link = Regex::new(r"\]\(([^)\n]+)\)").unwrap();
+        let mut total = 0;
+        for note in &mut self.notes {
+            let Some(src) = &note.source else { continue };
+            let dir = note.path.parent().unwrap();
+            let mut out = String::new();
+            let mut last = 0;
+            for c in link.captures_iter(&note.body) {
+                let m = c.get(1).unwrap();
+                let (raw, anchor) = m.as_str().split_at(m.as_str().find('#').unwrap_or(m.len()));
+                let decoded = percent_encoding::percent_decode_str(raw.trim_matches(['<', '>']))
+                    .decode_utf8_lossy();
+                let mut key = src.parent().unwrap().to_owned();
+                for part in decoded.split('/') {
+                    match part {
+                        ".." => {
+                            key.pop();
+                        }
+                        "." => {}
+                        _ => key.push(part),
+                    }
+                }
+                if let Some(target) = self.links.get(&key) {
+                    let shared = dir
+                        .iter()
+                        .zip(target.iter())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    let rest: PathBuf = target.iter().skip(shared).collect();
+                    out.push_str(&note.body[last..m.start()]);
+                    out.push_str(&"../".repeat(dir.iter().count() - shared));
+                    out.push_str(&url(&rest
+                        .to_string_lossy()
+                        .replace('%', "%25")
+                        .replace('#', "%23")));
+                    out.push_str(anchor);
+                    last = m.end();
+                    require(out.len() <= FILE as usize)?;
+                }
+            }
+            out.push_str(&note.body[last..]);
+            total += out.len() as u64;
+            require(total <= TOTAL && out.len() <= FILE as usize)?;
+            note.body = out;
+        }
+        Ok(())
+    }
+    fn write(self) -> Result<()> {
+        for (name, b) in self.assets {
+            if name.ends_with(".bin") {
+                let p = self.root.join(".attachments").join(name);
+                if p.try_exists()? {
+                    let mut old = vec![];
+                    files::read(&self.root, &p)?
+                        .take(FILE + 1)
+                        .read_to_end(&mut old)?;
+                    require(old == b)?
+                } else {
+                    files::write(&self.root, &p, &b, true)?
+                }
+            } else {
+                images::save(&self.root, &b)?;
+            }
+        }
+        for note in self.notes {
+            let p = self.root.join(note.path);
+            files::write_checked(
+                &self.root,
+                &p,
+                note.body.as_bytes(),
+                note.previous.is_none(),
+                || {
+                    if let Some(hash) = note.previous {
+                        let mut h = Vec::new();
+                        io::copy(&mut files::read(&self.root, &p)?.take(FILE + 1), &mut h)?;
+                        require(hash == <[u8; 32]>::from(Sha256::digest(h)))?
+                    }
+                    Ok(())
+                },
+            )?
+        }
+        Ok(())
+    }
+}
+static PENDING: Mutex<Option<(u64, Plan)>> = Mutex::new(None);
+#[tauri::command]
+pub async fn preview_import(
+    app: State<'_, App>,
+    folder: String,
+    directory: bool,
+) -> std::result::Result<Option<serde_json::Value>, String> {
+    let root = with(&app, |v| Ok(v.root.clone()))?;
+    let dialog = rfd::AsyncFileDialog::new();
+    let paths = if directory {
+        dialog.pick_folder().await.map(|p| vec![p])
+    } else {
+        dialog
+            .add_filter(
+                "Import",
+                &[
+                    "md",
+                    "markdown",
+                    "html",
+                    "htm",
+                    "txt",
+                    "enex",
+                    "zip",
+                    "textbundle",
+                ],
+            )
+            .pick_files()
+            .await
+    };
+    let Some(paths) = paths else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move||->Result<_>{
+ let mut src=Sources::default();
+ for handle in paths{
+ let p=handle.path();
+ if p.is_dir()&&ext(p)!="textbundle"{
+ require(!p.is_symlink())?;
+ for child in fs::read_dir(p)?{let child=child?;if child.file_name().to_string_lossy().starts_with('.') {src.count()?}else{src.visit(p,&child.path(),false)?}}
+ }else{src.visit(p.parent().ok_or(io::ErrorKind::InvalidInput)?,p,true)?}
+ }
+ let plan=Plan::prepare(root,&folder,src)?;
+ let id=getrandom::u64().map_err(|_|io::ErrorKind::Other)?;
+ let summary=serde_json::json!({"id":id.to_string(),"notes":plan.notes.len(),"updates":plan.notes.iter().filter(|n|n.previous.is_some()).count(),"assets":plan.assets.len(),"conflicts":plan.conflicts});
+ *PENDING.lock().unwrap()=Some((id,plan));
+ Ok(Some(summary))
+ }).await.map_err(err)?.map_err(err)
+}
+#[tauri::command]
+pub async fn finish_import(
+    app: State<'_, App>,
+    id: String,
+    commit: bool,
+) -> std::result::Result<(), String> {
+    let mut pending = PENDING.lock().map_err(err)?;
+    let (token, plan) = pending.take().ok_or_else(|| err(io::ErrorKind::NotFound))?;
+    with(&app, |v| {
+        require(id == token.to_string() && v.root == plan.root).map_err(err)?;
+        if commit {
+            plan.write().map_err(err)?
+        }
+        Ok(())
+    })
+}
+fn hex(b: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut s = String::new();
+    for byte in Sha256::digest(b) {
+        write!(s, "{byte:02x}").unwrap()
+    }
+    s
+}
