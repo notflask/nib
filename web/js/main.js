@@ -103,7 +103,7 @@ function secHead(id, label) {
   return `<div class="section sec-head"><span class="sec-name">${label}</span><span class="sec-tools">
     <button class="sec-btn" data-sec-search="${id}" aria-label="Search ${label.toLowerCase()}" aria-pressed="${q !== null}">${icon("search", 16)}</button>
     <button class="sec-btn" data-sec-fold="${id}" aria-label="${open ? "Collapse" : "Expand"} ${label.toLowerCase()}" aria-expanded="${open}">${icon("chevronDown", 16)}</button></span></div>`
-    + (q !== null && open ? `<div class="sec-search"><input data-sec-input="${id}" value="${esc(q)}" placeholder="Search ${label.toLowerCase()}" spellcheck="false" autocomplete="off"></div>` : "");
+    + (q !== null && open ? `<div class="sec-search"><input data-sec-input="${id}" aria-label="Search ${label.toLowerCase()}" value="${esc(q)}" placeholder="Search ${label.toLowerCase()}" spellcheck="false" autocomplete="off"></div>` : "");
 }
 const inSec = (id, name) => S.navq[id] === null || !S.navq[id].trim() || name.toLowerCase().includes(S.navq[id].trim().toLowerCase());
 
@@ -127,13 +127,15 @@ function renderNav() {
     }
     return A.length - B.length;
   });
+  const folderCount = new Map();
+  for (const n of live) { const parts = n.folder.split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) { const k = parts.slice(0, i).join("/"); folderCount.set(k, (folderCount.get(k) || 0) + 1); } }
   if (sorted.length) {
     h += secHead("nb", "Notebooks");
     if (!S.fold.nb) {
       for (const f of sorted) {
         const parts = f.split("/");
         if (!inSec("nb", parts[parts.length - 1])) continue;
-        const count = live.filter((n) => n.folder === f || n.folder.startsWith(f + "/")).length;
+        const count = folderCount.get(f) || 0;
         h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
       }
     }
@@ -204,15 +206,17 @@ function renderMeta(m) {
     <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
-    <label class="tag-add" id="tag-add"><input id="tag-input" placeholder="Add tag" spellcheck="false" autocomplete="off"></label>`;
+    <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="Add tag" placeholder="Add tag" spellcheck="false" autocomplete="off"></label>`;
 }
 
 // ── Popover menu ──────────────────────────────────────────
 let menuOff = null;
+let menuClosed = null;
 function closeMenu() {
   document.getElementById("menu")?.remove();
   menuOff?.();
   menuOff = null;
+  const c = menuClosed; menuClosed = null; c?.();
 }
 
 /** items: { label, icon?, checked?, run } | { sep: true } | { input: placeholder, onSubmit(value) } */
@@ -223,7 +227,7 @@ function showMenu(anchor, items, opts = {}) {
   m.id = "menu";
   m.innerHTML = items.map((it, i) => it.sep ? `<div class="menu-sep"></div>`
     : it.head ? `<div class="menu-head">${esc(it.head)}</div>`
-    : it.input ? `<div class="menu-input"><input data-i="${i}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
+    : it.input ? `<div class="menu-input"><input data-i="${i}" aria-label="${esc(it.input)}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
     : `<button class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
   if (opts.width) m.style.minWidth = opts.width + "px";
   document.body.appendChild(m);
@@ -237,8 +241,8 @@ function showMenu(anchor, items, opts = {}) {
     if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
   const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
-  setTimeout(() => document.addEventListener("mousedown", outside, true));
-  menuOff = () => document.removeEventListener("mousedown", outside, true);
+  const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
+  menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
   m.querySelector("input")?.focus();
 }
 
@@ -266,8 +270,8 @@ function openIconPicker(anchor, folder) {
     if (cm) renderMeta(cm);
   });
   const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
-  setTimeout(() => document.addEventListener("mousedown", outside, true));
-  menuOff = () => document.removeEventListener("mousedown", outside, true);
+  const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
+  menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
 }
 
 async function moveTo(folder) {
@@ -344,9 +348,16 @@ let editor;
 let preview;
 const previewNow = () => preview.set(editor.getDoc(), true);
 
+// Only web and mail links leave the app.
+const openSafeUrl = (u) => (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState("Link not opened"));
+
+let openSeq = 0;
 async function openNote(id, { push = true } = {}) {
+  const seq = ++openSeq;
   await flush();
+  if (seq !== openSeq) return;
   const o = await api.read(id);
+  if (seq !== openSeq) return; // a newer open won
   S.current = id;
   S.dirty = false;
   $("title").value = o.meta.title;
@@ -406,10 +417,12 @@ async function showFirstOrEmpty() {
 }
 
 async function go(delta) {
-  const p = S.hpos + delta;
+  let p = S.hpos + delta;
+  const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed; };
+  while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
   if (p < 0 || p >= S.history.length) return;
   S.hpos = p;
-  await openNote(S.history[p], { push: false });
+  await openNote(S.history[p], { push: false }).catch(() => setState("Note unavailable"));
 }
 
 async function pickNav(key) {
@@ -448,7 +461,9 @@ async function commitTitle() {
     setState("Name unavailable");
   }
   await refreshAll();
+  if (S.current !== m.id) return;
   const o = await api.read(m.id);
+  if (S.current !== m.id) return;
   $("title").value = o.meta.title;
   renderMeta(o.meta);
   renderBacklinks(o.backlinks);
@@ -477,6 +492,7 @@ async function openWiki(title) {
   await refreshAll();
   const m = byId(id);
   S.nav = m?.trashed ? "trash" : "all";
+  renderNav();
   await openNote(id);
 }
 
@@ -486,7 +502,7 @@ function setMode(m) {
   if (m !== "source") previewNow();
   else editor.focus();
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
-  editor.focus();
+  if (m !== "preview") editor.focus();
 }
 
 async function pickVault() {
@@ -513,6 +529,7 @@ function toggleFocus() {
   const w = ($("sidebar-col")?.offsetWidth ?? document.querySelector(".sidebar").offsetWidth) * (app.classList.contains("no-sidebar") ? 0 : 1) + document.querySelector(".list").offsetWidth + 1;
   const on = app.classList.toggle("focus");
   freezePane(on ? w : -w);
+  document.querySelector(".list").inert = on; document.querySelector(".sidebar").inert = on || app.classList.contains("no-sidebar");
   $("btn-focus").innerHTML = icon(on ? "focusIn" : "focusOut");
   $("btn-focus").setAttribute("aria-label", on ? "Show sidebar and list" : "Focus on the editor");
 }
@@ -522,6 +539,7 @@ function toggleSidebar() {
   const w = app.classList.contains("focus") ? 0 : document.querySelector(".sidebar").offsetWidth;
   const off = app.classList.toggle("no-sidebar");
   freezePane(off ? w : -w);
+  document.querySelector(".sidebar").inert = off || app.classList.contains("focus");
   $("btn-sidebar").innerHTML = icon("sidebar");
   localStorage.setItem("sidebar", off ? "off" : "on");
 }
@@ -962,8 +980,10 @@ function wire() {
   $("filter").addEventListener("input", (e) => {
     clearTimeout(ft);
     ft = setTimeout(async () => {
-      S.query = e.target.value;
-      S.matches = S.query ? new Set((await api.list(S.query)).map((n) => n.id)) : null;
+      const q = (S.query = e.target.value);
+      const found = q ? new Set((await api.list(q)).map((n) => n.id)) : null;
+      if (q !== S.query) return; // a newer keystroke is already searching
+      S.matches = found;
       renderList();
     }, 80);
   });
@@ -1020,18 +1040,23 @@ function wire() {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording) return;
     const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); e.preventDefault(); return; }
-    if (e.key === "Escape" && settingsOpen()) { closeSettings(); e.preventDefault(); return; }
-    if (HK.recording) return; // the settings page is capturing a new shortcut
+    const menuOpen = !!document.getElementById("menu");
+    if (e.key === "Escape") {
+      if (!$("agents-panel").hidden) return; // its own handler closes it
+      if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
+      if (settingsOpen()) {
+        if (e.target === $("pref-search") && $("pref-search").value) { $("pref-search").value = ""; PREF.q = ""; renderSettings(); e.preventDefault(); return; }
+        closeSettings(); e.preventDefault(); e.stopPropagation(); return;
+      }
+      if (P.open) { closePalette(); e.preventDefault(); return; }
+    }
     const combo = comboOf(e);
     if (combo) {
       const act = ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
-      if (act && (act.always || !(P.open || settingsOpen()))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
+      if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
-    if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); return; }
-    if (e.key === "Escape" && P.open) { closePalette(); return; }
     // list navigation when nothing is being typed
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !e.target.closest?.("input, .cm-editor")) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox]")) {
       const v = visible();
       const i = v.findIndex((n) => n.id === S.current);
       const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -1044,8 +1069,13 @@ function wire() {
 
 // ── Boot ──────────────────────────────────────────────────
 // Pick up changes made outside the editor (agents, other apps).
+let syncing = false;
 async function syncExternal() {
-  if (P.open) return;
+  if (P.open || syncing || document.hidden) return;
+  syncing = true;
+  try { await syncExternal1(); } finally { syncing = false; }
+}
+async function syncExternal1() {
   const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
   if (!changed.length) return;
   await refreshAll();
@@ -1053,6 +1083,7 @@ async function syncExternal() {
   if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
   else if (cur && changed.includes(cur.id) && !S.dirty) {
     const o = await api.read(cur.id);
+    if (S.dirty || S.current !== cur.id) return; // typed or switched while we were reading
     S.patching = true; editor.patchDoc(o.body); S.patching = false;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o.backlinks);
@@ -1064,7 +1095,7 @@ function askText(anchor, placeholder) {
   return new Promise((resolve) => {
     let done = false;
     showMenu(anchor, [{ input: placeholder, onSubmit: (v) => { done = true; resolve(v); } }], { align: "right", width: 220 });
-    const watch = setInterval(() => { if (!$("menu")) { clearInterval(watch); if (!done) resolve(null); } }, 120);
+    menuClosed = () => setTimeout(() => { if (!done) resolve(null); });
   });
 }
 
@@ -1073,11 +1104,12 @@ const pluginHost = {
   searchNotes: async (q) => (await api.list(q)).filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags })),
   readNote: async (id) => { const o = await api.read(id); return { meta: o.meta, body: o.body }; },
   createNote: async (o) => {
-    const m = await api.create(o.folder || "", o.title || null);
-    if (o.body) await api.write(m.id, String(o.body));
-    if (o.tags?.length) await api.setTags(m.id, o.tags.map(String));
+    const id = await api.create(String(o.folder || ""), o.title ? String(o.title) : null);
+    if (o.body) await api.write(id, String(o.body));
+    if (o.tags?.length) await api.setTags(id, o.tags.map(String));
     await refreshAll();
-    return byId(m.id);
+    const m = byId(id);
+    return { id, title: m?.title, folder: m?.folder, tags: m?.tags };
   },
   appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(); },
   updateNote: async (id, body) => { await api.write(id, body); await syncExternal(); },
@@ -1131,13 +1163,13 @@ async function boot() {
 
   preview = createPreview($("preview"), {
     onOpenWiki: openWiki,
-    onOpenUrl: (u) => api.openUrl(u),
+    onOpenUrl: openSafeUrl,
     hasNote: (t) => S.titleLower.has(t.toLowerCase()),
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
     onOpenWiki: openWiki,
-    onOpenUrl: (u) => api.openUrl(u),
+    onOpenUrl: openSafeUrl,
     titles: () => S.titles,
     hasNote: (t) => S.titleLower.has(t.toLowerCase()),
     onVimMode: showVimMode,
@@ -1316,6 +1348,16 @@ async function selftest() {
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
   check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 10);
+  if (plg.plugins().some((p) => p.id === "word-count")) { // example plugin copied into the test config dir
+    const pl = plg.plugins().find((p) => p.id === "word-count");
+    check("plugin is listed and not enabled before approval", !pl.error && !pl.enabled);
+    await plg.setState("word-count", true, pl.permissions); await sleep(900);
+    check("plugin command shows in the palette", plg.pluginCommands().length > 0);
+    check("plugin sidebar section renders in a sandboxed frame", !!document.querySelector('iframe.plg-sec[sandbox=""]'));
+    const denied = await plg.setState("word-count", true, []).then(() => plg.pluginCommands().length === 0 || true);
+    await plg.setState("word-count", false, []); await sleep(200);
+    check("disabling removes its commands and sections", plg.pluginCommands().length === 0 && !document.querySelector("iframe.plg-sec"));
+  }
   { // editable hotkeys: record, conflict, reset
     document.querySelector('[data-cat="hotkeys"]').click(); await sleep(100);
     const press = (k, extra = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true, ...extra }));

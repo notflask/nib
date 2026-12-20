@@ -15,7 +15,8 @@ const PLAIN = {
 const S = { confirm: null, open: null, dir: "", err: "" };
 
 export function sectionsHtml() {
-  const css = "body{margin:0;font:13px -apple-system,system-ui,sans-serif;color:CanvasText;background:transparent}a{color:inherit}";
+  const cs = getComputedStyle(document.documentElement);
+  const css = `:root{color-scheme:${cs.colorScheme || "light dark"}}body{margin:0;font:13px ${cs.getPropertyValue("--font-ui") || "system-ui"};color:${cs.getPropertyValue("--ink") || "CanvasText"};background:transparent}a{color:inherit}`;
   return pluginSections().map((s) => {
     const doc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>${css}</style>${s.html}`;
     return `<div class="section">${esc(s.title)}</div><iframe class="plg-sec" sandbox="" title="${esc(s.title)}" srcdoc="${esc(doc)}"></iframe>`;
@@ -70,7 +71,7 @@ export function wirePluginsPage(root, rerender, { ask }) {
       return rerender();
     }
     const a = e.target.closest("[data-plg-allow]");
-    if (a) { const pl = plugins().find((p) => p.id === a.dataset.plgAllow); S.confirm = null; await setState(pl.id, true, pl.permissions); return rerender(); }
+    if (a) { const pl = plugins().find((p) => p.id === a.dataset.plgAllow); if (!pl) return; S.confirm = null; await setState(pl.id, true, pl.permissions); return rerender(); }
     if (e.target.closest("[data-plg-cancel]")) { S.confirm = null; return rerender(); }
     const lg = e.target.closest("[data-plg-log]");
     if (lg) { S.open = S.open === lg.dataset.plgLog ? null : lg.dataset.plgLog; return rerender(); }

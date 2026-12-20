@@ -18,7 +18,8 @@ svg { display: block; flex: none; }
 ::selection { background: var(--accent-soft); color: inherit; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
-input:focus-visible { outline: none; }
+input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.title:focus-visible, .filter input:focus-visible, .palette-input input:focus-visible, .tag-add input:focus-visible, .menu-input input:focus-visible, .s-input:focus-visible, #pref-search:focus-visible, .sec-search input:focus-visible { outline: none; }
 
 /* Thin quiet scrollbars */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

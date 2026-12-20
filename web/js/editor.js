@@ -286,14 +286,19 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     modeExt(),
     EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
     EditorView.domEventHandlers({
-      mousedown(e) {
+      mousedown(e, view) {
         if (!(e.metaKey || e.ctrlKey)) return false;
-        const el = e.target.closest?.(".cm-wikilink, .cm-link");
-        if (!el) return false;
-        e.preventDefault();
-        if (el.dataset.wiki) onOpenWiki(el.dataset.wiki);
-        else if (el.dataset.url) onOpenUrl(el.dataset.url);
-        return true;
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+        if (pos == null) return false;
+        const line = view.state.doc.lineAt(pos);
+        const col = pos - line.from;
+        for (const m of line.text.matchAll(/\[\[([^\]\n]+)\]\]|\[[^\]\n]*\]\(([^)\s]+)\)|https?:\/\/[^\s)>\]]+/g)) {
+          if (col < m.index || col > m.index + m[0].length) continue;
+          e.preventDefault();
+          if (m[1]) onOpenWiki(m[1].split("|")[0].trim()); else onOpenUrl(m[2] || m[0]);
+          return true;
+        }
+        return false;
       },
     }),
   ];

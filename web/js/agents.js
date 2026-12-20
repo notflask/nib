@@ -47,8 +47,8 @@ function renderPanel() {
   const list = [...A.activity].reverse().slice(0, 40);
   p.innerHTML = `<div class="ag-head"><span>Agent activity</span><button class="icon-btn" id="agents-close" aria-label="Close">${icon("close", 16)}</button></div>`
     + (list.length
-      ? `<div class="ag-list">${list.map((e) => `<button class="ag-item" data-id="${e.noteId ?? ""}" ${e.noteId == null ? "disabled" : ""}>
-          ${agentGlyph(e.agent)}<span class="ag-main"><span class="ag-who">${esc(e.agent)}</span><span class="ag-what">${VERB[e.action] || e.action}${e.note ? ` <b>${esc(e.note)}</b>` : ""}</span></span><span class="ag-time">${rel(e.at)}</span></button>`).join("")}</div>`
+      ? `<div class="ag-list">${list.map((e) => `<button class="ag-item" data-id="${esc(e.noteId ?? "")}" ${e.noteId == null ? "disabled" : ""}>
+          ${agentGlyph(e.agent)}<span class="ag-main"><span class="ag-who">${esc(e.agent)}</span><span class="ag-what">${esc(VERB[e.action] || e.action)}${e.note ? ` <b>${esc(e.note)}</b>` : ""}</span></span><span class="ag-time">${rel(e.at)}</span></button>`).join("")}</div>`
       : `<div class="ag-empty"><p>No agent has touched your notes yet.</p><p class="ag-sub">Connect Claude, Codex or any MCP client in Settings, then ask it about your notes.</p><button class="btn" id="agents-setup">Connect an agent</button></div>`);
   $("agents-close").onclick = () => togglePanel(false);
   const setup = $("agents-setup");
@@ -94,7 +94,7 @@ export async function agentsPageHtml() {
     ? `<span class="ag-dot on"></span>Running on 127.0.0.1:${info.port}${connected ? `, ${connected} connected` : ""}`
     : `<span class="ag-dot"></span>Not running`;
   const rows = clients.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.label, 22)}<span class="ag-lbl">${esc(c.label)}<span class="s-hint">${c.installed ? "Connected in its config file" : c.found ? "Found on this computer" : "Not found"}</span></span></div>
-      <button class="btn ${c.installed ? "quiet" : ""}" data-ag-client="${c.client}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? "Remove" : "Add"}</button></div>`).join("");
+      <button class="btn ${c.installed ? "quiet" : ""}" data-ag-client="${esc(c.client)}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? "Remove" : "Add"}</button></div>`).join("");
   const showHint = !connected;
   return `<div class="s-section">Server</div>
     <div class="s-row"><div class="s-label">Status<span class="s-hint">Local only. Agents authenticate with a private token.</span></div><span class="s-value ag-status">${status}</span></div>
@@ -119,7 +119,7 @@ export function wireAgentsPage(root, rerender) {
     if (c && A.info) {
       const v = { cmd: A.info.commandHttp.claudeCode, url: A.info.url, token: A.info.token }[c.dataset.agCopy];
       await navigator.clipboard.writeText(v).catch(() => {});
-      const old = c.textContent; c.textContent = "Copied"; setTimeout(() => (c.textContent = old), 1200);
+      c.dataset.orig ??= c.textContent; c.textContent = "Copied"; clearTimeout(c._t); c._t = setTimeout(() => (c.textContent = c.dataset.orig), 1200);
       return;
     }
     const ro = e.target.closest("[data-ag-readonly]");

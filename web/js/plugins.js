@@ -8,7 +8,7 @@ const API_VERSION = 1;
 const NEED = {
   "notes.list": "notes.read", "notes.search": "notes.read", "notes.read": "notes.read",
   "notes.create": "notes.write", "notes.append": "notes.write", "notes.update": "notes.write", "notes.move": "notes.write", "notes.trash": "notes.write", "notes.setTags": "notes.write",
-  "ui.addCommand": "ui", "ui.addSidebarSection": "ui", "ui.toast": "ui", "ui.confirm": "ui",
+  "ui.addCommand": "ui", "ui.addSidebarSection": "ui", "ui.sectionHtml": "ui", "ui.toast": "ui", "ui.confirm": "ui",
   "storage.get": "storage", "storage.set": "storage", "storage.delete": "storage",
   "net.fetch": "network",
   "settings.get": null, "events.on": null, "events.off": null, "log": null,
@@ -88,7 +88,7 @@ function post(rt, msg) { rt.frame?.contentWindow?.postMessage({ __host: rt.pl.id
 
 async function handle(e) {
   const d = e.data;
-  if (!d || typeof d.__plugin !== "string") return;
+  if (!d || typeof d.__plugin !== "string" || e.origin !== "null") return; // sandboxed frames have an opaque origin
   const rt = P.runtimes.get(d.__plugin);
   if (!rt || e.source !== rt.frame?.contentWindow) return; // only the plugin's own frame, only while enabled
   const { api, granted } = rt.bridge;
@@ -166,7 +166,9 @@ function stop(id) {
 function emitTo(rt, name, payload) { if (name === "app-ready" || rt.events.has(name)) post(rt, { event: name, payload }); }
 export function emit(name, payload) { for (const rt of P.runtimes.values()) emitTo(rt, name, payload); }
 
-export async function reload() {
+let reloading = Promise.resolve();
+export function reload() { return (reloading = reloading.catch(() => {}).then(doReload)); }
+async function doReload() {
   for (const id of [...P.runtimes.keys(), ...P.procs]) stop(id);
   try { P.list = await invoke("plugins_list"); } catch { P.list = []; }
   for (const pl of P.list) {
