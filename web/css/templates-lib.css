@@ -1,27 +1,66 @@
+/* Template picker and notebook starter. Glass comes from the shared floating-surface rule in components.css. */
 dialog.tpl {
-  margin: auto; padding: 0; width: min(810px, 92vw); max-height: 90vh;
-  background: var(--raised-glass); color: var(--ink); border: none; border-radius: var(--r-xl);
-  -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur);
-  box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient);
+  margin: auto; padding: 0; width: min(860px, 92vw); max-height: 90vh; color: var(--ink);
+  border-radius: var(--r-xl); overflow: hidden;
   animation: pop-in var(--t-base) var(--ease);
 }
-.tpl::backdrop { background: var(--shadow-ambient); }
+dialog.tpl[open] { display: flex; flex-direction: column; }
+.tpl::backdrop { background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 dialog.tpl-small { width: min(460px, 92vw); }
-.tpl h2, .tpl h3 { margin: 0; font-size: var(--fs-lead); overflow-wrap: anywhere; }
-.tpl h2 { padding: var(--s4) var(--s5) 0; }
-.tpl input { width: calc(100% - 2 * var(--s5)); margin: var(--s3) var(--s5); background: var(--sunken); padding: var(--s3); border-radius: var(--r-md); }
-.tpl-grid { display: grid; grid-template-columns: 35% 65%; height: min(440px, 54vh); border-top: 1px solid var(--hairline); }
-.tpl-list, .tpl-pane { overflow: auto; padding: var(--s2); }
-.tpl-pane { padding: var(--s5); border-left: 1px solid var(--hairline); }
-.tpl-pane .preview { margin-top: var(--s5); font-size: var(--fs-body); }
-.tpl-pane p, .tpl-settings p { color: var(--ink-soft); overflow-wrap: anywhere; }
-.tpl-pane strong { display: block; margin-top: var(--s5); }
-.tpl h4 { margin: var(--s3); color: var(--ink-faint); font-size: var(--fs-caption); }
-.tpl button, .tpl-settings button { padding: var(--s2) var(--s3); border-radius: var(--r-md); overflow-wrap: anywhere; }
-.tpl-list button, .tpl-settings button { display: block; width: 100%; text-align: left; }
-.tpl button:hover, .tpl-settings button:hover { background: var(--hover); }
-.tpl-list button[aria-pressed=true], button.tpl-primary { color: var(--accent); background: var(--accent-soft); font-weight: var(--fw-semibold); }
-.tpl button:disabled, .tpl-settings button:disabled { opacity: .5; }
-.tpl footer { display: flex; justify-content: flex-end; align-items: center; padding: var(--s3); gap: var(--s2); border-top: 1px solid var(--hairline); }
+.tpl h2, .tpl h3 { margin: 0; overflow-wrap: anywhere; }
+.tpl h2 { padding: var(--s5) var(--s6) 0; font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
+.tpl h3 { font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
+.tpl input { width: calc(100% - 2 * var(--s6)); margin: var(--s4) var(--s6); background: color-mix(in srgb, var(--sunken) 70%, transparent); padding: 0 var(--s4); height: 42px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hairline); font-size: var(--fs-label); transition: box-shadow var(--t-fast) var(--ease); }
+.tpl input:focus { box-shadow: inset 0 0 0 1.5px var(--focus-ring); outline: none; }
+.tpl-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px 1fr; height: min(460px, 56vh); border-top: 1px solid var(--hairline); }
+.tpl-list { overflow: auto; padding: var(--s2) var(--s3) var(--s3); background: color-mix(in srgb, var(--sunken) 38%, transparent); scrollbar-gutter: stable; }
+.tpl-pane { overflow: auto; padding: var(--s5) var(--s6); border-left: 1px solid var(--hairline); }
+.tpl h4 { margin: var(--s4) var(--s2) var(--s1); color: var(--ink-faint); font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: 0.08em; text-transform: uppercase; }
+.tpl button { padding: var(--s2) var(--s3); border-radius: var(--r-md); overflow-wrap: anywhere; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+.tpl-list button { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 38px; text-align: left; color: var(--ink); }
+.tpl button:hover { background: var(--hover); }
+.tpl button:active { transform: scale(0.985); }
+.tpl-list button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-medium); }
+.tpl-ico { --c: var(--accent); flex: none; width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 8px; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
+.tpl-ico svg { display: block; }
+.tpl-head { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s4); }
+.tpl-head .tpl-ico { width: 44px; height: 44px; border-radius: 12px; }
+.tpl-cat { display: inline-block; margin-top: 2px; font-size: var(--fs-caption); color: var(--ink-faint); }
+.tpl-desc { margin: 0 0 var(--s4); color: var(--ink-soft); overflow-wrap: anywhere; }
+.tpl-entry { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3) 0; border-top: 1px solid var(--hairline); color: var(--ink-faint); }
+.tpl-entry:first-of-type { border-top: 0; }
+.tpl-entry svg { flex: none; margin-top: 2px; }
+.tpl-entry strong { display: block; color: var(--ink); font-weight: var(--fw-medium); }
+.tpl-entry p { margin: 2px 0 0; color: var(--ink-soft); }
+.tpl-entry em { font-style: normal; color: var(--accent); }
+.tpl-pane > p { color: var(--ink-soft); overflow-wrap: anywhere; }
+/* The template body, drawn as a calm page */
+.tpl-md { padding: var(--s5) var(--s6); border-radius: var(--r-lg); background: color-mix(in srgb, var(--paper-c) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hairline); font-size: var(--fs-body); line-height: 1.6; color: var(--ink); }
+.tpl-md > :first-child { margin-top: 0; }
+.tpl-md > :last-child { margin-bottom: 0; }
+.tpl-md h1, .tpl-md h2, .tpl-md h3 { margin: var(--s5) 0 var(--s2); font-family: inherit; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.3; }
+.tpl-md h1 { font-size: var(--fs-h3); }
+.tpl-md p { margin: var(--s2) 0; color: var(--ink-soft); }
+.tpl-md ul, .tpl-md ol { margin: var(--s2) 0; padding-left: 1.3em; }
+.tpl-md li { margin: 3px 0; }
+.tpl-md li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.3em; display: flex; align-items: baseline; gap: var(--s2); }
+.tpl-md input[type=checkbox] { all: revert; width: 14px; height: 14px; margin: 0; flex: none; transform: translateY(2px); accent-color: var(--accent); pointer-events: none; }
+.tpl-md table { border-collapse: collapse; width: 100%; margin: var(--s3) 0; font-size: var(--fs-caption); }
+.tpl-md th, .tpl-md td { padding: 5px var(--s3); text-align: left; box-shadow: inset 0 -1px 0 var(--hairline); }
+.tpl-md th { color: var(--ink-faint); font-weight: var(--fw-medium); }
+.tpl-md code { font-family: var(--font-mono); font-size: .92em; padding: 1px 5px; border-radius: 5px; background: var(--sunken); }
+.tpl-md pre { padding: var(--s3); border-radius: var(--r-md); background: var(--sunken); overflow: auto; }
+.tpl-md blockquote { margin: var(--s2) 0; padding-left: var(--s3); border-left: 2px solid var(--accent-line); color: var(--ink-soft); }
+.tpl footer { display: flex; justify-content: flex-end; align-items: center; padding: var(--s3) var(--s5); gap: var(--s2); border-top: 1px solid var(--hairline); background: color-mix(in srgb, var(--sunken) 45%, transparent); }
 .tpl footer span { flex: 1; font-size: var(--fs-caption); overflow-wrap: anywhere; }
+.tpl footer button { height: 34px; padding: 0 var(--s4); }
+button.tpl-primary { color: var(--ink-on-accent); background: var(--accent); font-weight: var(--fw-semibold); }
+button.tpl-primary:hover { background: var(--accent-hover); }
+.tpl button:disabled { opacity: .5; }
+@media (max-width: 720px) { .tpl-grid { grid-template-columns: 1fr; } .tpl-pane { display: none; } }
+
+.tpl-settings p { color: var(--ink-soft); overflow-wrap: anywhere; }
+.tpl-settings button { display: block; width: 100%; padding: var(--s2) var(--s3); border-radius: var(--r-md); text-align: left; overflow-wrap: anywhere; }
+.tpl-settings button:hover { background: var(--hover); }
+.tpl-settings button:disabled { opacity: .5; }
 .tpl-settings code { display: block; line-height: 1.8; margin-bottom: var(--s4); overflow-wrap: anywhere; }

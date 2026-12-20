@@ -1,6 +1,7 @@
 // First-run welcome sheet, spotlight walkthrough, and completion confetti.
 import { invoke } from "@tauri-apps/api/core";
 import { icon } from "./icons.js";
+import { modKey } from "./platform.js";
 import { agentGlyph } from "./agents.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
 
@@ -276,12 +277,12 @@ export function createOnboarding(host) {
   };
 
   const hotkeyVars = () => ({
-    paletteKey: host.getHotkey("palette") || "⌘K",
-    newKey: host.getHotkey("new") || "⌘N",
-    searchKey: host.getHotkey("search") || "⌘F",
-    editKey: host.getHotkey("edit") || "⌘1",
-    splitKey: host.getHotkey("split") || "⌘2",
-    previewKey: host.getHotkey("preview") || "⌘3",
+    paletteKey: host.getHotkey("palette") || modKey("K"),
+    newKey: host.getHotkey("new") || modKey("N"),
+    searchKey: host.getHotkey("search") || modKey("F"),
+    editKey: host.getHotkey("edit") || modKey("1"),
+    splitKey: host.getHotkey("split") || modKey("2"),
+    previewKey: host.getHotkey("preview") || modKey("3"),
   });
 
   function markOnboarded() {

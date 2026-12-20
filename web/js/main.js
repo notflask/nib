@@ -35,6 +35,7 @@ import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcon
 import { editTheme } from "./theme-editor.js";
 import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
+import { EditorView } from "@codemirror/view";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
@@ -480,7 +481,9 @@ function closeMenu() {
 }
 
 /** items: { label, icon?, checked?, run } | { sep: true } | { input: placeholder, onSubmit(value) } */
+let menuToggle = null;   // the trigger whose own click just closed its menu: that same click must not reopen it
 function showMenu(anchor, items, opts = {}) {
+  if (menuToggle && menuToggle.anchor === anchor && performance.now() - menuToggle.at < 450) { menuToggle = null; return; }
   closeMenu();
   menuAnchor = anchor;
   const m = document.createElement("div");
@@ -508,7 +511,11 @@ function showMenu(anchor, items, opts = {}) {
     if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
     if (!e.isComposing && e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
-  const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
+  const outside = (e) => {
+    if (m.contains(e.target) || e.target.closest(".tag-options")) return;
+    if (anchor.contains(e.target)) menuToggle = { anchor, at: performance.now() };
+    closeMenu();
+  };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
   (m.querySelector("input") || m.querySelector(".checked") || m.querySelector(".menu-item"))?.focus({ preventScroll: true });
@@ -3435,6 +3442,13 @@ async function selftest() {
     key("x", { ...mod, shiftKey: true });
     check("task shortcut checks current line", editor.getDoc().startsWith("- [x] Example"));
     editor.view.dispatch({ changes: { from: 0, to: task.length } });
+    {
+      const v = editor.view, tick = String.fromCharCode(96);
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: tick + tick }, selection: { anchor: 2 } });
+      const handled = v.state.facet(EditorView.inputHandler).some((h) => h(v, 2, 2, tick, () => v.state.update({})));
+      check("third backtick opens a complete fence", handled && editor.getDoc() === tick.repeat(3) + "\n\n" + tick.repeat(3) && v.state.selection.main.head === 3);
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
+    }
     key("s", mod);
     await S.saving;
     check("save shortcut flushes immediately", !S.dirty && $("save-state").textContent === "Saved");

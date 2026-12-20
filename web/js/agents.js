@@ -51,10 +51,7 @@ function renderBar() {
 
 function renderPanel() {
   const p = $("agents-panel");
-  p.innerHTML = `<div class="ag-list" id="panel-feed">${activityHtml()}</div>
-    <button class="ag-setup" id="agents-setup">${TEXT.settings}</button>`;
-  const setup = $("agents-setup");
-  if (setup) setup.onclick = () => { togglePanel(false); A.openSettings?.(); };
+  p.innerHTML = `<div class="ag-list" id="panel-feed">${activityHtml()}</div>`;
 }
 
 export function togglePanel(open = !A.panelOpen) {

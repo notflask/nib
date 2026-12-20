@@ -1,4 +1,5 @@
 import { tx } from "./i18n.js";
+import { modKey } from "./platform.js";
 import { custom, fields, newTheme, saveTheme, deleteTheme, importTheme, validateTheme } from "./themes.js";
 
 export function editTheme(body, id, base, preview, finish) {
@@ -83,7 +84,7 @@ export function editTheme(body, id, base, preview, finish) {
             json.parentElement.hidden = false;
             json.value = value;
             json.select();
-            notice.textContent = tx("Press ⌘C to copy.");
+            notice.textContent = tx("Press {key} to copy.", { key: modKey("C") });
           }
           break;
         }

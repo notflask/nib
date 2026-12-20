@@ -4,6 +4,7 @@ import { Marked } from "marked";
 import { api } from "./api.js";
 import { TEXT as data } from "./templates-data.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
+import { icon } from "./icons.js";
 
 export const TEXT = i18nObject("templates-lib", {
   settings: "Templates", choose: "Choose a template", search: "Search templates…",
@@ -42,6 +43,29 @@ export function expand(body, title, values = new Map(), now = new Date()) {
   }
   text += body.slice(last);
   return { text, cursor: cursor ?? text.length };
+}
+
+// An icon and a hue for every template, notebook starter and category.
+const ICONS = {
+  "Bug-fix write-up": "code", "Bug report": "info", "Incident review": "clock", "Implementation plan": "listNum",
+  "Project brief": "board", "Weekly review": "restore", "Project spec": "outline", "Idea sprint": "sparkle",
+  "Assumption map": "flow", "Pre-mortem": "diamond", "Reading summary": "notebook", "Concept deep dive": "search",
+  "Practice log": "tasks", "Meeting notes": "compose", "Decision record": "check", "Runbook": "braces",
+  "Daily note": "sun", "To-do list": "tasks", "Focus session": "focusIn", "Blog post": "pen",
+  "Release notes": "download", "Editorial pitch": "type", "Code snippet": "code", "Page audit": "eye", "API contract": "link",
+  "Empty": "folder", "Knowledge base": "notebook", "Product development": "board", "Side projects": "puzzle",
+  "Website": "globe", "Daily journal": "sun", "Reading list": "notebook",
+};
+const CATEGORY_ICONS = { Debugging: "code", Planning: "board", Brainstorming: "sparkle", Learning: "notebook", Documentation: "outline", Productivity: "tasks", Publishing: "pen" };
+const HUES = ["0", "1", "2", "3", "4"];
+const hueOf = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
+const iconOf = (item) => ICONS[item.name] || CATEGORY_ICONS[item.category] || "template";
+function tile(item, size = 16) {
+  const t = document.createElement("span");
+  t.className = "tpl-ico";
+  t.style.setProperty("--c", `var(--tag-${hueOf(item.category || item.name)})`);
+  t.innerHTML = icon(iconOf(item), size);
+  return t;
 }
 
 function add(parent, tag, text = "", cls = "") {
@@ -130,16 +154,24 @@ function picker(items, title, apply, starter = false) {
     previewed = item;
     pane.replaceChildren();
     pane.scrollTop = 0;
-    add(pane, "h3", item.name);
-    if (item.description) add(pane, "p", item.description);
+    const head = add(pane, "header", "", "tpl-head");
+    head.append(tile(item, 22));
+    const titles = add(head, "div");
+    add(titles, "h3", item.name);
+    if (item.category) add(titles, "span", item.category, "tpl-cat");
+    if (item.description) add(pane, "p", item.description, "tpl-desc");
     if (starter) {
       if (!item.entries.length) add(pane, "p", TEXT.empty);
       for (const [book, note, tag] of item.entries) {
-        add(pane, "strong", book);
-        add(pane, "p", "↳ " + note + "   #" + tag);
+        const row = add(pane, "div", "", "tpl-entry");
+        row.innerHTML = icon("notebook", 15);
+        const text = add(row, "div");
+        add(text, "strong", book);
+        const sub = add(text, "p");
+        sub.append(document.createTextNode(note + " "), Object.assign(document.createElement("em"), { textContent: "#" + tag }));
       }
     } else {
-      add(pane, "article", "", "preview").innerHTML = markdown.parse(expand(item.body, title).text);
+      add(pane, "article", "", "tpl-md").innerHTML = markdown.parse(expand(item.body, title).text);
     }
   }
   function render() {
@@ -152,7 +184,8 @@ function picker(items, title, apply, starter = false) {
       if (!keywords.includes(q)) continue;
       if (previous !== item.category) add(list, "h4", item.category);
       previous = item.category;
-      const button = add(list, "button", item.name);
+      const button = add(list, "button");
+      button.append(tile(item), Object.assign(document.createElement("span"), { textContent: item.name, className: "tpl-name" }));
       const i = rows.push({item,button}) - 1;
       button.onclick = () => select(i);
       button.ondblclick = () => submit.click();

@@ -14,6 +14,7 @@ import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, sy
 import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
+import { modKey } from "./platform.js";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
@@ -212,13 +213,41 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const codeExt = [syntaxHighlighting(codeStyle), autoCode()];
   const spellAttrs = (on) => EditorView.contentAttributes.of({ spellcheck: on ? "true" : "false", autocorrect: "off", autocapitalize: "off" });
   const tabExt = (c) => [EditorState.tabSize.of(c.tabSize), indentUnit.of(c.indentWithTabs ? "\t" : " ".repeat(c.tabSize))];
-  const pairExt = (on) => (on ? [closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
+  // Typing a third backtick at the start of a line opens a complete fenced block: ```|  ⏎  ```  (Enter then drops into the empty line).
+  const insideFence = (state, line) => {
+    let open = false;
+    for (let n = 1; n < line.number; n++) if (/^\s*(`{3,}|~{3,})/.test(state.doc.line(n).text)) open = !open;
+    return open;
+  };
+  const fenceInput = EditorView.inputHandler.of((view, from, to, text) => {
+    if (text !== "`" || from !== to) return false;
+    const { state } = view, line = state.doc.lineAt(from);
+    if (state.doc.sliceString(line.from, from).trim() !== "``" || state.doc.sliceString(from, line.to).trim() !== "" || insideFence(state, line)) return false;
+    const indent = /^\s*/.exec(line.text)[0];
+    const head = line.from + indent.length + 3;
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: `${indent}\`\`\`\n${indent}\n${indent}\`\`\`` },
+      selection: { anchor: head }, userEvent: "input.type", scrollIntoView: true,
+    });
+    return true;
+  });
+  const fenceEnter = keymap.of([{ key: "Enter", run: (view) => {
+    const { state } = view, sel = state.selection.main;
+    if (!sel.empty) return false;
+    const line = state.doc.lineAt(sel.head);
+    if (sel.head !== line.to || !/^\s*`{3}[\w+#.-]*$/.test(line.text) || line.number + 2 > state.doc.lines) return false;
+    const mid = state.doc.line(line.number + 1), close = state.doc.line(line.number + 2);
+    if (mid.text.trim() !== "" || !/^\s*`{3}\s*$/.test(close.text)) return false;
+    view.dispatch({ selection: { anchor: mid.to }, scrollIntoView: true, userEvent: "select" });
+    return true;
+  } }]);
+  const pairExt = (on) => (on ? [Prec.high(fenceInput), Prec.high(fenceEnter), closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
   const listExt = (on) => (on ? Prec.high(keymap.of(markdownKeymap)) : []);
   const pasteExt = (on) => (on ? pasteURLAsLink : []);
   const hint = () => {
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
-    el.innerHTML = `${tx("Just start typing, or")} <button type="button" class="hint-btn">${tx("Choose a template")} <kbd>⌘T</kbd></button>`;
+    el.innerHTML = `${tx("Just start typing, or")} <button type="button" class="hint-btn">${tx("Choose a template")} <kbd>${modKey("T")}</kbd></button>`;
     el.querySelector("button").addEventListener("mousedown", (e) => { e.preventDefault(); });
     el.querySelector("button").onclick = () => onTemplates?.();
     return el;

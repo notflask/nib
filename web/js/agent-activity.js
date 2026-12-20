@@ -34,14 +34,13 @@ export function flash({ noteId, action }) {
 const KIND = { read: ["eye", "read"], write: ["edit", "write"], create: ["edit", "write"], delete: ["trash", "delete"] };
 /** One quiet line per event: what it did (icon), which note, how long ago. */
 export function feed({connected, activity}, glyph, esc, rel) {
-  const peers = connected.map(c => `<div class="ag-item ag-peer" title="${TEXT.seen} ${new Date(c.lastSeen).toLocaleTimeString(locale())}">${glyph(c.agent,20)}<span class="ag-who">${esc(c.agent)}</span></div>`).join("");
   const events = activity.map(e => {
     const [ic, kind] = KIND[e.action] || KIND.read, verb = TEXT[VERBS[e.action]];
-    return `<button class="ag-item ag-event" data-kind="${kind}" data-event="${e.id}" data-id="${e.noteId}" title="${verb} · ${esc(e.agent)}" aria-label="${esc(e.agent)}: ${verb} ${esc(e.note)}">
+    return `<button class="ag-item ag-event" data-kind="${kind}" data-event="${e.id}" data-id="${e.noteId}" title="${esc(e.agent)} · ${verb} · ${new Date(e.at).toLocaleTimeString(locale())}" aria-label="${esc(e.agent)}: ${verb} ${esc(e.note)}">
     <span class="ag-act">${icon(ic, 16)}</span><span class="ag-what">${esc(e.note)}</span>
     <span class="ag-time" title="${new Date(e.at).toLocaleString(locale())}">${rel(e.at)}</span></button>`;
   }).join("");
-  return peers + (events || `<div class="ag-empty">${TEXT.empty}</div>`);
+  return events || `<div class="ag-empty">${TEXT.empty}</div>`;
 }
 
 export function settingsFeed(html) {
