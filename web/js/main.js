@@ -13,6 +13,7 @@ import * as plg from "./plugins.js";
 import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
 import { createOnboarding, TEXT as OB_TEXT, STORAGE_KEY as OB_KEY, TOUR_STEPS, resolveTourTarget } from "./onboarding.js";
+import { initSeason, SEASON_ROWS, SEASON_ROW_ICONS, isInSeason, parseDateFlag, seasonKeyFor, TEXT as SEASON_TEXT } from "./season.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -744,6 +745,7 @@ const ROWS = [
   { cat: "general", key: "transparency", label: "Transparency", hint: "See the desktop through the window, like native macOS apps.", type: "switch" },
   { cat: "general", key: "glass", label: "See-through amount", type: "slide", min: 10, max: 85, step: 5, fmt: (v) => v + " %", when: (c) => c.transparency, sub: true },
   { cat: "general", key: "animations", label: "Animations", hint: "Motion in menus, panels and switches.", type: "switch" },
+  ...SEASON_ROWS,
   { cat: "general", label: "Reset all settings", hint: "Back to the defaults. Notes are not touched.", type: "reset" },
 
   { cat: "themes", key: "theme", label: "Theme", type: "themes" },
@@ -843,6 +845,7 @@ const ROW_ICON = {
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
+  ...SEASON_ROW_ICONS,
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
 const rowGlyph = (r) => {
@@ -1315,6 +1318,8 @@ const onboarding = createOnboarding({
   },
 });
 
+let season = null;
+
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
   if (flags.selftest) localStorage.setItem(OB_KEY, "1");
@@ -1405,6 +1410,7 @@ async function boot() {
   } else if (!flags.selftest && !flags.settings && !flags.palette && !onboarding.isOnboarded()) {
     onboarding.open();
   }
+  season = initSeason({ flags, settings, isOnboarded: () => onboarding.isOnboarded(), isOnboardingOpen: () => onboarding.isOpen() });
 
   if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
@@ -1795,6 +1801,53 @@ async function selftest() {
     document.querySelector("[data-ob-done]").click(); await sleep(60);
     check("finishing ready card closes onboarding", !onboarding.isOpen() && !document.getElementById("onboarding"));
     localStorage.setItem(OB_KEY, "1");
+  }
+
+  { // seasonal (Dec 1 – Jan 31): date window, defaults off, one-time prompt, toggles, settings visibility
+    check(
+      "season date window inside/outside",
+      isInSeason(parseDateFlag("2026-12-01"))
+        && isInSeason(parseDateFlag("2026-12-20"))
+        && isInSeason(parseDateFlag("2027-01-01"))
+        && isInSeason(parseDateFlag("2027-01-31"))
+        && !isInSeason(parseDateFlag("2026-11-30"))
+        && !isInSeason(parseDateFlag("2027-02-01"))
+        && !isInSeason(parseDateFlag("2026-07-15"))
+        && seasonKeyFor(parseDateFlag("2026-12-20")) === "season.xmas.2026"
+        && seasonKeyFor(parseDateFlag("2027-01-15")) === "season.xmas.2026"
+    );
+    check("seasonal effects off by default", settings.get().seasonSnow === false && settings.get().seasonLights === false && !document.getElementById("season-snow") && !document.getElementById("season-lights"));
+
+    // Activate December date & test one-time prompt
+    season.setDateOverride("2026-12-20");
+    localStorage.removeItem("season.xmas.2026");
+    check("season prompt opens once when active and unseen", season.maybeShowPrompt() && season.isPromptOpen() && !!document.getElementById("season-prompt"));
+    document.querySelector("[data-sp-dismiss]").click(); await sleep(40);
+    check(`season prompt No thanks closes, remembers choice, keeps effects off (open=${season.isPromptOpen()} seen=${season.hasSeenPrompt()} snow=${settings.get().seasonSnow} lights=${settings.get().seasonLights})`, !season.isPromptOpen() && season.hasSeenPrompt() && !settings.get().seasonSnow && !settings.get().seasonLights);
+    check("season prompt does not show a second time in same season", !season.maybeShowPrompt() && !season.isPromptOpen());
+
+    // Toggles create and remove snow canvas + lights garland
+    settings.set({ seasonSnow: true, seasonLights: true, seasonSnowIntensity: 80 });
+    await sleep(60);
+    check("season toggles create snow canvas and lights garland", !!document.getElementById("season-snow") && !!document.getElementById("season-lights") && season.snowCount() > 0 && season.snowCount() <= 80);
+
+    // Settings Seasonal section visible inside season
+    PREF.cat = "general";
+    await openSettings(); await sleep(60);
+    const bodyIn = $("settings-body").textContent || "";
+    check("settings Seasonal section visible inside season", bodyIn.includes(SEASON_TEXT.sectionTitle) && !!$("settings-body").querySelector('[data-toggle="seasonSnow"]') && !!$("settings-body").querySelector('[data-toggle="seasonLights"]') && !!$("settings-body").querySelector('[data-slide="seasonSnowIntensity"]'));
+
+    // Outside season: effects forced off and settings section hidden
+    season.setDateOverride("2026-06-15");
+    renderSettings(); await sleep(60);
+    const bodyOut = $("settings-body").textContent || "";
+    check("outside season forces effects off and hides Seasonal settings", !document.getElementById("season-snow") && !document.getElementById("season-lights") && !bodyOut.includes(SEASON_TEXT.sectionTitle) && !$("settings-body").querySelector('[data-toggle="seasonSnow"]'));
+
+    closeSettings(); await sleep(160);
+    settings.set({ seasonSnow: false, seasonLights: false, seasonSnowIntensity: 50 });
+    season.setDateOverride("2026-12-20");
+    check("turning seasonal toggles off removes canvas and garland", !document.getElementById("season-snow") && !document.getElementById("season-lights"));
+    season.setDateOverride(null);
   }
 
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
