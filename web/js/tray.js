@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as settings from "./settings.js";
+import { setLanguage } from "./i18n.js";
 import { applyTheme, THEMES } from "./themes.js";
 import { render, TEXT, copiedIcon, copyIcon } from "./tray-view.js";
 
@@ -60,7 +61,14 @@ root.addEventListener("keydown", (e) => {
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") act("hide"); });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
-window.addEventListener("storage", theme);
+// The main window writes the language to the shared settings storage: follow it live.
+const storedLanguage = () => { try { return JSON.parse(localStorage.getItem("settings.v1") || "{}").language || "auto"; } catch { return "auto"; } };
+window.addEventListener("storage", async (e) => {
+  theme();
+  if (e.key && e.key !== "settings.v1") return;
+  await setLanguage(storedLanguage());
+  if (status) render(root, status, mac);
+});
 dark.addEventListener("change", theme);
-listen("tray-show", refresh);
-refresh();
+listen("tray-show", async () => { await setLanguage(storedLanguage()); refresh(); });
+setLanguage(storedLanguage()).then(refresh);

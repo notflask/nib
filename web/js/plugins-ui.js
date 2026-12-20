@@ -2,15 +2,16 @@
 import { icon } from "./icons.js";
 import { plugins, setState, reload, pluginLog, pluginSections, pluginsDir, scaffold } from "./plugins.js";
 import { invoke } from "@tauri-apps/api/core";
+import { tx, N, locale } from "./i18n.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const PLAIN = {
-  "notes.read": "Read your notes",
-  "notes.write": "Create, change, move and trash your notes",
-  ui: "Add commands and panels to the app",
-  storage: "Keep its own data",
-  network: "Connect to the internet",
-  process: "Run a program on this computer, with the same access as you have",
+  "notes.read": N("Read your notes"),
+  "notes.write": N("Create, change, move and trash your notes"),
+  ui: N("Add commands and panels to the app"),
+  storage: N("Keep its own data"),
+  network: N("Connect to the internet"),
+  process: N("Run a program on this computer, with the same access as you have"),
 };
 const S = { confirm: null, open: null, dir: "", err: "" };
 
@@ -33,30 +34,30 @@ function settingControl(pl, f, v) {
 export async function pluginsPageHtml() {
   S.dir = S.dir || (await pluginsDir().catch(() => ""));
   const list = plugins();
-  let h = `<div class="s-section">Installed</div>`;
-  if (!list.length) h += `<div class="s-block ag-hint"><p>No plugins yet. Plugins are folders you drop into the plugins folder, or create one from a template.</p></div>`;
+  let h = `<div class="s-section">${tx("Installed")}</div>`;
+  if (!list.length) h += `<div class="s-block ag-hint"><p>${tx("No plugins yet. Plugins are folders you drop into the plugins folder, or create one from a template.")}</p></div>`;
   for (const pl of list) {
     if (pl.error) { h += `<div class="s-row"><div class="s-label">${esc(pl.id)}<span class="s-hint plg-err">${esc(pl.error)}</span></div></div>`; continue; }
-    const perms = pl.permissions.map((p) => `<li>${esc(PLAIN[p] || p)}${p === "network" && pl.network?.length ? `: ${esc(pl.network.join(", "))}` : ""}</li>`).join("");
+    const perms = pl.permissions.map((p) => `<li>${esc(PLAIN[p] ? tx(PLAIN[p]) : p)}${p === "network" && pl.network?.length ? `: ${esc(pl.network.join(", "))}` : ""}</li>`).join("");
     const confirming = S.confirm === pl.id;
     h += `<div class="s-row plg-row"><div class="s-label">${esc(pl.name)} <span class="plg-ver">${esc(pl.version)}</span><span class="s-hint">${esc(pl.description || "")}${pl.author ? ` · ${esc(pl.author)}` : ""}</span>
-      ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">Changed since you approved it. Review its permissions again.</span>` : ""}</div>
-      <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="Enable ${esc(pl.name)}"></button></div>`;
-    if (confirming) h += `<div class="s-block plg-confirm"><p><b>${esc(pl.name)}</b> asks to:</p><ul>${perms || "<li>Run without any special access</li>"}</ul>
-      <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">Allow and enable</button><button class="btn quiet" data-plg-cancel>Cancel</button></div></div>`;
+      ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">${tx("Changed since you approved it. Review its permissions again.")}</span>` : ""}</div>
+      <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div>`;
+    if (confirming) h += `<div class="s-block plg-confirm"><p>${tx("{name} asks to:", { name: `<b>${esc(pl.name)}</b>` })}</p><ul>${perms || `<li>${tx("Run without any special access")}</li>`}</ul>
+      <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">${tx("Allow and enable")}</button><button class="btn quiet" data-plg-cancel>${tx("Cancel")}</button></div></div>`;
     if (pl.enabled && !pl.needsApproval) {
       const cfg = pl.settings?.length ? await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) : {};
       for (const f of pl.settings || []) h += `<div class="s-row sub"><div class="s-label">${esc(f.label)}</div>${settingControl(pl, f, cfg[f.key] ?? f.default)}</div>`;
       const open = S.open === pl.id;
-      h += `<div class="s-row sub"><div class="s-label"><button class="btn quiet" data-plg-log="${esc(pl.id)}">${open ? "Hide log" : "Show log"}</button></div></div>`;
-      if (open) h += `<pre class="plg-log">${esc(pluginLog(pl.id).map((l) => new Date(l.at).toLocaleTimeString() + "  " + l.text).join("\n") || "Nothing logged yet.")}</pre>`;
+      h += `<div class="s-row sub"><div class="s-label"><button class="btn quiet" data-plg-log="${esc(pl.id)}">${open ? tx("Hide log") : tx("Show log")}</button></div></div>`;
+      if (open) h += `<pre class="plg-log">${esc(pluginLog(pl.id).map((l) => new Date(l.at).toLocaleTimeString(locale()) + "  " + l.text).join("\n") || tx("Nothing logged yet."))}</pre>`;
     }
   }
-  h += `<div class="s-section">Develop</div>
-    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">Plugins folder<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>Reload</button></div>
-    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("plus", 16)}</span><span class="s-text">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></span></div><button class="btn primary" data-plg-new>New plugin…</button></div>
+  h += `<div class="s-section">${tx("Develop")}</div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">${tx("Plugins folder")}<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>${tx("Reload")}</button></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("plus", 16)}</span><span class="s-text">${tx("New plugin")}<span class="s-hint">${tx("Creates a ready folder with a command and a setting.")}</span></span></div><button class="btn primary" data-plg-new>${tx("New plugin…")}</button></div>
     ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
-    <div class="s-block"><p class="s-hint">Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: <code>docs/plugins.md</code> in the repository.</p></div>`;
+    <div class="s-block"><p class="s-hint">${tx("Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: {path} in the repository.", { path: "<code>docs/plugins.md</code>" })}</p></div>`;
   return h;
 }
 
@@ -86,7 +87,7 @@ export function wirePluginsPage(root, rerender, { ask }) {
     if (e.target.closest("[data-plg-reload]")) { await reload(); return rerender(); }
     const nw = e.target.closest("[data-plg-new]");
     if (nw) {
-      const name = await ask(nw, "Plugin name");
+      const name = await ask(nw, tx("Plugin name"));
       if (!name) return;
       const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
       try { S.err = ""; await scaffold(id || "my-plugin", name); } catch (x) { S.err = String(x); }

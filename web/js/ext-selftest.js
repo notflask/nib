@@ -74,7 +74,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   document.querySelector('.kb-col[data-ci="0"] [data-act="add"]').click();
   const inp = document.querySelector(".kb-input"); inp.value = "Fresh"; inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(200);
-  { const want = board.replace(/^---\n[\s\S]*?\n---\n\n?/, "").replace("- [ ] Two\n", "- [ ] Two\n- [ ] Fresh\n"); const got = editor.getDoc(); check("adding a card edits only that column in the Markdown", got === want); }
+  { const want = board.replace(/^---\n[\s\S]*?\n---\n\n?/, "").replace("- [ ] Two\n", "- [ ] Two\n- [ ] Fresh\n"); const got = editor.getDoc(); check("adding a card edits only that column in the Markdown" + (got === want ? "" : " got=" + JSON.stringify(got)), got === want); }
   document.querySelector('.kb-card[data-ci="0"][data-ki="0"] .kb-check').click(); await sleep(150);
   check("checking a card rewrites one line", editor.getDoc().includes("- [x] One\n- [ ] Two"));
   const c2 = document.querySelector('.kb-card[data-ci="0"][data-ki="1"]'); c2.focus();

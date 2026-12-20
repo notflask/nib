@@ -2,6 +2,7 @@ import { appearanceRows, appearanceDefaults } from "./appearance.js";
 // Editor and app settings. One place for defaults, validation, storage and change events.
 // UI lives in settings-panel (main.js); Vim `:set` commands write here too.
 import { THEMES } from "./themes.js";
+import { N } from "./i18n.js";
 
 const SYSTEM = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -9,23 +10,23 @@ const SERIF = '"Iowan Old Style", Georgia, serif';
 
 /** Every font the dropdowns offer. Bundled ones always work; the rest depend on what is installed. */
 export const FAMILIES = {
-  geist:      { label: "Geist",         group: "Bundled", css: '"Geist", ' + SYSTEM },
-  geistmono:  { label: "Geist Mono",    group: "Bundled", css: '"Geist Mono", ' + MONO },
-  newsreader: { label: "Newsreader",    group: "Bundled", css: '"Newsreader", ' + SERIF },
-  system:     { label: "System UI",     group: "Sans",    css: SYSTEM },
-  helvetica:  { label: "Helvetica Neue", group: "Sans",   css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
-  avenir:     { label: "Avenir Next",   group: "Sans",    css: '"Avenir Next", Avenir, ' + SYSTEM },
-  verdana:    { label: "Verdana",       group: "Sans",    css: 'Verdana, Geneva, sans-serif' },
-  georgia:    { label: "Georgia",       group: "Serif",   css: 'Georgia, "Times New Roman", serif' },
-  palatino:   { label: "Palatino",      group: "Serif",   css: 'Palatino, "Palatino Linotype", Georgia, serif' },
-  times:      { label: "Times New Roman", group: "Serif", css: '"Times New Roman", Times, serif' },
-  sfmono:     { label: "SF Mono",       group: "Mono",    css: '"SF Mono", ' + MONO },
-  menlo:      { label: "Menlo",         group: "Mono",    css: 'Menlo, "SF Mono", Consolas, monospace' },
-  monaco:     { label: "Monaco",        group: "Mono",    css: 'Monaco, Menlo, Consolas, monospace' },
-  consolas:   { label: "Consolas",      group: "Mono",    css: 'Consolas, "Cascadia Mono", Menlo, monospace' },
-  courier:    { label: "Courier New",   group: "Mono",    css: '"Courier New", Courier, monospace' },
+  geist:      { label: "Geist",         group: N("Bundled"), css: '"Geist", ' + SYSTEM },
+  geistmono:  { label: "Geist Mono",    group: N("Bundled"), css: '"Geist Mono", ' + MONO },
+  newsreader: { label: "Newsreader",    group: N("Bundled"), css: '"Newsreader", ' + SERIF },
+  system:     { label: "System UI",     group: N("Sans"),    css: SYSTEM },
+  helvetica:  { label: "Helvetica Neue", group: N("Sans"),   css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
+  avenir:     { label: "Avenir Next",   group: N("Sans"),    css: '"Avenir Next", Avenir, ' + SYSTEM },
+  verdana:    { label: "Verdana",       group: N("Sans"),    css: 'Verdana, Geneva, sans-serif' },
+  georgia:    { label: "Georgia",       group: N("Serif"),   css: 'Georgia, "Times New Roman", serif' },
+  palatino:   { label: "Palatino",      group: N("Serif"),   css: 'Palatino, "Palatino Linotype", Georgia, serif' },
+  times:      { label: "Times New Roman", group: N("Serif"), css: '"Times New Roman", Times, serif' },
+  sfmono:     { label: "SF Mono",       group: N("Mono"),    css: '"SF Mono", ' + MONO },
+  menlo:      { label: "Menlo",         group: N("Mono"),    css: 'Menlo, "SF Mono", Consolas, monospace' },
+  monaco:     { label: "Monaco",        group: N("Mono"),    css: 'Monaco, Menlo, Consolas, monospace' },
+  consolas:   { label: "Consolas",      group: N("Mono"),    css: 'Consolas, "Cascadia Mono", Menlo, monospace' },
+  courier:    { label: "Courier New",   group: N("Mono"),    css: '"Courier New", Courier, monospace' },
 };
-export const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"]];
+export const WEIGHTS = [[300, N("Light")], [400, N("Regular")], [500, N("Medium")], [600, N("Semibold")], [700, N("Bold")]];
 const FALLBACK = { ui: SYSTEM, editor: MONO, code: MONO, preview: SYSTEM, previewHead: SERIF };
 
 /** CSS font-family for one target ("ui" | "editor" | "code" | "preview" | "previewHead"). */
@@ -80,6 +81,7 @@ export const DEFAULTS = Object.freeze({
   seasonSnow: false,       // December–January falling snow (off by default)
   seasonLights: false,     // December–January top-edge garland (off by default)
   seasonSnowIntensity: 50, // % snow particle density (10..100)
+  language: "auto",        // auto | en | de | uk | ru
 });
 
 export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
@@ -95,6 +97,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
     if (key) pick(key, v => options ? options.some(([id]) => id === v) : typeof v === "boolean");
   }
   pick("appearance", (v) => ["auto", "light", "dark"].includes(v));
+  pick("language", (v) => ["auto", "en", "de", "uk", "ru"].includes(v));
   pick("codeTheme", (v) => v in CODE_THEMES);
   if (input.defaultMode === "live") input = { ...input, defaultMode: "source" };
   pick("defaultMode", (v) => ["source", "split", "preview"].includes(v));

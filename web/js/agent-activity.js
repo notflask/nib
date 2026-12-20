@@ -1,12 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import skill from "../../docs/agent-skills.md";
+import { i18nObject, f, tx, txn, locale } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("agent-activity", {
   settings: "Settings", close: "Close", activity: "Agent activity", copy: "Copy agent instructions", copied: "Copied", failed: "Copy failed",
   unread: "Unread agent update", empty: "No note activity yet", seen: "Last seen",
-  verbs: { read: "Read", write: "Updated", create: "Created", delete: "Trashed" },
-};
-export const dot = `<span class="agent-unread" role="img" aria-label="${TEXT.unread}" title="${TEXT.unread}"></span>`;
+  verbRead: "Read", verbWrite: "Updated", verbCreate: "Created", verbDelete: "Trashed",
+});
+const VERBS = { read: "verbRead", write: "verbWrite", create: "verbCreate", delete: "verbDelete" };
+/** The unread marker, rebuilt on each use so its label follows the language. */
+export const dot = () => `<span class="agent-unread" role="img" aria-label="${TEXT.unread}" title="${TEXT.unread}"></span>`;
 
 export function unreadFolders(notes) {
   const folders = new Set();
@@ -29,11 +32,11 @@ export function flash({ noteId, action }) {
 
 export function feed({connected, activity}, glyph, esc, rel) {
   const peers = connected.map(c => `<div class="ag-item">${glyph(c.agent,20)}<span class="ag-main">
-    <span class="ag-who">${esc(c.agent)}</span><span class="ag-what">${TEXT.seen} ${new Date(c.lastSeen).toLocaleTimeString()}</span></span></div>`).join("");
+    <span class="ag-who">${esc(c.agent)}</span><span class="ag-what">${TEXT.seen} ${new Date(c.lastSeen).toLocaleTimeString(locale())}</span></span></div>`).join("");
   const events = activity.map(e => `<button class="ag-item" data-event="${e.id}" data-id="${e.noteId}">
     ${glyph(e.agent)}<span class="ag-main"><span class="ag-who">${esc(e.agent)}</span>
-    <span class="ag-what">${TEXT.verbs[e.action]} <b>${esc(e.note)}</b></span></span>
-    <span class="ag-time" title="${new Date(e.at).toLocaleString()}">${rel(e.at)}</span></button>`).join("");
+    <span class="ag-what">${TEXT[VERBS[e.action]]} <b>${esc(e.note)}</b></span></span>
+    <span class="ag-time" title="${new Date(e.at).toLocaleString(locale())}">${rel(e.at)}</span></button>`).join("");
   return peers + (events || `<div class="ag-empty">${TEXT.empty}</div>`);
 }
 

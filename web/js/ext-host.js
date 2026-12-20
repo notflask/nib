@@ -2,11 +2,12 @@
 // The host owns the container, the toolbar button and the per-note on/off choice; the extension only draws inside it.
 import { icon } from "./icons.js";
 import { noteViews, toolbarButtons } from "./extensions.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
-  show: (title) => `Show ${title}`,
+export const TEXT = i18nObject("ext-host", {
+  show: f("Show {0}"),
   hide: "Back to the note",
-};
+});
 
 /** Smallest single change that turns `a` into `b` (keeps caret and undo steps small). */
 export function diffChange(a, b) {

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { icon } from "./icons.js";
+import { i18nObject, f, tx, txn, locale } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("history-ui", {
   history: "History", restore: "Restore", close: "Close", cancel: "Cancel",
   current: "No changes since this revision", empty: "Revisions appear after you edit and pause for five seconds.",
   diff: "Changes from revision to current note", saving: "Save failed. Try again after saving.",
@@ -12,7 +13,7 @@ export const TEXT = {
   hint: "Choose a dedicated folder. Saves update matching files there. Older names and deleted notes stay in the backup.",
   copied: "Notes backed up", restored: "Notes restored", created: "New", replaced: "Overwrite", same: "Unchanged",
   confirm: "Restore these notes? Matching files will be replaced.", error: "Could not complete the operation",
-};
+});
 const T = TEXT;
 let save, sync;
 export function initHistory(flush, dirty, refresh) {
@@ -95,7 +96,7 @@ async function openHistory(note) {
       output.append(fragment);
     }
   }
-  for (const date of dates) button(list, new Date(date).toLocaleString(), () => select(date)).dataset.date = date;
+  for (const date of dates) button(list, new Date(date).toLocaleString(locale()), () => select(date)).dataset.date = date;
   await select(dates[0]);
   return d;
 }

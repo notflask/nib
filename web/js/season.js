@@ -1,9 +1,10 @@
 // Seasonal (December 1 – January 31) festive effects: snow canvas, top-edge lights garland,
 // and one-time glass prompt sheet. Default disabled; outside the window everything is hidden/off.
 import { icon } from "./icons.js";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
 // All user-visible strings live here as plain literals for future i18n.
-export const TEXT = {
+export const TEXT = i18nObject("season", {
   sectionTitle: "Seasonal",
   snowLabel: "Snow",
   snowHint: "Soft falling flakes across the window.",
@@ -21,7 +22,7 @@ export const TEXT = {
   promptLightsHint: "Warm top-edge garland",
   promptEnable: "Enable",
   promptDismiss: "No thanks",
-};
+});
 
 const MAX_PARTICLES = 80;
 const BULB_COUNT_MIN = 14;
@@ -61,10 +62,10 @@ export const isSeasonActive = () => isInSeason(effectiveDate());
 export const promptStorageKey = () => seasonKeyFor(effectiveDate());
 
 export const SEASON_ROWS = [
-  { cat: "general", section: TEXT.sectionTitle, when: () => isSeasonActive() },
-  { cat: "general", key: "seasonSnow", label: TEXT.snowLabel, hint: TEXT.snowHint, type: "switch", when: () => isSeasonActive() },
-  { cat: "general", key: "seasonSnowIntensity", label: TEXT.snowIntensityLabel, hint: TEXT.snowIntensityHint, type: "slide", min: 10, max: 100, step: 10, fmt: (v) => v + " %", when: (c) => isSeasonActive() && c.seasonSnow, sub: true },
-  { cat: "general", key: "seasonLights", label: TEXT.lightsLabel, hint: TEXT.lightsHint, type: "switch", when: () => isSeasonActive() },
+  { cat: "general", get section() { return TEXT.sectionTitle; }, when: () => isSeasonActive() },
+  { cat: "general", key: "seasonSnow", get label() { return TEXT.snowLabel; }, get hint() { return TEXT.snowHint; }, type: "switch", when: () => isSeasonActive() },
+  { cat: "general", key: "seasonSnowIntensity", get label() { return TEXT.snowIntensityLabel; }, get hint() { return TEXT.snowIntensityHint; }, type: "slide", min: 10, max: 100, step: 10, fmt: (v) => v + " %", when: (c) => isSeasonActive() && c.seasonSnow, sub: true },
+  { cat: "general", key: "seasonLights", get label() { return TEXT.lightsLabel; }, get hint() { return TEXT.lightsHint; }, type: "switch", when: () => isSeasonActive() },
 ];
 
 export const SEASON_ROW_ICONS = {

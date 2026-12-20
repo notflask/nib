@@ -3,8 +3,8 @@
 import { attachPanZoom, openLightbox, readMermaidTheme, sanitizeSvg, TEXT as PV } from "../preview-power.js";
 import { icon } from "../icons.js";
 
-export const TEXT = { label: "Mermaid", ...pick(PV, ["diagramPreview", "diagramError", "zoomIn", "zoomOut", "zoomReset", "fullscreen"]) };
-function pick(o, keys) { return Object.fromEntries(keys.map((k) => [k, o[k]])); }
+// Live view over the preview-power strings so it follows the language.
+export const TEXT = Object.defineProperties({ label: "Mermaid" }, Object.fromEntries(["diagramPreview", "diagramError", "zoomIn", "zoomOut", "zoomReset", "fullscreen"].map((k) => [k, { get: () => PV[k], enumerable: true }])));
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let lib = null;

@@ -7,8 +7,9 @@ import { selectNextOccurrence, selectSelectionMatches } from "@codemirror/search
 import { indentUnit, syntaxTree } from "@codemirror/language";
 import { acceptCompletion, completionStatus, startCompletion } from "@codemirror/autocomplete";
 import { languages } from "@codemirror/language-data";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("editor-power", {
   bold: "Bold",
   italic: "Italic",
   strike: "Strikethrough",
@@ -61,9 +62,9 @@ export const TEXT = {
   toolbar: "Formatting",
   header: "Header",
   value: "Value",
-  types: ["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"],
+  types: Object.freeze(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]),  // Markdown syntax keywords: not translated
   hints: "↑ ↓  ↵",
-  symbols: {
+  symbols: Object.freeze({
     bold: "B",
     italic: "I",
     strike: "S",
@@ -75,8 +76,8 @@ export const TEXT = {
     task: "☑",
     quote: "❝",
     mark: "A̲",
-  },
-};
+  }),
+});
 
 const prefixes = {
   h1: "# ",
@@ -330,7 +331,7 @@ export function powerActions(getView) {
     ...tables,
   ].map((id) => ({
     id: "power-" + id,
-    label: TEXT[id],
+    get label() { return TEXT[id]; },
     keys: defaults[id] || "",
     editorOnly: true,
     run: () => run(getView(), id),
@@ -390,8 +391,8 @@ const blocks = {
   wiki: "[[¦]]",
 };
 const slashOptions = Object.entries(blocks).map(([id, template]) => ({
-  label: TEXT[id],
-  detail: TEXT.hints,
+  get label() { return TEXT[id]; },
+  get detail() { return TEXT.hints; },
   apply(view, _, from, to) {
     const insert = template.replace("¦", "");
     const anchor = from - 1 + (template.includes("¦") ? template.indexOf("¦") : insert.length);

@@ -1,0 +1,7 @@
+/* Longer German / Russian strings: truncate instead of overflowing fixed-width chrome. */
+.pref-cat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-row .label, .sec-name, .list-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-row > .segmented.text { flex: none; }
+.s-row .dd { max-width: 260px; }
+.s-row .dd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-panel * { min-width: 0; }

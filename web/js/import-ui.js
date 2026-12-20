@@ -1,16 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("import-ui", {
   command: "Import…", title: "Import notes", root: "Notes (no notebook)",
   destination: "Import into", files: "Choose files…", folder: "Choose folder…",
   help: "Markdown, HTML, Evernote (.enex), Notion (.zip), Bear (.textbundle), Apple Notes and Kindle My Clippings.txt",
   cancel: "Cancel", apply: "Import", reading: "Reading export…", writing: "Importing…",
-  summary: (p) => `${p.notes} notes · ${p.updates} updates · ${p.assets} attachments`,
-  renamed: (n) => `${n} name conflicts will be renamed`,
+  summary: (p) => `${txn(p.notes, "{n} note", "{n} notes")} · ${txn(p.updates, "{n} update", "{n} updates")} · ${txn(p.assets, "{n} attachment", "{n} attachments")}`,
+  renamed: (n) => txn(n, "{n} name conflict will be renamed", "{n} name conflicts will be renamed"),
   empty: "No new notes or highlights found.",
   readError: "Couldn’t read this export. Check the format, permissions and size limits.",
   writeError: "Import stopped. Some files may already have been added.",
-};
+});
 
 export function openImport(folders, current, refresh, request = invoke) {
   const d = document.createElement("dialog");

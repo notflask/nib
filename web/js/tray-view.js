@@ -1,7 +1,8 @@
 // Menu-bar popup view: pure rendering from a status object, so it can be selftested with a mock.
 import logo from "../../design/icon/nib-fuller.svg";
+import { i18nObject, f, tx, txn } from "./i18n.js";
 
-export const TEXT = {
+export const TEXT = i18nObject("tray-view", {
   app: "Nib",
   running: "Running",
   stopped: "Stopped",
@@ -16,7 +17,7 @@ export const TEXT = {
   newNote: "New note",
   settings: "Settings…",
   quit: "Quit Nib",
-};
+});
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ICON = {

@@ -1,3 +1,4 @@
+import { N } from "./i18n.js";
 // Colour themes. "default" is the paper/vermilion palette in tokens.css (light + dark).
 // Named variants carry their own appearance. Shu follows the appearance preference.
 // applyTheme() writes the result as custom properties on <html>, so the same tokens
@@ -43,9 +44,9 @@ const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const x = hex(a), y = hex(b); return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
 
 export const fields = {
-  bg: "Paper", bg2: "Sidebar & list", raised: "Popover", fg: "Text", accent: "Accent", selection: "Selection",
-  blue: "Blue tag", green: "Green tag", yellow: "Amber tag", purple: "Violet tag", pink: "Rose tag",
-  active: "Active", hold: "On hold", done: "Completed", dropped: "Dropped",
+  bg: N("Paper"), bg2: N("Sidebar & list"), raised: N("Popover"), fg: N("Text"), accent: N("Accent"), selection: N("Selection"),
+  blue: N("Blue tag"), green: N("Green tag"), yellow: N("Amber tag"), purple: N("Violet tag"), pink: N("Rose tag"),
+  active: N("Active"), hold: N("On hold"), done: N("Completed"), dropped: N("Dropped"),
 };
 export function newTheme(base) {
   const p = base === "light" ? P.latte : P.mocha;
