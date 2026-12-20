@@ -419,3 +419,6 @@
 .scrim { backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* tag pills: same ring-with-faint-fill look as the sidebar dots */
 .pill { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--hue) 55%, transparent); background: color-mix(in srgb, var(--hue) 10%, transparent); }
+.menu-item:focus-visible { outline: none; background: var(--hover); box-shadow: inset 0 0 0 1.5px var(--focus-ring); }
+.nav-plugins { flex: none; max-height: 34%; overflow-y: auto; padding-bottom: var(--s2); }
+.nav-plugins[hidden] { display: none; }

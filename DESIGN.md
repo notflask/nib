@@ -60,3 +60,24 @@ Two panes like Obsidian: search + categories (General, Appearance, Editor, Files
 
 ### Settings v2
 Narrow nav (200 px, 22 px icons). Themes: `Shu` (default, light/dark) plus dark palettes Vague, Gruvbox, Solarized Osaka, Kanagawa, Monochrome, defined in `web/js/themes.js` from ~15 base colours; the rest is derived and written as custom properties on `<html>`. Fonts: every target (Interface, Editor, Code, Preview + headings) has a family dropdown (bundled / sans / serif / mono / any installed name), editor and preview also size, weight, line height; code has weight and ligatures. Segmented pickers: selected = solid accent fill.
+
+## Layered glass
+Three surfaces, most see-through on the left like Inkdrop: sidebar, list, editor. `applyCss` derives their alpha from one slider (`glass`, default 55): sidebar `max(14, 85 − glass)%` (≈30), list `100 − 0.85·glass` (≈53), editor `100 − 0.3·glass` (≈84). `data-glass="off"` forces 100 % and removes blur. Every floating surface (menus, dropdowns, palette, settings sheet, agent panel, tag popover, tooltips) uses the same tokens: `--raised-glass`, `--pop-blur`, hairline ring, `--shadow-key/ambient`, `pop-in` animation, `--hover` / `--accent-soft` for hover and selection, `--focus-ring` for keyboard focus.
+
+## Sidebar
+Order: All Notes, Templates (picker, makes a new note from a template), Pinned, Notebooks, Status, Tags, Trash. Notebooks and Tags headers carry an inline search and a fold chevron (fold state in localStorage). Tag dots and pills are a ring with a faint fill (`--hue`). Plugin panels sit below the nav in sandboxed frames.
+
+## Editor geometry
+Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).
+
+## Agents (MCP)
+`src-tauri/src/mcp.rs` runs a local MCP server (127.0.0.1, bearer token in `agents.json`, preferred port 47615) and a stdio mode (`notes --mcp`). Settings → Agents adds the server to Claude Code, Claude Desktop, Codex, Antigravity, Cursor, shows read-only and per-agent write switches. The sidebar footer shows connected agents; its panel lists recent actions (read / created / edited …). The install hint disappears once an agent connects.
+
+## Plugins
+Private plugins live outside the app in `<config>/notes-app/plugins/<id>/`. JS plugins run in sandboxed iframes served from the app's `plugin:` scheme (own CSP, no network, no Tauri access) and talk over `postMessage`; process plugins speak JSON-RPC over stdio. Permissions are approved per plugin and reset when `plugin.json` changes. Docs: `docs/plugins.md`, schema `docs/plugin.schema.json`, examples in `examples/plugins/`.
+
+## Hotkeys
+All app shortcuts are registered in `ACTIONS` (main.js) and editable in Settings → Hotkeys (record, conflict check, reset). Overrides are stored in localStorage (`hotkeys.v1`).
+
+## Performance notes
+Sidebar/list slide keeps the editor column at its final width while the panes animate, so CodeMirror lays out once. Selftest measures typing in a 5,000-line note and the worst frame of a sidebar toggle. Known limit: a single paragraph of thousands of consecutive lines (no blank lines) forces Lezer to re-parse it on every keystroke.

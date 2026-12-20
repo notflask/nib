@@ -107,6 +107,14 @@ function secHead(id, label) {
 }
 const inSec = (id, name) => S.navq[id] === null || !S.navq[id].trim() || name.toLowerCase().includes(S.navq[id].trim().toLowerCase());
 
+// Plugin panels live below the nav so typing in a nav search never reloads their frames.
+function renderPluginSections() {
+  const host = $("nav-plugins");
+  const html = sectionsHtml();
+  if (host.dataset.sig === html) return;
+  host.dataset.sig = html; host.innerHTML = html; host.hidden = !html;
+}
+
 function renderNav() {
   const live = S.notes.filter((n) => !n.trashed);
   const trash = S.notes.length - live.length;
@@ -157,7 +165,6 @@ function renderNav() {
       }
     }
   }
-  h += sectionsHtml();
   h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
   const active = document.activeElement?.dataset?.secInput;
   const pos = active ? document.activeElement.selectionStart : 0;
@@ -212,23 +219,28 @@ function renderMeta(m) {
 // ── Popover menu ──────────────────────────────────────────
 let menuOff = null;
 let menuClosed = null;
+let menuAnchor = null;
 function closeMenu() {
   document.getElementById("menu")?.remove();
   menuOff?.();
   menuOff = null;
   const c = menuClosed; menuClosed = null; c?.();
+  const a = menuAnchor; menuAnchor = null;
+  if (a?.isConnected && !document.activeElement?.closest?.("input, .cm-editor")) a.focus?.({ preventScroll: true });
 }
 
 /** items: { label, icon?, checked?, run } | { sep: true } | { input: placeholder, onSubmit(value) } */
 function showMenu(anchor, items, opts = {}) {
   closeMenu();
+  menuAnchor = anchor;
   const m = document.createElement("div");
   m.className = "menu";
   m.id = "menu";
+  m.setAttribute("role", "menu");
   m.innerHTML = items.map((it, i) => it.sep ? `<div class="menu-sep"></div>`
     : it.head ? `<div class="menu-head">${esc(it.head)}</div>`
     : it.input ? `<div class="menu-input"><input data-i="${i}" aria-label="${esc(it.input)}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
-    : `<button class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
+    : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
   if (opts.width) m.style.minWidth = opts.width + "px";
   document.body.appendChild(m);
   m.querySelector(".checked")?.scrollIntoView({ block: "center" });
@@ -237,13 +249,19 @@ function showMenu(anchor, items, opts = {}) {
   m.style.top = (r.bottom + 4 + m.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - 4 - m.offsetHeight) : r.bottom + 4) + "px";
   m.addEventListener("click", (e) => { const b = e.target.closest(".menu-item"); if (b) { const it = items[b.dataset.i]; closeMenu(); it.run(); } });
   m.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const els = [...m.querySelectorAll(".menu-item, .menu-input input")];
+      const i = els.indexOf(document.activeElement);
+      els[(i + (e.key === "ArrowDown" ? 1 : -1) + els.length) % els.length]?.focus();
+      e.preventDefault(); e.stopPropagation();
+    }
     if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
     if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
   const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
-  m.querySelector("input")?.focus();
+  (m.querySelector("input") || m.querySelector(".checked") || m.querySelector(".menu-item"))?.focus({ preventScroll: true });
 }
 
 /** Popover with all notebook icons, grouped. Picking one stores it for the notebook. */
@@ -1200,7 +1218,7 @@ async function boot() {
   wire();
   wireSettings();
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
-  plg.onPluginsChanged(() => renderNav());
+  plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initAgents({ openNote: (id) => openNote(id), onChanged: syncExternal, openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
