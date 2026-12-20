@@ -15,22 +15,56 @@ export const TEXT = i18nObject("updater-ui", {
   installing: "Installing…",
   failed: "Could not check for updates: {e}",
   hint: "Updates are signed. Nib verifies the signature before it installs anything.",
-  banner: "Nib {v} is available. Open Settings → About to install it.",
+  button: "Update Nib",
+  buttonTip: "Version {v} is available. Click to download, install and restart.",
 });
 const T = TEXT;
 let found = null;
 
+let btn = null;
+
+/** Installs `found`, reporting progress through `say`. Restarts the app on success. */
+async function install(say) {
+  let total = 0, got = 0;
+  await found.downloadAndInstall((ev) => {
+    if (ev.event === "Started") total = ev.data.contentLength || 0;
+    else if (ev.event === "Progress") {
+      got += ev.data.chunkLength;
+      say(t("updater-ui.downloading", { pct: total ? Math.round((got / total) * 100) + " %" : "" }));
+    } else if (ev.event === "Finished") say(T.installing);
+  });
+  await relaunch();
+}
+
+function showButton() {
+  if (!btn) return;
+  btn.hidden = !found;
+  if (!found) return;
+  btn.textContent = T.button;
+  btn.title = t("updater-ui.buttonTip", { v: found.version });
+}
+
+/** Wires the "Update Nib" button in the sidebar footer; it appears once an update was found. */
+export function initUpdateButton(button) {
+  btn = button;
+  btn.onclick = async () => {
+    if (!found || btn.disabled) return;
+    btn.disabled = true;
+    try { await install((m) => { btn.textContent = m; }); }
+    catch (e) { btn.disabled = false; btn.textContent = T.button; btn.title = t("updater-ui.failed", { e: String(e?.message || e) }); }
+  };
+  showButton();
+}
+
 /** Returns the pending update (or null). Network failures reject. */
 export async function findUpdate() {
   found = await check();
+  showButton();
   return found;
 }
 
-export async function silentCheck(notify) {
-  try {
-    const u = await findUpdate();
-    if (u) notify(t("updater-ui.banner", { v: u.version }));
-  } catch { /* offline or no feed: stay quiet */ }
+export async function silentCheck() {
+  try { await findUpdate(); } catch { /* offline or no feed: stay quiet */ }
 }
 
 export async function updatesPage(body) {
@@ -58,17 +92,8 @@ export async function updatesPage(body) {
       const i = el(row, "button", T.install, "btn primary");
       i.onclick = async () => {
         i.disabled = true;
-        let total = 0, got = 0;
-        try {
-          await found.downloadAndInstall((ev) => {
-            if (ev.event === "Started") total = ev.data.contentLength || 0;
-            else if (ev.event === "Progress") {
-              got += ev.data.chunkLength;
-              status.textContent = t("updater-ui.downloading", { pct: total ? Math.round((got / total) * 100) + " %" : "" });
-            } else if (ev.event === "Finished") status.textContent = T.installing;
-          });
-          await relaunch();
-        } catch (e) {
+        try { await install((m) => { status.textContent = m; }); }
+        catch (e) {
           status.textContent = t("updater-ui.failed", { e: String(e?.message || e) });
           i.disabled = false;
         }

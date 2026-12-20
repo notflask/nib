@@ -967,7 +967,6 @@ export default {
   "updater-ui.installing": "Установлення…",
   "updater-ui.failed": "Не вдалося перевірити оновлення: {e}",
   "updater-ui.hint": "Оновлення підписані. Nib перевіряє підпис перед установленням.",
-  "updater-ui.banner": "Доступний Nib {v}. Відкрийте Налаштування → Про програму, щоб установити.",
   "ui.minimize_1iro3gd": "Згорнути",
   "ui.maximize_6gmilf": "Розгорнути",
   "ui.restore_lk8w99": "Відновити",
@@ -1009,5 +1008,7 @@ export default {
   "extensions.offHint": "Цю функцію вимкнено. Ваші налаштування збережено, вони діятимуть, щойно ви її ввімкнете.",
   "ui.this_plugin_has_no_settings_jarkgq": "Цей плагін не має налаштувань.",
   "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Увімкніть плагін, щоб змінити його налаштування.",
-  "ui.log_376e69": "Журнал"
+  "ui.log_376e69": "Журнал",
+  "updater-ui.button": "Оновити Nib",
+  "updater-ui.buttonTip": "Доступна версія {v}. Натисніть, щоб завантажити, встановити й перезапустити."
 };

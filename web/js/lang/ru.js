@@ -967,7 +967,6 @@ export default {
   "updater-ui.installing": "Установка…",
   "updater-ui.failed": "Не удалось проверить обновления: {e}",
   "updater-ui.hint": "Обновления подписаны. Nib проверяет подпись перед установкой.",
-  "updater-ui.banner": "Доступен Nib {v}. Откройте Настройки → О программе, чтобы установить.",
   "ui.minimize_1iro3gd": "Свернуть",
   "ui.maximize_6gmilf": "Развернуть",
   "ui.restore_lk8w99": "Восстановить",
@@ -1009,5 +1008,7 @@ export default {
   "extensions.offHint": "Эта функция выключена. Ваши настройки сохранены и будут действовать, как только вы её включите.",
   "ui.this_plugin_has_no_settings_jarkgq": "У этого плагина нет настроек.",
   "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Включите плагин, чтобы изменить его настройки.",
-  "ui.log_376e69": "Журнал"
+  "ui.log_376e69": "Журнал",
+  "updater-ui.button": "Обновить Nib",
+  "updater-ui.buttonTip": "Доступна версия {v}. Нажмите, чтобы скачать, установить и перезапустить."
 };

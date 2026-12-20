@@ -523,3 +523,9 @@
 .nav .nav-gap { height: var(--s3); }
 .side-foot { height: 52px; border-top: 1px solid var(--hairline); padding: 0 var(--s4) 0 var(--s5); }
 .agents-wrap { padding: var(--s2) var(--s3); }
+
+/* "Update Nib" pill in the sidebar footer: only shown when a newer version exists */
+.update-btn { margin-left: var(--s3); margin-right: auto; padding: 4px 12px; border: 0; border-radius: var(--r-pill, 999px); background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: var(--fs-small, 12px); font-weight: var(--fw-semibold, 600); cursor: pointer; white-space: nowrap; transition: filter 120ms var(--ease); }
+.update-btn:hover { filter: brightness(1.1); }
+.update-btn:disabled { opacity: .7; cursor: default; }
+.update-btn[hidden] { display: none; }

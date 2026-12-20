@@ -953,7 +953,6 @@ export default {
   "updater-ui.installing": "Installiere …",
   "updater-ui.failed": "Update-Suche fehlgeschlagen: {e}",
   "updater-ui.hint": "Updates sind signiert. Nib prüft die Signatur, bevor etwas installiert wird.",
-  "updater-ui.banner": "Nib {v} ist verfügbar. Öffne Einstellungen → Über zum Installieren.",
   "ui.minimize_1iro3gd": "Minimieren",
   "ui.maximize_6gmilf": "Maximieren",
   "ui.restore_lk8w99": "Wiederherstellen",
@@ -995,5 +994,7 @@ export default {
   "extensions.offHint": "Diese Funktion ist ausgeschaltet. Deine Einstellungen bleiben erhalten und gelten wieder, sobald du sie einschaltest.",
   "ui.this_plugin_has_no_settings_jarkgq": "Dieses Plugin hat keine Einstellungen.",
   "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Schalte das Plugin ein, um seine Einstellungen zu ändern.",
-  "ui.log_376e69": "Protokoll"
+  "ui.log_376e69": "Protokoll",
+  "updater-ui.button": "Nib aktualisieren",
+  "updater-ui.buttonTip": "Version {v} ist verfügbar. Klicken zum Herunterladen, Installieren und Neustarten."
 };
