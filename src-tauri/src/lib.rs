@@ -294,6 +294,9 @@ pub fn run() {
         std::process::exit(1);
     });
     tauri::Builder::default()
+        .register_uri_scheme_protocol("plugin", |_, request| {
+            plugins::protocol_response(&request)
+        })
         .manage(plugins::Plugins::default())
         .manage(App { vault: Mutex::new(vault) })
         .setup(|app| {

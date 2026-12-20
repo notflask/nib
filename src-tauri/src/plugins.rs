@@ -397,8 +397,64 @@ pub fn plugins_set_state(
 #[tauri::command]
 pub fn plugins_read_file(id: String, path: String) -> Result<String> {
     authorize(&id, "")?;
-    relative(&path)?;
-    String::from_utf8(read(&root()?, &format!("{id}/{path}"), 2 * MB)?).map_err(err)
+    plugin_file(&root()?, &id, &path)
+}
+
+fn plugin_file(dir: &Path, id: &str, path: &str) -> Result<String> {
+    relative(path)?;
+    String::from_utf8(read(dir, &format!("{id}/{path}"), 2 * MB)?).map_err(err)
+}
+
+fn plugin_main(base: &Path, id: &str) -> Result<String> {
+    let dir = directory(base, "plugins")?;
+    let (m, hash) = manifest(&dir, id)?;
+    approved(&m, &hash, &load(base, STATE)?[id], "")?;
+    plugin_file(&dir, id, string(&m["main"])?)
+}
+
+fn frame_request(
+    path: &str,
+    base: impl FnOnce() -> Result<PathBuf>,
+) -> (u16, &'static str, String) {
+    const JS: &str = "text/javascript";
+    let missing = (404, "text/html", String::new());
+    let Some((id, file)) = path.strip_prefix('/').and_then(|p| p.split_once('/')) else {
+        return missing;
+    };
+    if valid_id(id).is_err() {
+        return missing;
+    }
+    match file {
+        "frame.html" => (200, "text/html", r#"<!doctype html><meta charset="utf-8"><script src="boot.js"></script><script src="main.js"></script>"#.into()),
+        "boot.js" => (200, JS, include_str!("../../web/plugin-boot.js").into()),
+        "main.js" => match base().and_then(|dir| plugin_main(&dir, id)) {
+            Ok(body) => (200, JS, body),
+            Err(_) => (403, JS, String::new()),
+        },
+        _ => missing,
+    }
+}
+
+pub fn protocol_response(request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    use tauri::http::{HeaderValue, Method, Response, StatusCode};
+    let uri = request.uri();
+    let path = match (request.method(), uri.scheme_str(), uri.host()) {
+        (&Method::GET, Some("plugin"), Some("localhost"))
+        | (&Method::GET, Some("http"), Some("plugin.localhost")) => uri.path(),
+        _ => "",
+    };
+    let (status, mime, body) = frame_request(path, base);
+    let mut response = Response::new(body.into_bytes());
+    *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::NOT_FOUND);
+    let headers = response.headers_mut();
+    headers.insert("content-type", HeaderValue::from_static(mime));
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"));
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("cache-control", HeaderValue::from_static("no-store"));
+    response
 }
 fn storage(state: &Plugins, id: String, key: String, change: Option<Option<V>>) -> Result<V> {
     let _guard = state.0.lock().map_err(err)?;
@@ -957,6 +1013,90 @@ mod tests {
             assert!(host(h).is_err());
         }
     }
+    #[test]
+    fn protocol_headers_and_methods() {
+        for (method, url, status, mime) in [
+            (
+                "GET",
+                "plugin://localhost/example/frame.html",
+                200,
+                "text/html",
+            ),
+            (
+                "GET",
+                "http://plugin.localhost/example/boot.js",
+                200,
+                "text/javascript",
+            ),
+            (
+                "POST",
+                "plugin://localhost/example/frame.html",
+                404,
+                "text/html",
+            ),
+            ("GET", "plugin://other/example/frame.html", 404, "text/html"),
+        ] {
+            let request = tauri::http::Request::builder()
+                .method(method)
+                .uri(url)
+                .body(Vec::new())
+                .unwrap();
+            let response = protocol_response(&request);
+            assert_eq!(response.status(), status);
+            let headers = response.headers();
+            assert_eq!(headers["content-type"], mime);
+            assert_eq!(headers["cache-control"], "no-store");
+            assert_eq!(headers["x-content-type-options"], "nosniff");
+            assert!(headers["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("script-src 'self';"));
+        }
+    }
+
+    #[test]
+    fn frame_routes() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path();
+        let dir = directory(base, "plugins").unwrap();
+        scaffold(&dir, "example", "Example").unwrap();
+        let (_, hash) = manifest(&dir, "example").unwrap();
+        let get = |path| frame_request(path, || Ok(base.to_owned()));
+        for path in [
+            "/../main.js",
+            "/example/../main.js",
+            "/example/%2e%2e/main.js",
+            "/example/plugin.json",
+        ] {
+            assert_eq!(get(path).0, 404);
+        }
+        for (enabled, approved_hash) in [
+            (false, hash.as_str()),
+            (true, "changed"),
+            (true, hash.as_str()),
+        ] {
+            save(
+                base,
+                STATE,
+                &json!({"example":{"enabled":enabled,"hash":approved_hash}}),
+            )
+            .unwrap();
+            let response = get("/example/main.js");
+            if enabled && approved_hash == hash {
+                assert_eq!(
+                    response,
+                    (
+                        200,
+                        "text/javascript",
+                        fs::read_to_string(dir.join("example/main.js")).unwrap()
+                    )
+                );
+            } else {
+                assert_eq!(response, (403, "text/javascript", String::new()));
+            }
+        }
+    }
+
     #[test]
     fn scaffold_and_manifest_change() {
         let d = tempfile::tempdir().unwrap();
