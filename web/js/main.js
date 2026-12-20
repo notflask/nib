@@ -10,7 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
 import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
-import { initAgents, agentsPageHtml, wireAgentsPage } from "./agents.js";
+import { initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -1284,6 +1284,8 @@ async function boot() {
   trackPane();
   setMode(flags.mode || settings.get().defaultMode);
   if (flags.focus) toggleFocus();
+  if (flags.agents) setTimeout(() => agentsPanel(true), 900);
+  if (flags.tagmenu) setTimeout(() => tagMenu(), 900);
   if (flags.picker) setTimeout(() => { const b = document.querySelector("[data-nav^='nb:']"); if (b) openIconPicker(b, b.dataset.nav.slice(3)); }, 900);
   document.activeElement?.blur?.();
 

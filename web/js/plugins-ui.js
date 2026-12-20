@@ -43,7 +43,7 @@ export async function pluginsPageHtml() {
       ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">Changed since you approved it. Review its permissions again.</span>` : ""}</div>
       <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="Enable ${esc(pl.name)}"></button></div>`;
     if (confirming) h += `<div class="s-block plg-confirm"><p><b>${esc(pl.name)}</b> asks to:</p><ul>${perms || "<li>Run without any special access</li>"}</ul>
-      <div class="ag-copy"><button class="btn" data-plg-allow="${esc(pl.id)}">Allow and enable</button><button class="btn quiet" data-plg-cancel>Cancel</button></div></div>`;
+      <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">Allow and enable</button><button class="btn quiet" data-plg-cancel>Cancel</button></div></div>`;
     if (pl.enabled && !pl.needsApproval) {
       const cfg = pl.settings?.length ? await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) : {};
       for (const f of pl.settings || []) h += `<div class="s-row sub"><div class="s-label">${esc(f.label)}</div>${settingControl(pl, f, cfg[f.key] ?? f.default)}</div>`;
@@ -54,7 +54,7 @@ export async function pluginsPageHtml() {
   }
   h += `<div class="s-section">Develop</div>
     <div class="s-row"><div class="s-label">Plugins folder<span class="s-hint s-path">${esc(S.dir)}</span></div><button class="btn quiet" data-plg-reload>Reload</button></div>
-    <div class="s-row"><div class="s-label">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></div><button class="btn" data-plg-new>New plugin…</button></div>
+    <div class="s-row"><div class="s-label">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></div><button class="btn primary" data-plg-new>New plugin…</button></div>
     ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
     <div class="s-block"><p class="s-hint">Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: <code>docs/plugins.md</code> in the repository.</p></div>`;
   return h;
