@@ -59,8 +59,31 @@ button.tpl-primary:hover { background: var(--accent-hover); }
 .tpl button:disabled { opacity: .5; }
 @media (max-width: 720px) { .tpl-grid { grid-template-columns: 1fr; } .tpl-pane { display: none; } }
 
-.tpl-settings p { color: var(--ink-soft); overflow-wrap: anywhere; }
-.tpl-settings button { display: block; width: 100%; padding: var(--s2) var(--s3); border-radius: var(--r-md); text-align: left; overflow-wrap: anywhere; }
-.tpl-settings button:hover { background: var(--hover); }
-.tpl-settings button:disabled { opacity: .5; }
-.tpl-settings code { display: block; line-height: 1.8; margin-bottom: var(--s4); overflow-wrap: anywhere; }
+.tpl-settings { display: flex; flex-direction: column; gap: var(--s5); }
+.tpl-settings p { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; line-height: 1.55; }
+.tpl-settings .tpl-error:empty { display: none; }
+.tpl-settings .tpl-error { color: var(--status-4); }
+.tpl-settings button { font: inherit; color: inherit; text-align: left; }
+.tpl-settings button:disabled { opacity: .5; pointer-events: none; }
+.tpl-new { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r-lg); background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); border: 1px solid var(--accent-line, color-mix(in srgb, var(--accent) 32%, transparent)); color: var(--accent); font-weight: var(--fw-semibold); transition: background var(--dur-quick, .15s), transform var(--dur-quick, .15s); }
+.tpl-new:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.tpl-new:active { transform: scale(.992); }
+.tpl-new-ico { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); background: var(--accent); color: var(--ink-on-accent); }
+.tpl-group h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 var(--s2); font-size: var(--fs-caption); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.tpl-group h3 small { font-size: var(--fs-caption); letter-spacing: 0; text-transform: none; font-weight: var(--fw-regular); }
+.tpl-rows { display: flex; flex-direction: column; border-radius: var(--r-lg); background: color-mix(in srgb, var(--sunken) 55%, transparent); border: 1px solid var(--hairline); overflow: hidden; }
+.tpl-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); transition: background var(--dur-quick, .15s); }
+.tpl-row + .tpl-row { border-top: 1px solid var(--hairline); }
+.tpl-row:hover { background: var(--hover); }
+.tpl-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; }
+.tpl-row-text strong { font-weight: var(--fw-medium); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-row-text small { color: var(--ink-faint); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-chev { color: var(--ink-ghost, var(--ink-faint)); display: grid; transition: transform var(--dur-quick, .15s), color var(--dur-quick, .15s); }
+.tpl-row:hover .tpl-chev { color: var(--ink-soft); transform: translateX(2px); }
+.tpl-none { padding: var(--s4); text-align: center; font-size: var(--fs-caption); }
+.tpl-vars { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s2); }
+.tpl-var { display: flex; flex-direction: column; gap: 4px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--hairline); background: color-mix(in srgb, var(--sunken) 40%, transparent); transition: background var(--dur-quick, .15s), border-color var(--dur-quick, .15s); }
+.tpl-var:hover { background: var(--hover); }
+.tpl-var code { font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--accent); background: none; padding: 0; overflow-wrap: anywhere; }
+.tpl-var span { font-size: var(--fs-caption); color: var(--ink-faint); }
+.tpl-var.done { border-color: var(--accent-line, var(--accent)); background: color-mix(in srgb, var(--accent) 12%, transparent); }

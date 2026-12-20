@@ -98,7 +98,7 @@ fn status_update(f: impl FnOnce(&mut Status)) {
     f(g.get_or_insert_with(|| Status { state: "off".into(), ..Default::default() }));
 }
 
-fn config_dir() -> Option<PathBuf> {
+pub(crate) fn config_dir() -> Option<PathBuf> {
     crate::config_file().and_then(|p| p.parent().map(Path::to_owned))
 }
 
@@ -762,7 +762,7 @@ fn load_state(root: &Path, email: &str) -> VaultState {
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
-    // A different Google account has different file ids: start from scratch.
+    // A different account has different file ids: start from scratch.
     if s.email == email { s } else { VaultState { email: email.to_owned(), base: BTreeMap::new() } }
 }
 
@@ -772,13 +772,29 @@ fn save_state(root: &Path, s: &VaultState) {
     }
 }
 
+/// Drops the remembered sync state of a vault (after signing out, so the next account starts from scratch).
+pub(crate) fn forget_vault_state(root: &Path) {
+    if let Some(p) = state_path(root) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn google_on(c: &Config) -> bool {
+    c.enabled && !c.refresh_token.is_empty()
+}
+
 fn run_once(root: &Path) -> Res<Report> {
     let c = load_config();
-    let token = access_token()?;
     let name = root.file_name().and_then(|n| n.to_str()).filter(|n| !n.is_empty()).unwrap_or("Vault");
-    let mut drive = Drive::open(token, name)?;
-    let mut state = load_state(root, &c.email);
-    let rep = run_cycle(root, &mut drive, &mut state.base, now_ms());
+    // Google Drive wins when both are connected: one vault, one remote.
+    let (mut remote, key): (Box<dyn Remote>, String) = if google_on(&c) {
+        (Box::new(Drive::open(access_token()?, name)?), c.email.clone())
+    } else {
+        let (r, key) = crate::account::open(name)?;
+        (Box::new(r), key)
+    };
+    let mut state = load_state(root, &key);
+    let rep = run_cycle(root, remote.as_mut(), &mut state.base, now_ms());
     save_state(root, &state); // keep what finished cleanly even if the pass failed half-way
     rep
 }
@@ -799,7 +815,7 @@ pub fn start(app: AppHandle) {
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let c = load_config();
-            if !c.enabled || c.refresh_token.is_empty() {
+            if !google_on(&c) && !crate::account::active() {
                 status_update(|s| if s.state != "off" { s.state = "off".into() });
                 last = None;
                 continue;

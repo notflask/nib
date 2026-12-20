@@ -15,6 +15,7 @@ import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@cod
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { modKey } from "./platform.js";
+import { mathHighlight } from "./math-highlight.js";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
@@ -209,7 +210,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const mdSupport = markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages, addKeymap: false, pasteURLAsLink: false });
   const mdCloseBrackets = mdSupport.language.data.of({ closeBrackets: { brackets: ["(", "[", "{", "'", '"', "`", "*", "_"] } });
 
-  const modeExt = () => [syntaxHighlighting(sourceStyle), inlineCodePills(), EditorView.editorAttributes.of({ class: "cm-source" })];
+  const modeExt = () => [syntaxHighlighting(sourceStyle), mathHighlight(codeStyle), inlineCodePills(), EditorView.editorAttributes.of({ class: "cm-source" })];
   const codeExt = [syntaxHighlighting(codeStyle), autoCode()];
   const spellAttrs = (on) => EditorView.contentAttributes.of({ spellcheck: on ? "true" : "false", autocorrect: "off", autocapitalize: "off" });
   const tabExt = (c) => [EditorState.tabSize.of(c.tabSize), indentUnit.of(c.indentWithTabs ? "\t" : " ".repeat(c.tabSize))];

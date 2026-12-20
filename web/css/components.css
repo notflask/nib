@@ -552,7 +552,7 @@
 .nav > .sec-head:first-child { margin-top: var(--s1); }
 .nav .nav-gap { height: var(--s3); }
 .side-foot { height: 52px; border-top: 1px solid var(--hairline); padding: 0 var(--s4) 0 var(--s5); }
-.agents-wrap { padding: var(--s1) var(--s3) 0; }
+.agents-wrap { padding: var(--s1) var(--s3); }
 
 /* "Update Nib" pill in the sidebar footer: only shown when a newer version exists */
 .update-btn { margin-left: var(--s3); margin-right: auto; padding: 4px 12px; border: 0; border-radius: var(--r-pill, 999px); background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: var(--fs-small, 12px); font-weight: var(--fw-semibold, 600); cursor: pointer; white-space: nowrap; transition: filter 120ms var(--ease); }
@@ -645,3 +645,14 @@ body:has(.pr-root) #zone-badge { display: none; }
 :root[data-glass="off"] :is(.palette, .key-help, .menu, .cm-tooltip, .sheet:not(.pref), .ext-overlay, .tag-options, dialog.tpl, .image-dialog, .import-dialog, .rev-panel) { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-glass="off"] :is(.key-help::backdrop, .scrim:has(.palette, .sheet, .ext-overlay)) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .palette-foot { background: color-mix(in srgb, var(--sunken) 55%, transparent); }
+
+/* ── Keycaps (Raycast style): one look for every shortcut in menus, hints and dialogs ── */
+.menu .m-keys { margin-left: auto; padding-left: var(--s5); display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.menu kbd, .key-help kbd, .hint-btn kbd, .p-hint-keys kbd {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
+  font: var(--fw-medium) var(--fs-micro)/1 var(--font-ui); color: var(--ink-soft); letter-spacing: 0; margin: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 4%, transparent));
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.menu .menu-item:hover kbd, .menu .menu-item:focus-visible kbd { color: var(--ink); }
+.hint-btn kbd { margin-left: 8px; }

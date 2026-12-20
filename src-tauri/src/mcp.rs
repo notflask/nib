@@ -901,6 +901,16 @@ fn stdio_agent(s: &Settings, token: Option<&str>) -> Result<String> {
         .map(|(id, _)| id.clone())
         .ok_or_else(|| "Unknown client credential".into())
 }
+/// On Windows the `--mcp` process has no console, so errors on stderr vanish and the client only reports "Transport closed".
+/// Keep the reason in `mcp-stdio.log` next to the agent settings.
+pub fn log_failure(what: &str) {
+    let Some(file) = config_file().map(|f| f.with_file_name("mcp-stdio.log")) else { return };
+    let old = fs::read_to_string(&file).unwrap_or_default();
+    let keep = if old.len() > 32_768 { &old[old.len() - 16_384..] } else { &old[..] };
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    let _ = fs::write(&file, format!("{keep}[{secs}] {what} (exe: {exe}, version {})\n", env!("CARGO_PKG_VERSION")));
+}
 pub fn stdio() -> Result<()> {
     let credential = std::env::var("NOTES_MCP_TOKEN").ok();
     let mut log = Log::default();
@@ -916,6 +926,9 @@ pub fn stdio() -> Result<()> {
             .read_line(&mut line)
             .map_err(err)?;
         if n == 0 {
+            if !proxied && vault.is_none() {
+                log_failure("client closed stdin before sending any request");
+            }
             break;
         }
         if n > MAX_BODY {

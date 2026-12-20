@@ -53,8 +53,14 @@ html body .cm-tooltip.cm-tooltip {
 .power-done {
   opacity: 0.6;
 }
+/* Out of the text flow, so the caret on the fence line stays next to the backticks instead of jumping to the button. */
+.cm-line.power-fence-head { position: relative; }
+.power-copy-anchor { display: inline-block; width: 0; height: 1em; vertical-align: baseline; }
 .power-copy {
-  float: right;
+  position: absolute;
+  right: var(--s2);
+  top: 50%;
+  transform: translateY(-50%);
   background: var(--sunken);
   font: var(--fs-label) var(--font-ui);
 }

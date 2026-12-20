@@ -70,3 +70,31 @@
 .vault-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--hover); color: var(--ink-soft); }
 .vault-row.active .vault-ico { color: var(--accent); }
 .vault-text .s-path { overflow-wrap: anywhere; }
+
+/* Nib account card (Settings → Vaults & Sync) */
+.nib-card .sync-account { margin-bottom: 0; }
+.nib-mode { margin-bottom: var(--s3); }
+.nib-form { display: flex; flex-direction: column; gap: var(--s2); max-width: 320px; }
+.nib-form .sync-field { width: 100%; }
+.nib-form .btn { align-self: flex-start; margin-top: var(--s1); }
+.btn.danger { color: var(--status-4); }
+.btn.danger:hover { background: color-mix(in srgb, var(--status-4) 14%, transparent); }
+.nib-mode { display: inline-flex; width: auto; }
+
+/* Account & Sync: two cards, collapsible detail groups */
+.sync-page { display: flex; flex-direction: column; gap: var(--s4); }
+.sync-card { padding: var(--s4) var(--s4) var(--s3); border-radius: var(--r-lg); border: 1px solid var(--hairline); background: color-mix(in srgb, var(--sunken) 45%, transparent); }
+.sync-card-title { margin: 0 0 var(--s3); font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--ink); }
+.sync-card .sync-hero p { margin: 0 0 var(--s3); }
+.sync-card .s-row { padding-left: 0; padding-right: 0; }
+.nib-card.sync-card { margin-bottom: 0; padding: var(--s4) var(--s4) var(--s3); }
+.sync-fold { border-top: 1px solid var(--hairline); margin-top: var(--s1); }
+.sync-fold summary { display: flex; align-items: baseline; gap: var(--s3); padding: var(--s3) 0; cursor: pointer; list-style: none; color: var(--ink-soft); font-size: var(--fs-body); transition: color var(--dur-quick, .15s); }
+.sync-fold summary::-webkit-details-marker { display: none; }
+.sync-fold summary::before { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-quick, .15s); margin-right: var(--s1); align-self: center; }
+.sync-fold[open] summary::before { transform: rotate(45deg); }
+.sync-fold summary:hover { color: var(--ink); }
+.sync-fold.danger summary { color: var(--status-4); }
+.sync-fold-body { padding: 0 0 var(--s4) var(--s4); }
+.sync-fold-body.nib-form { max-width: 340px; }
+.sync-fold-body .sync-fine { margin: 0 0 var(--s2); }

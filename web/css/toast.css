@@ -1,0 +1,23 @@
+/* Bottom pill for quick confirmations (toast.js). Same glass as the other floating surfaces. */
+#toasts { position: fixed; left: 0; right: 0; bottom: var(--s6, 28px); z-index: 90; display: flex; justify-content: center; pointer-events: none; }
+.toast {
+  display: flex; align-items: center; gap: var(--s3); max-width: min(520px, calc(100vw - 48px));
+  padding: 8px 10px 8px 8px; border-radius: 999px; pointer-events: auto;
+  color: var(--ink); font: var(--fs-label, 13px) var(--font-ui);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 7%, transparent), transparent 60%), color-mix(in srgb, var(--raised) 88%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35); backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent), 0 14px 38px -10px rgb(0 0 0 / .55);
+  animation: toast-in .42s cubic-bezier(.2, 1.1, .3, 1) both;
+}
+.toast[data-leaving] { animation: toast-out .24s cubic-bezier(.4, 0, 1, 1) both; }
+.toast-ico { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--ink-on-accent); background: var(--accent); flex: none; animation: toast-pop .5s .08s cubic-bezier(.2, 1.4, .3, 1) both; }
+.toast[data-kind="error"] .toast-ico { background: var(--status-4); }
+.toast[data-kind="info"] .toast-ico { background: color-mix(in srgb, var(--ink) 22%, transparent); color: var(--ink); }
+.toast[data-kind="success"] .toast-ico { background: var(--status-3, var(--accent)); }
+.toast-text { padding-right: var(--s2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-action { height: 24px; padding: 0 var(--s3); border-radius: 999px; color: var(--accent); font-weight: var(--fw-semibold); transition: background var(--dur-quick, .15s); }
+.toast-action:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(18px) scale(.94); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(10px) scale(.96); filter: blur(3px); } }
+@keyframes toast-pop { from { transform: scale(.4); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast[data-leaving], .toast-ico { animation-duration: .01ms; } }

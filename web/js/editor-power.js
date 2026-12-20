@@ -487,7 +487,11 @@ class CopyCode extends WidgetType {
       }
       setTimeout(() => (button.textContent = TEXT.copy), 1500);
     };
-    return button;
+    // The caret at the end of the fence line is measured against this widget: keep it zero-width so the caret stays next to the text.
+    const anchor = document.createElement("span");
+    anchor.className = "power-copy-anchor";
+    anchor.append(button);
+    return anchor;
   }
 }
 function decorate(view) {
@@ -504,7 +508,10 @@ function decorate(view) {
       const fence = inFence(state, line.from + text.search(/\S|$/));
       if (fence) {
         if (fence.from >= line.from && fence.from <= line.to)
-          ranges.push(Decoration.widget({ widget: new CopyCode(), side: 1 }).range(line.to));
+          ranges.push(
+            Decoration.line({ class: "power-fence-head" }).range(line.from),
+            Decoration.widget({ widget: new CopyCode(), side: 1 }).range(line.to),
+          );
         continue;
       }
       const alert = /^\s*>\s*\[!(\w+)\]/.exec(text);

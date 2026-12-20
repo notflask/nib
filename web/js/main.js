@@ -9,6 +9,7 @@ import { initWindowControls } from "./wincontrols.js";
 import { startConfigSync } from "./config-sync.js";
 import * as org from "./organize.js";
 import * as templates from "./templates-lib.js";
+import { toast } from "./toast.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { syncPage, TEXT as SYNC } from "./sync-ui.js";
@@ -494,7 +495,7 @@ function showMenu(anchor, items, opts = {}) {
   m.innerHTML = items.map((it, i) => it.sep ? `<div class="menu-sep"></div>`
     : it.head ? `<div class="menu-head">${esc(it.head)}</div>`
     : it.input ? `<div class="menu-input"><input data-i="${i}" aria-label="${esc(it.input)}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
-    : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.shortcut ? keysHtml(actionKeys(it.shortcut)) : ""}${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
+    : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.shortcut ? `<span class="m-keys">${keysHtml(actionKeys(it.shortcut))}</span>` : ""}${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
   if (opts.width) m.style.minWidth = opts.width + "px";
   document.body.appendChild(m);
   reveal(m.querySelector(".checked"), "center");
@@ -554,9 +555,10 @@ async function moveTo(folder, noteId = S.current) {
   const m = byId(noteId);
   if (!m) return;
   await flush();
-  try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); return; }
+  try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); toast(tx("Could not move the note"), { kind: "error" }); return; }
   await refreshAll();
   if (S.current === m.id) renderMeta(byId(m.id));
+  toast(tx("Moved to {where}", { where: folder ? folder.split("/").pop() : tx("All Notes") }), { icon: "folder" });
 }
 
 async function setNoteStatus(noteId, status) {
@@ -838,9 +840,12 @@ async function toggleTrash() {
   const m = S.current != null ? byId(S.current) : null;
   if (!m) return;
   await flush();
+  const wasTrashed = m.trashed;
   if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; await offerCleanup(m.id); }
   await refreshAll();
   await showFirstOrEmpty();
+  if (wasTrashed) toast(tx("Note restored"), { icon: "restore" });
+  else toast(tx("Moved to Trash"), { icon: "trash", action: { label: tx("Undo"), run: undoTrash } });
 }
 
 async function togglePin() {
@@ -848,6 +853,7 @@ async function togglePin() {
   if (!m || m.trashed) return;
   upsert(await api.setPinned(m.id, !m.pinned));
   renderNav(); renderList(); renderChrome();
+  toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
 async function openWiki(target) {
@@ -3512,6 +3518,18 @@ async function selftest() {
       pv.scrollTop = 0; await sleep(200);
       check("split view: preview follows the editor, and the editor follows the preview", down && ed.scrollTop < 10);
       setMode(before); v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
+    }
+    {
+      const v = editor.view;
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "Plain $x^2 + \\alpha$ and\n\n$$\\frac{a}{b}$$\n" } });
+      await sleep(250);
+      const lines = [...v.dom.querySelectorAll(".cm-line")].map((l) => l.querySelectorAll(".cm-math-delim").length);
+      check("formulas get delimiter and token highlighting", lines[0] === 2 && v.dom.querySelectorAll(".cm-line span[class]:not(.cm-math-delim)").length > 3);
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
+      const t = toast("Selftest", { kind: "error" });
+      await sleep(80);
+      check("toast shows a glass pill with a kind", !!document.querySelector("#toasts .toast[data-kind=error] .toast-ico svg") && t.isConnected);
+      t.remove();
     }
     key("s", mod);
     await S.saving;

@@ -5,16 +5,20 @@ import { api } from "./api.js";
 import { TEXT as data } from "./templates-data.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
 import { icon } from "./icons.js";
+import { toast } from "./toast.js";
 
 export const TEXT = i18nObject("templates-lib", {
   settings: "Templates", choose: "Choose a template", search: "Search templates…",
   start: "Start from", name: "Notebook name", create: "Create notebook", cancel: "Cancel",
   insert: "Insert template", none: "No matching templates", mine: "My templates",
   save: "New from current note", help: "Notes in Templates are reusable. Open one to edit its Markdown. Add name, category and description in file front matter to customize the picker.",
-  tokens: "{{date}}  {{date:YYYY-MM-DD}}  {{time}}  {{title}}  {{cursor}}  {{clipboard}}  {{prompt:Label}}",
+  vars: "Placeholders", varsHint: "Click to copy", emptyMine: "No templates yet. Save the current note as one.",
+  vDate: "Today's date", vDateFmt: "Date in your own format", vTime: "Current time", vTitle: "Title of the new note",
+  vCursor: "Where the cursor lands", vClip: "Text from the clipboard", vPrompt: "Asks you for a value",
   clipboard: "Insert clipboard text", paste: "Clipboard unavailable. Paste text here to continue.",
   empty: "An empty notebook with no notes or tags.", invalid: "Enter a single notebook name.",
   changed: "The active note changed. Reopen the picker.", failed: "Could not finish. Check the vault before retrying.",
+  inserted: f("Template “{0}” inserted"), saved: "Template saved", copyFailed: "Could not copy", copied: f("Copied {0}"), created: "Notebook created",
   unsaved: "Save the current note first.", untitled: "Untitled",
 });
 export const templateCategory = { id: "templates", get label() { return TEXT.settings; }, icon: "template" };
@@ -253,6 +257,7 @@ export async function choose(ctx, fresh) {
     if (S.mode === "preview") ctx.setMode("source");
     editor.insert(result.text, result.cursor);
     requestAnimationFrame(() => editor.focus());
+    toast(TEXT.inserted(item.name), { icon: "template" });
   });
 }
 
@@ -278,18 +283,26 @@ export function startNotebook(ctx, parent) {
       ctx.rememberFolds();
       await ctx.refreshAll();
       await ctx.pickNav("nb:" + root);
+      toast(TEXT.created, { icon: "folder" });
     }
   }, true);
 }
 
+const VARS = () => [
+  ["{{date}}", TEXT.vDate], ["{{date:YYYY-MM-DD}}", TEXT.vDateFmt], ["{{time}}", TEXT.vTime], ["{{title}}", TEXT.vTitle],
+  ["{{cursor}}", TEXT.vCursor], ["{{clipboard}}", TEXT.vClip], ["{{prompt:Label}}", TEXT.vPrompt],
+];
+
 export async function templateSettings(host, ctx) {
   const page = add(host, "section", "", "tpl-settings");
-  add(page, "p", TEXT.help);
-  add(page, "code", TEXT.tokens);
-  const save = add(page, "button", TEXT.save, "tpl-primary");
+  add(page, "p", TEXT.help, "tpl-intro");
+  const save = add(page, "button", "", "tpl-new");
+  save.innerHTML = `<span class="tpl-new-ico">${icon("plus", 16)}</span>`;
+  add(save, "span", TEXT.save);
   save.disabled = ctx.S.current == null || ctx.trashed();
-  const error = add(page, "p");
+  const error = add(page, "p", "", "tpl-error");
   error.setAttribute("role", "alert");
+
   const open = async id => {
     ctx.closeSettings();
     await ctx.openNote(id);
@@ -303,13 +316,45 @@ export async function templateSettings(host, ctx) {
       await api.write(id, body);
       await ctx.refreshAll();
       await open(id);
+      toast(TEXT.saved, { icon: "template" });
     } catch (e) { error.textContent = TEXT.failed + " " + e; save.disabled = false; }
   };
+
+  const mine = add(page, "div", "", "tpl-group");
+  add(mine, "h3", TEXT.mine);
+  const list = add(mine, "div", "", "tpl-rows");
   try {
-    for (const t of await custom(ctx.S.notes)) {
-      add(page, "button", [t.name,t.category,t.description].filter(Boolean).join(" · ")).onclick = () => open(t.id);
+    const own = await custom(ctx.S.notes);
+    for (const t of own) {
+      const row = add(list, "button", "", "tpl-row");
+      row.append(tile(t, 16));
+      const text = add(row, "span", "", "tpl-row-text");
+      add(text, "strong", t.name);
+      const sub = [t.category, t.description].filter(Boolean).join(" · ");
+      if (sub) add(text, "small", sub);
+      row.insertAdjacentHTML("beforeend", `<span class="tpl-chev">${icon("chevronRight", 14)}</span>`);
+      row.onclick = () => open(t.id);
     }
+    if (!own.length) add(list, "p", TEXT.emptyMine, "tpl-none");
   } catch (e) { error.textContent = String(e); }
+
+  const vars = add(page, "div", "", "tpl-group");
+  const head = add(vars, "h3", TEXT.vars);
+  add(head, "small", TEXT.varsHint);
+  const grid = add(vars, "div", "", "tpl-vars");
+  for (const [token, text] of VARS()) {
+    const b = add(grid, "button", "", "tpl-var");
+    b.type = "button";
+    add(b, "code", token);
+    add(b, "span", text);
+    b.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(token);
+        b.classList.add("done"); setTimeout(() => b.classList.remove("done"), 900);
+        toast(TEXT.copied(token), { icon: "template" });
+      } catch { toast(TEXT.copyFailed, { kind: "error" }); }
+    };
+  }
 }
 
 export function templateSelftest(check) {

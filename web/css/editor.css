@@ -179,3 +179,6 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
     transition: none !important;
   }
 }
+
+/* Formula delimiters in the source editor */
+.cm-math-delim { color: var(--accent); font-weight: var(--fw-semibold); }
