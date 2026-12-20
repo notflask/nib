@@ -1,5 +1,6 @@
 // Agents: sidebar footer button, activity panel and the Settings page.
 // Talks to the Rust MCP server through Tauri commands and events.
+import { logoSvg, logoColor } from "./agent-logos.js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { icon } from "./icons.js";
@@ -20,8 +21,10 @@ function rel(ms) {
 }
 
 // Own glyph: rounded tile with the agent's initial on a tint made from its name.
-export const agentGlyph = (name, size = 28) =>
-  `<span class="ag-glyph" style="--h:${hueOf(name)};width:${size}px;height:${size}px">${esc(([...name.replace(/[^\p{L}\p{N}]/gu, "")][0] || "?").toUpperCase())}</span>`;
+export const agentGlyph = (name, size = 28) => {
+  const logo = logoSvg(name, Math.round(size * 0.62));
+  return `<span class="ag-glyph${logo ? " logo" : ""}" style="--h:${hueOf(name)};--lc:${(logo && logoColor(name)) || "var(--ink)"};width:${size}px;height:${size}px">${logo || esc(([...name.replace(/[^\p{L}\p{N}]/gu, "")][0] || "?").toUpperCase())}</span>`;
+};
 
 const A = { connected: [], activity: [], info: null, onOpen: null, onChanged: null, panelOpen: false };
 

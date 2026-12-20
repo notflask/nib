@@ -369,6 +369,8 @@
 .agents-btn svg { transition: transform var(--t-fast) var(--ease); transform: rotate(180deg); }
 .agents-btn[aria-expanded="true"] svg { transform: none; }
 .agents-btn[data-live="true"] { color: var(--ink); }
+.ag-glyph svg { display: block; }
+.ag-glyph.logo, :root[data-theme="dark"] .ag-glyph.logo { color: var(--lc); background: var(--hover); }
 .ag-stack { display: flex; }
 .ag-stack .ag-glyph + .ag-glyph { margin-left: -6px; }
 .ag-glyph { flex: none; display: inline-grid; place-items: center; border-radius: 30%; font-size: 12px; font-weight: var(--fw-semibold); color: oklch(0.38 0.1 var(--h)); background: oklch(0.9 0.06 var(--h)); box-shadow: 0 0 0 1.5px var(--raised-glass, var(--paper-c)); }
