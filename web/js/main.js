@@ -7,6 +7,7 @@ import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createPreview } from "./preview.js";
+import { selftestPreviewPower } from "./preview-power.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
 import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcons } from "./glyphs.js";
@@ -828,7 +829,7 @@ function setMode(m) {
   S.mode = m;
   $("column").dataset.mode = m;
   if (m !== "source") previewNow();
-  else editor.focus();
+  else { preview?.find?.close(); editor.focus(); }
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
   if (m !== "preview") editor.focus();
   else if (settings.get().vimNavigation) zoneFocus("edit");
@@ -1419,7 +1420,7 @@ const ACTIONS = [
   { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
   { id: "tags", label: "Search tags", keys: "Mod+Shift+T", always: true, run: () => (P.open && P.mode === "tags" ? closePalette() : openTagPicker()) },
   { id: "save", label: "Save now", keys: "Mod+S", run: saveNow },
-  { id: "search", label: "Search notes", keys: "Mod+F", run: searchList },
+  { id: "search", label: "Search notes", keys: "Mod+F", run: () => { if (S.mode === "preview" || (S.mode === "split" && document.activeElement?.closest?.("#preview, .pv-find"))) { preview.find.open(); return; } searchList(); } },
   { id: "edit", label: "Edit", keys: "Mod+1", run: () => setMode("source") },
   { id: "split", label: "Edit and preview", keys: "Mod+2", run: () => setMode("split") },
   { id: "preview", label: "Preview", keys: "Mod+3", run: () => setMode("preview") },
@@ -2496,6 +2497,7 @@ async function boot() {
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
     hasNote: (t) => S.titleLower.has(t.split("#")[0].trim().toLowerCase()),
+    fetchGithubSnippet: api.fetchGithubSnippet,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
@@ -3177,6 +3179,8 @@ async function selftest() {
     check("turning seasonal toggles off removes canvas and garland", !document.getElementById("season-snow") && !document.getElementById("season-lights"));
     season.setDateOverride(null);
   }
+
+  await selftestPreviewPower({ preview, host: $("preview"), setMode, check, sleep });
 
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
   await sleep(900);
