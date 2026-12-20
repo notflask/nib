@@ -14,22 +14,43 @@ pub fn excerpt(body: &str) -> String {
     String::new()
 }
 
-/// (done, total) of the `- [ ]` / `- [x]` task items outside code fences.
+/// (done, total) of the task items (`- [ ]`, `1. [x]`, inside quotes too), as the preview renders them:
+/// not in code fences or indented code, and only when the box is followed by a space.
 pub fn tasks(body: &str) -> (usize, usize) {
-    let (mut done, mut total, mut fenced) = (0, 0, false);
+    let (mut done, mut total) = (0, 0);
+    let mut fence: Option<(char, usize)> = None;
     for line in body.lines() {
+        let indent = line.len() - line.trim_start_matches(' ').len();
         let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fenced = !fenced;
+        let run = |c: char| t.chars().take_while(|&x| x == c).count();
+        if let Some((c, n)) = fence {
+            if indent < 4 && run(c) >= n && t.trim_start_matches(c).trim().is_empty() { fence = None; }
             continue;
         }
-        if fenced {
-            continue;
+        if indent < 4 {
+            for c in ['`', '~'] {
+                if run(c) >= 3 { fence = Some((c, run(c))); }
+            }
+            if fence.is_some() { continue; }
         }
-        let Some(rest) = t.strip_prefix(['-', '*', '+']) else { continue };
-        let rest = rest.trim_start_matches(' ');
-        if rest.len() == t.len() - 1 { continue; } // marker not followed by a space
-        match rest.get(..3) {
+        if indent >= 4 { continue; }
+        let mut t = t;
+        while let Some(rest) = t.strip_prefix('>') { t = rest.trim_start(); }
+        let rest = if let Some(r) = t.strip_prefix(['-', '*', '+']) {
+            r
+        } else {
+            let digits = t.chars().take_while(char::is_ascii_digit).count();
+            match t.get(digits..).and_then(|r| r.strip_prefix(['.', ')'])) {
+                Some(r) if (1..=9).contains(&digits) => r,
+                _ => continue,
+            }
+        };
+        let Some(rest) = rest.strip_prefix(' ') else { continue };
+        let rest = rest.trim_start();
+        let boxed = rest.get(..3);
+        let after = rest.get(3..).and_then(|r| r.chars().next());
+        if !after.is_none_or(char::is_whitespace) { continue; }
+        match boxed {
             Some("[ ]") => total += 1,
             Some("[x]" | "[X]") => { total += 1; done += 1; }
             _ => {}
@@ -45,6 +66,9 @@ mod tests {
     #[test]
     fn counts_tasks_outside_code() {
         assert_eq!(tasks("- [x] a\n- [ ] b\n  * [X] c\n```\n- [ ] no\n```\n-[ ] no\n"), (2, 3));
+        assert_eq!(tasks("~~~\n```\n- [x] example\n~~~\n- [ ] real"), (0, 1));
+        assert_eq!(tasks("- [x](url)\n    - [x] code\n"), (0, 0));
+        assert_eq!(tasks("1. [x] ordered\n> - [ ] quoted\n- [x]"), (2, 3));
         assert_eq!(tasks("plain"), (0, 0));
     }
 
