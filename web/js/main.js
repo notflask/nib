@@ -403,26 +403,37 @@ async function openNote(id, { push = true } = {}) {
 }
 
 // The file changed outside the editor while there is unsaved text: keep the typed text as its own note,
-// then show what is on disk. Anything typed while this runs stays in the editor.
+// then show what is on disk. Text typed while this runs is copied too. Never navigates from inside the
+// save chain (that would wait on itself), so leaving a removed note is deferred.
 async function recoverConflict(id) {
+  clearTimeout(S.timer);
   const cur = byId(id);
   const title = `${(cur?.title || "Untitled").slice(0, 90)} (conflict)`;
-  let text = editor.getDoc();
   const copy = await api.create(cur?.folder || "", title);
-  await api.write(copy, text);
-  if (editor.getDoc() !== text) { text = editor.getDoc(); await api.write(copy, text); }
-  await api.rescan(null); // pull the disk version into the vault
+  await api.rescan(null); // later saves are checked against the disk version
   await refreshAll();
-  if (S.current !== id) return;
-  if (editor.getDoc() !== text) { S.dirty = true; setState("Changed elsewhere. Your earlier text is in a “(conflict)” note"); return; }
   const m = byId(id);
-  if (!m || m.trashed) { S.dirty = false; await showFirstOrEmpty(); setState("This note was removed elsewhere. Your text is in a “(conflict)” note"); return; }
-  const o = await api.read(id);
-  S.dirty = false; S.base = o.body;
-  S.patching = true; editor.patchDoc(o.body); S.patching = false;
-  if (S.mode !== "source") previewNow();
-  renderMeta(o.meta); renderBacklinks(o.backlinks);
-  setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
+  const o = m && !m.trashed ? await api.read(id) : null;
+  for (let i = 0; i < 4; i++) {
+    const text = editor.getDoc();
+    await api.write(copy, text); // always the newest text
+    if (S.current !== id) return; // the user moved on; their text is in the copy
+    if (editor.getDoc() !== text) continue; // typed during the write: copy again
+    S.dirty = false;
+    if (!o) {
+      setTimeout(() => showFirstOrEmpty(), 0);
+      setState("This note was removed elsewhere. Your text is in a “(conflict)” note");
+      return;
+    }
+    S.base = o.body;
+    S.patching = true; editor.patchDoc(o.body); S.patching = false;
+    if (S.mode !== "source") previewNow();
+    renderMeta(o.meta); renderBacklinks(o.backlinks);
+    setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
+    return;
+  }
+  S.dirty = true;
+  setState("Changed elsewhere. Your earlier text is in a “(conflict)” note");
 }
 
 function flush() {
@@ -470,8 +481,9 @@ async function go(delta) {
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed; };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
   if (p < 0 || p >= S.history.length) return;
-  S.hpos = p;
+  const prev = S.hpos; S.hpos = p;
   await openNote(S.history[p], { push: false }).catch(() => setState("Note unavailable"));
+  if (S.current !== S.history[p]) S.hpos = prev;
 }
 
 async function pickNav(key) {
@@ -1129,11 +1141,18 @@ function wire() {
 
 // ── Boot ──────────────────────────────────────────────────
 // Pick up changes made outside the editor (agents, other apps).
-let syncing = false;
+let syncing = false, syncAgain = false;
 async function syncExternal(force = false) {
-  if (syncing || (!force && (P.open || document.hidden))) return;
+  if (syncing) { if (force) syncAgain = true; return; } // a forced run is never dropped
+  if (!force && (P.open || document.hidden)) return;
   syncing = true;
-  try { await syncExternal1(force); } finally { syncing = false; }
+  try {
+    do {
+      syncAgain = false;
+      // run inside the save chain so it cannot interleave with an autosave
+      await (S.saving = S.saving.then(() => syncExternal1(force).catch((e) => console.error(e))));
+    } while (syncAgain);
+  } finally { syncing = false; }
 }
 async function syncExternal1(force) {
   const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
@@ -1152,65 +1171,16 @@ async function syncExternal1(force) {
     }
     return;
   }
-  if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
-  else if (cur && changed.includes(cur.id) && !S.dirty) {
+  if (cur && cur.trashed && S.nav !== "trash") {
+    if (S.dirty) await recoverConflict(cur.id); // keeps the typed text, then leaves the removed note
+    else setTimeout(() => showFirstOrEmpty(), 0);
+  } else if (cur && changed.includes(cur.id) && !S.dirty) {
     const o = await api.read(cur.id);
     if (S.dirty || S.current !== cur.id) return; // typed or switched while we were reading
-    S.patching = true; editor.patchDoc(o.body); S.patching = false;
+    S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o.backlinks);
   }
-}
-
-// Small text prompt anchored to a button (menu with one input).
-function askText(anchor, placeholder) {
-  return new Promise((resolve) => {
-    let done = false;
-    showMenu(anchor, [{ input: placeholder, onSubmit: (v) => { done = true; resolve(v); } }], { align: "right", width: 220 });
-    menuClosed = () => setTimeout(() => { if (!done) resolve(null); });
-  });
-}
-
-const pluginHost = {
-  listNotes: async () => S.notes.filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags, status: n.status, pinned: n.pinned, modified: n.modified })),
-  searchNotes: async (q) => (await api.list(q)).filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags })),
-  readNote: async (id) => { const o = await api.read(id); return { meta: o.meta, body: o.body }; },
-  createNote: async (o) => {
-    const id = await api.create(String(o.folder || ""), o.title ? String(o.title) : null);
-    if (o.body) await api.write(id, String(o.body));
-    if (o.tags?.length) await api.setTags(id, o.tags.map(String));
-    await refreshAll();
-    const m = byId(id);
-    return { id, title: m?.title, folder: m?.folder, tags: m?.tags };
-  },
-  appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(true); },
-  updateNote: async (id, body) => { await api.write(id, body); await syncExternal(true); },
-  moveNote: async (id, folder) => { await api.moveNote(id, folder); await refreshAll(); },
-  trashNote: async (id) => { await api.trash(id); await refreshAll(); },
-  setTags: async (id, tags) => { upsert(await api.setTags(id, tags)); await refreshAll(); },
-  toast: (m) => { setState(m); clearTimeout(pluginHost.t); pluginHost.t = setTimeout(() => setState(S.dirty ? "Editing" : "Saved"), 2500); },
-  confirm: async (m) => window.confirm(m),
-};
-
-// Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
-async function tagMenu() {
-  const m = byId(S.current);
-  if (!m || m.trashed) return;
-  const set = async (tags) => {
-    try { upsert(await api.setTags(m.id, [...new Set(tags)])); } catch { setState("Tags not saved"); return; }
-    if (S.current !== m.id) return;
-    renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu();
-  };
-  const used = new Map();
-  for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
-  const mine = byId(m.id).tags;
-  const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
-  const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
-  showMenu($("btn-tags"), [
-    { input: "Add a tag…", onSubmit: (v) => set([...mine, ...v.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)]) },
-    ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
-    ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
-  ], { align: "right", width: 220 });
 }
 
 async function boot() {

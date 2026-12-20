@@ -284,14 +284,18 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
         digest.update(script.as_bytes());
     }
     // A process plugin's entry script is part of what the user approved: hash every file named in `exec`.
+    // Fails closed: a path inside the plugin folder that exists but cannot be read (too large, unsafe) is an error.
     if let Some(args) = m["exec"].as_array() {
         for arg in args.iter().filter_map(V::as_str) {
-            if arg.starts_with('/') || arg.contains("..") || arg.contains('\\') { continue; }
-            if let Ok(bytes) = read(dir, &format!("{id}/{arg}"), MB * 2) {
-                digest.update([1]);
-                digest.update(arg.as_bytes());
-                digest.update(&bytes);
-            }
+            let rel = arg.strip_prefix("./").unwrap_or(arg);
+            if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") || rel.contains('\\') { continue; }
+            let path = dir.join(id).join(rel);
+            if !path.exists() { continue; } // not a file of this plugin (e.g. an interpreter flag)
+            if path.is_dir() { continue; }
+            let bytes = read(dir, &format!("{id}/{rel}"), MB * 2).map_err(|e| format!("cannot read {rel}: {e}"))?;
+            digest.update([1]);
+            digest.update(rel.as_bytes());
+            digest.update(&bytes);
         }
     }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
@@ -956,6 +960,23 @@ mod tests {
     fn example() -> V {
         json!({"id":"example","name":"Example","version":"1.0.0","apiVersion":1,"main":"main.js","permissions":["storage"]})
     }
+    #[test]
+    fn exec_script_is_part_of_the_approval_hash() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("proc");
+        fs::create_dir_all(&p).unwrap();
+        let mut m = example();
+        m["id"] = json!("proc");
+        m.as_object_mut().unwrap().remove("main");
+        m["exec"] = json!(["python3", "./main.py"]);
+        m["permissions"] = json!(["process"]);
+        fs::write(p.join("plugin.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        fs::write(p.join("main.py"), "print(1)").unwrap();
+        let first = snapshot(d.path(), "proc").unwrap().1;
+        fs::write(p.join("main.py"), "print(2)").unwrap();
+        assert_ne!(first, snapshot(d.path(), "proc").unwrap().1);
+    }
+
     #[test]
     fn manifests() {
         validate("example", &mut example()).unwrap();
