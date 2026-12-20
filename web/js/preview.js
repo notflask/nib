@@ -55,6 +55,8 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote }) {
   function render(md) {
     const mine = ++token;
     host.innerHTML = marked.parse(stripFront(md));
+    for (const h of host.querySelectorAll("h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
+    for (const a of host.querySelectorAll("a")) a.title ||= a.dataset.wiki || a.dataset.url || "";
     for (const a of host.querySelectorAll("a.wikilink")) if (hasNote && !hasNote(a.dataset.wiki)) a.classList.add("missing");
     for (const li of host.querySelectorAll("li > input[type=checkbox]")) li.parentElement.classList.add("task");
     for (const c of host.querySelectorAll("pre.pv-code code")) {

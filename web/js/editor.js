@@ -8,7 +8,7 @@ import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, sy
 import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
-import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
 
@@ -208,7 +208,7 @@ function wrap(m) {
 }
 
 // ── Public API ────────────────────────────────────────────
-export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, hasNote, onVimMode, onTemplates, settings }) {
+export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links, onVimMode, onTemplates, settings }) {
   const numSlot = new Compartment();
   const wrapSlot = new Compartment();
   const vimSlot = new Compartment();
@@ -239,22 +239,6 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     return el;
   };
 
-  const wikiComplete = (ctx) => {
-    const m = ctx.matchBefore(/\[\[[^\[\]\n]*$/);
-    if (!m) return null;
-    return {
-      from: m.from + 2,
-      filter: true,
-      options: titles().map((label) => ({
-        label,
-        apply: (view, _c, from, to) => {
-          const after = view.state.sliceDoc(to, to + 2);
-          view.dispatch({ changes: { from, to, insert: label + (after === "]]" ? "" : "]]") }, selection: { anchor: from + label.length + 2 } });
-        },
-      })),
-    };
-  };
-
   const extensions = () => [
     history(),
     drawSelection(),
@@ -275,7 +259,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
     spellSlot.of(spellAttrs(cfg.spellcheck)),
-    autocompletion({ override: [wikiComplete], icons: false, activateOnTyping: true }),
+    links,
     keymap.of([
       { key: "Mod-b", run: wrap("**") },
       { key: "Mod-i", run: wrap("*") },

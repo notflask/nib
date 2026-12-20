@@ -1,3 +1,4 @@
+import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
@@ -30,7 +31,7 @@ const S = {
   current: null,
   dirty: false,
   patching: false,
-  history: [],
+  history: [], fragments: [],
   hpos: -1,
   saving: Promise.resolve(),
   timer: null,
@@ -149,7 +150,7 @@ async function changeFolder(from, to) {
   const current = byId(S.current);
   if (!current || !inNav(current, S.nav)) return showFirstOrEmpty();
   renderMeta(current);
-  renderBacklinks((await api.read(current.id)).backlinks);
+  renderBacklinks(await api.read(current.id));
 }
 
 function folderChoices(run) {
@@ -588,10 +589,8 @@ async function openTemplates({ fresh = false } = {}) {
   });
 }
 
-function renderBacklinks(list) {
-  $("backlinks").innerHTML = list.length
-    ? `<h3>Linked from</h3>` + list.map((l) => `<button class="backlink" data-open="${l.id}">${icon("link", 14)}<span>${esc(l.title)}</span></button>`).join("")
-    : "";
+function renderBacklinks(note) {
+  $("backlinks").innerHTML = backlinks(note, esc, icon);
 }
 
 function showEmpty(on) {
@@ -624,7 +623,7 @@ const previewNow = () => preview.set(editor.getDoc(), true);
 const openSafeUrl = (u) => (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState("Link not opened"));
 
 let openSeq = 0;
-async function openNote(id, { push = true } = {}) {
+async function openNote(id, { push = true, fragment = "" } = {}) {
   const seq = ++openSeq;
   await flush();
   if (seq !== openSeq) return;
@@ -640,11 +639,15 @@ async function openNote(id, { push = true } = {}) {
   { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
   renderMeta(o.meta);
-  renderBacklinks(o.backlinks);
+  renderBacklinks(o);
   showEmpty(false);
   if (push) {
     S.history = S.history.slice(0, S.hpos + 1);
-    if (S.history[S.history.length - 1] !== id) S.history.push(id);
+    S.fragments.length = S.history.length;
+    if (S.history.at(-1) !== id || S.fragments.at(-1) !== fragment) {
+      S.history.push(id);
+      S.fragments.push(fragment);
+    }
     S.hpos = S.history.length - 1;
   }
   renderList();
@@ -652,6 +655,7 @@ async function openNote(id, { push = true } = {}) {
   plg.emit("note-opened", { id });
   document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   $("scroller").scrollTop = 0;
+  jump(editor, S, setMode, fragment);
 }
 
 // The file changed outside the editor while there is unsaved text: keep the typed text as its own note,
@@ -680,7 +684,7 @@ async function recoverConflict(id) {
     S.base = o.body;
     S.patching = true; editor.patchDoc(o.body); S.patching = false;
     if (S.mode !== "source") previewNow();
-    renderMeta(o.meta); renderBacklinks(o.backlinks);
+    renderMeta(o.meta); renderBacklinks(o);
     setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
     return;
   }
@@ -734,7 +738,7 @@ async function go(delta) {
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
   if (p < 0 || p >= S.history.length) return;
   const prev = S.hpos; S.hpos = p;
-  await openNote(S.history[p], { push: false }).catch(() => setState("Note unavailable"));
+  await openNote(S.history[p], { push: false, fragment: S.fragments[p] }).catch(() => setState("Note unavailable"));
   if (S.current !== S.history[p] && S.hpos === p) S.hpos = prev;
 }
 
@@ -779,7 +783,7 @@ async function commitTitle() {
   if (S.current !== m.id) return;
   $("title").value = o.meta.title;
   renderMeta(o.meta);
-  renderBacklinks(o.backlinks);
+  renderBacklinks(o);
 }
 
 async function toggleTrash() {
@@ -798,15 +802,16 @@ async function togglePin() {
   renderNav(); renderList(); renderChrome();
 }
 
-async function openWiki(title) {
+async function openWiki(target) {
+  const [title, fragment] = target.split("#");
   await flush();
-  const id = await api.resolveLink(title, S.current);
+  const id = await api.resolveLink(title.trim() || byId(S.current).title, S.current);
   S.query = ""; $("filter").value = "";
   await refreshAll();
   const m = byId(id);
   S.nav = m?.trashed ? "trash" : "all";
   renderNav();
-  await openNote(id);
+  await openNote(id, {fragment});
 }
 
 function setMode(m) {
@@ -822,7 +827,7 @@ async function pickVault() {
   await flush();
   const p = await api.pickVault();
   if (!p) return null;
-  S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.hpos = -1;
+  S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
   PREF.vault = p;
   await refreshAll();
   await showFirstOrEmpty();
@@ -1986,7 +1991,7 @@ async function syncExternal1(force) {
     if (o.body !== editor.getDoc()) {
       S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
       if (S.mode !== "source") previewNow();
-      renderMeta(o.meta); renderBacklinks(o.backlinks);
+      renderMeta(o.meta); renderBacklinks(o);
     }
     return;
   }
@@ -1998,7 +2003,7 @@ async function syncExternal1(force) {
     if (S.dirty || S.current !== cur.id) return; // typed or switched while we were reading
     S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
     if (S.mode !== "source") previewNow();
-    renderMeta(o.meta); renderBacklinks(o.backlinks);
+    renderMeta(o.meta); renderBacklinks(o);
   }
 }
 
@@ -2102,18 +2107,18 @@ async function boot() {
   preview = createPreview($("preview"), {
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    hasNote: (t) => S.titleLower.has(t.toLowerCase()),
+    hasNote: (t) => S.titleLower.has(t.split("#")[0].trim().toLowerCase()),
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    titles: () => S.titles,
-    hasNote: (t) => S.titleLower.has(t.toLowerCase()),
+    links: linkExtensions(S, refreshAll, setState),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
   });
+  installLinks({editor, S, byId, showMenu, setState});
   // split: keep both panes at the same relative scroll position
   {
     const ed = editor.view.scrollDOM, pv = $("preview");
