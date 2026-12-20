@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Standard macOS Big Sur+ continuous squircle -->
+    <path id="squircle" d="M 332 100 L 692 100 C 788 100 836 100 874 126 C 892 138 906 156 914 176 C 924 206 924 252 924 332 L 924 692 C 924 772 924 818 914 848 C 906 868 892 886 874 898 C 836 924 788 924 692 924 L 332 924 C 236 924 188 924 150 898 C 132 886 118 868 110 848 C 100 818 100 772 100 692 L 100 332 C 100 252 100 206 110 176 C 118 156 132 138 150 126 C 188 100 236 100 332 100 Z"/>
+    <clipPath id="squircle-clip">
+      <use href="#squircle"/>
+    </clipPath>
+
+    <!-- Squircle shadow -->
+    <filter id="squircle-shadow" x="-16%" y="-12%" width="132%" height="136%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#1E0A3C" flood-opacity="0.44"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#1E0A3C" flood-opacity="0.24"/>
+    </filter>
+
+    <!-- Layered petal cast shadow -->
+    <filter id="blade-shadow" x="-25%" y="-20%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#14062A" flood-opacity="0.54"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#14062A" flood-opacity="0.30"/>
+    </filter>
+
+    <filter id="ambient-bloom" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="42"/>
+    </filter>
+
+    <filter id="inner-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+
+    <!-- Subtle satin frosted grain -->
+    <filter id="satin-grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" seed="29" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g">
+        <feFuncA type="linear" slope="0.036"/>
+      </feComponentTransfer>
+    </filter>
+
+    <!-- Vivid Big Sur style indigo -> royal violet -> deep plum backdrop (clean, no muddy brown) -->
+    <linearGradient id="bg-bigsur" x1="160" y1="100" x2="860" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3730A3"/>
+      <stop offset="44%" stop-color="#4C1D95"/>
+      <stop offset="80%" stop-color="#6B21A8"/>
+      <stop offset="100%" stop-color="#3B0764"/>
+    </linearGradient>
+
+    <radialGradient id="bg-top-bloom" cx="350" cy="160" r="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" stop-opacity="0.46"/>
+      <stop offset="52%" stop-color="#A855F7" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#3B0764" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Squircle rim -->
+    <linearGradient id="squircle-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5D0FE" stop-opacity="0.68"/>
+      <stop offset="18%" stop-color="#C084FC" stop-opacity="0.20"/>
+      <stop offset="84%" stop-color="#1E0A3C" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#F472B6" stop-opacity="0.34"/>
+    </linearGradient>
+
+    <!-- Shape A (left-tilted translucent indigo -> electric violet -> magenta wing) -->
+    <linearGradient id="shape-a-grad" x1="250" y1="210" x2="620" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="42%" stop-color="#A855F7"/>
+      <stop offset="82%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#DB2777"/>
+    </linearGradient>
+
+    <!-- Shape B (right-tilted translucent magenta -> vivid coral -> fiery orange wing) -->
+    <linearGradient id="shape-b-grad" x1="400" y1="200" x2="760" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F472B6" stop-opacity="0.86"/>
+      <stop offset="38%" stop-color="#FB7185" stop-opacity="0.88"/>
+      <stop offset="74%" stop-color="#FB923C" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#FDBA74" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <!-- Luminous dichroic intersection zone where Shape A and Shape B overlap -->
+    <linearGradient id="overlap-prism" x1="512" y1="210" x2="512" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
+      <stop offset="42%" stop-color="#FDE68A" stop-opacity="0.44"/>
+      <stop offset="82%" stop-color="#FB923C" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#F472B6" stop-opacity="0.16"/>
+    </linearGradient>
+
+    <!-- Crisp specular rim gradients -->
+    <linearGradient id="spec-a" x1="280" y1="200" x2="560" y2="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="48%" stop-color="#E0E7FF" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#F472B6" stop-opacity="0.14"/>
+    </linearGradient>
+
+    <linearGradient id="spec-b" x1="480" y1="200" x2="740" y2="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.94"/>
+      <stop offset="50%" stop-color="#FED7AA" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0.20"/>
+    </linearGradient>
+
+    <!-- Two bold overlapping translucent geometric teardrop/blade panes that cross cleanly to form an abstract nib -->
+    <!-- Left pane (sweeps from top-center apex down-left and curves across bottom-center) -->
+    <path id="pane-a" d="M 512 204
+      C 408 318 296 444 282 558
+      C 272 640 330 718 424 762
+      C 488 792 560 778 594 724
+      C 626 672 606 588 574 504
+      C 548 436 524 342 512 204 Z"/>
+
+    <!-- Right pane (sweeps from top-center apex down-right and curves across bottom-center) -->
+    <path id="pane-b" d="M 512 204
+      C 616 318 728 444 742 558
+      C 752 640 694 718 600 762
+      C 536 792 464 778 430 724
+      C 398 672 418 588 450 504
+      C 476 436 500 342 512 204 Z"/>
+
+    <clipPath id="clip-pane-a"><use href="#pane-a"/></clipPath>
+    <clipPath id="clip-pane-b"><use href="#pane-b"/></clipPath>
+  </defs>
+
+  <!-- Main squircle body -->
+  <g filter="url(#squircle-shadow)">
+    <use href="#squircle" fill="url(#bg-bigsur)"/>
+  </g>
+
+  <g clip-path="url(#squircle-clip)">
+    <!-- Clean atmospheric blooms -->
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg-top-bloom)"/>
+    <circle cx="660" cy="690" r="230" fill="#EC4899" fill-opacity="0.26" filter="url(#ambient-bloom)"/>
+    <circle cx="350" cy="340" r="210" fill="#6366F1" fill-opacity="0.26" filter="url(#ambient-bloom)"/>
+
+    <rect x="100" y="100" width="824" height="824" filter="url(#satin-grain)"/>
+    <use href="#squircle" fill="none" stroke="url(#squircle-rim)" stroke-width="8"/>
+
+    <!-- ABSTRACT GEOMETRIC NIB FROM TWO OVERLAPPING TRANSLUCENT PANES -->
+    <g filter="url(#blade-shadow)">
+      <!-- Back translucent pane A (indigo -> magenta) -->
+      <use href="#pane-a" fill="url(#shape-a-grad)"/>
+      <g clip-path="url(#clip-pane-a)">
+        <use href="#pane-a" fill="none" stroke="url(#spec-a)" stroke-width="8" stroke-linejoin="round"/>
+        <!-- Subtle top-left frosted glass sheen on pane A -->
+        <ellipse cx="410" cy="400" rx="120" ry="180" transform="rotate(24 410 400)" fill="#FFFFFF" fill-opacity="0.14" filter="url(#inner-blur)"/>
+      </g>
+
+      <!-- Front translucent pane B (magenta -> fiery orange) -->
+      <use href="#pane-b" fill="url(#shape-b-grad)"/>
+
+      <!-- Luminous dichroic central lens where pane A and pane B overlap -->
+      <g clip-path="url(#clip-pane-a)">
+        <use href="#pane-b" fill="url(#overlap-prism)"/>
+      </g>
+
+      <!-- Crisp inner specular edge on front pane (clipped inside pane B so ZERO miter spikes at apex!) -->
+      <g clip-path="url(#clip-pane-b)">
+        <use href="#pane-b" fill="none" stroke="url(#spec-b)" stroke-width="8" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Clean tapered vertical specular slit down the central axis from apex to breather eyelet -->
+      <path d="M 512 206 L 515.5 480 L 508.5 480 Z" fill="#FFFFFF" fill-opacity="0.94"/>
+
+      <!-- Luminous breather eyelet carved cleanly in the overlapping dichroic core -->
+      <circle cx="512" cy="526" r="44" fill="#3B0764" fill-opacity="0.76"/>
+      <circle cx="512" cy="526" r="44" fill="none" stroke="#FFFBEB" stroke-opacity="0.86" stroke-width="4.5"/>
+      <circle cx="512" cy="526" r="16" fill="#FEF08A" fill-opacity="0.94"/>
+    </g>
+  </g>
+</svg>

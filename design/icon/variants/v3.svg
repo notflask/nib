@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Standard macOS Big Sur+ continuous squircle -->
+    <path id="squircle" d="M 332 100 L 692 100 C 788 100 836 100 874 126 C 892 138 906 156 914 176 C 924 206 924 252 924 332 L 924 692 C 924 772 924 818 914 848 C 906 868 892 886 874 898 C 836 924 788 924 692 924 L 332 924 C 236 924 188 924 150 898 C 132 886 118 868 110 848 C 100 818 100 772 100 692 L 100 332 C 100 252 100 206 110 176 C 118 156 132 138 150 126 C 188 100 236 100 332 100 Z"/>
+    <clipPath id="squircle-clip">
+      <use href="#squircle"/>
+    </clipPath>
+
+    <!-- Droplet silhouette -->
+    <path id="droplet-shape" d="M 512 184
+      C 512 184 736 410 736 584
+      C 736 716 636 818 512 818
+      C 388 818 288 716 288 584
+      C 288 410 512 184 512 184 Z"/>
+    <clipPath id="droplet-clip">
+      <use href="#droplet-shape"/>
+    </clipPath>
+
+    <!-- Suspended nib silhouette -->
+    <path id="inner-nib-path" d="M 512 314
+      C 548 392 614 466 634 536
+      C 640 556 634 576 622 594
+      L 568 674
+      C 562 684 552 690 540 690
+      L 484 690
+      C 472 690 462 684 456 674
+      L 402 594
+      C 390 576 384 556 390 536
+      C 410 466 476 392 512 314 Z"/>
+    <clipPath id="nib-left-clip"><rect x="0" y="0" width="512" height="1024"/></clipPath>
+    <clipPath id="nib-right-clip"><rect x="512" y="0" width="512" height="1024"/></clipPath>
+
+    <!-- Squircle shadow -->
+    <filter id="squircle-shadow" x="-16%" y="-12%" width="132%" height="136%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#03262A" flood-opacity="0.42"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#03262A" flood-opacity="0.24"/>
+    </filter>
+
+    <!-- Droplet ambient + contact shadow -->
+    <filter id="droplet-shadow" x="-25%" y="-20%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="28" stdDeviation="24" flood-color="#021D22" flood-opacity="0.58"/>
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#021D22" flood-opacity="0.34"/>
+    </filter>
+
+    <filter id="nib-bloom" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+
+    <filter id="caustic-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+
+    <!-- Optical glass micro-grain -->
+    <filter id="glass-noise" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g">
+        <feFuncA type="linear" slope="0.036"/>
+      </feComponentTransfer>
+    </filter>
+
+    <!-- Vivid emerald-teal to ocean-turquoise background -->
+    <linearGradient id="bg-teal" x1="180" y1="100" x2="840" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19B8AB"/>
+      <stop offset="40%" stop-color="#0A7F84"/>
+      <stop offset="76%" stop-color="#054855"/>
+      <stop offset="100%" stop-color="#032B36"/>
+    </linearGradient>
+
+    <radialGradient id="bg-top-glow" cx="420" cy="160" r="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#99F6E4" stop-opacity="0.44"/>
+      <stop offset="50%" stop-color="#2DD4BF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#032B36" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Refractive glass droplet body gradient -->
+    <radialGradient id="glass-body" cx="440" cy="420" r="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ECFEFF" stop-opacity="0.34"/>
+      <stop offset="36%" stop-color="#5EEAD4" stop-opacity="0.16"/>
+      <stop offset="72%" stop-color="#0D6E6E" stop-opacity="0.36"/>
+      <stop offset="93%" stop-color="#032B2C" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#CCFBF1" stop-opacity="0.48"/>
+    </radialGradient>
+
+    <!-- Bottom lens caustic focusing warm gold + cyan light -->
+    <radialGradient id="lens-caustic" cx="512" cy="764" r="185" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.68"/>
+      <stop offset="48%" stop-color="#5EEAD4" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#5EEAD4" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer droplet rim specular -->
+    <linearGradient id="droplet-rim" x1="340" y1="210" x2="680" y2="810" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="28%" stop-color="#CCFBF1" stop-opacity="0.36"/>
+      <stop offset="72%" stop-color="#14B8A6" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FEF3C7" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <!-- Sculpted 3D golden-amber nib left & right facets (refined satin metallic bevel) -->
+    <linearGradient id="nib-gold-left" x1="400" y1="314" x2="512" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF2"/>
+      <stop offset="30%" stop-color="#FEF08A"/>
+      <stop offset="70%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="nib-gold-right" x1="512" y1="314" x2="634" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF9C3"/>
+      <stop offset="34%" stop-color="#FBBF24"/>
+      <stop offset="74%" stop-color="#EA580C"/>
+      <stop offset="100%" stop-color="#C2410C"/>
+    </linearGradient>
+
+    <!-- Specular curved lens highlight on left side of droplet -->
+    <linearGradient id="lens-spec-left" x1="340" y1="310" x2="420" y2="670" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92"/>
+      <stop offset="48%" stop-color="#E6FFFA" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Squircle rim -->
+    <linearGradient id="squircle-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CCFBF1" stop-opacity="0.68"/>
+      <stop offset="18%" stop-color="#5EEAD4" stop-opacity="0.18"/>
+      <stop offset="85%" stop-color="#022C22" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#5EEAD4" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <!-- Mask for inner nib slit + breather hole -->
+    <mask id="inner-nib-mask">
+      <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF"/>
+      <rect x="502" y="300" width="20" height="226" fill="#000000"/>
+      <circle cx="512" cy="528" r="32" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Main squircle body -->
+  <g filter="url(#squircle-shadow)">
+    <use href="#squircle" fill="url(#bg-teal)"/>
+  </g>
+
+  <g clip-path="url(#squircle-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg-top-glow)"/>
+
+    <!-- Projected caustic pool beneath the glass droplet -->
+    <ellipse cx="512" cy="806" rx="190" ry="62" fill="#FDE047" fill-opacity="0.34" filter="url(#nib-bloom)"/>
+    <ellipse cx="512" cy="818" rx="115" ry="30" fill="#FEF9C3" fill-opacity="0.46" filter="url(#caustic-blur)"/>
+
+    <rect x="100" y="100" width="824" height="824" filter="url(#glass-noise)"/>
+    <use href="#squircle" fill="none" stroke="url(#squircle-rim)" stroke-width="8"/>
+
+    <!-- GLASS DROPLET SHELL -->
+    <g filter="url(#droplet-shadow)">
+      <use href="#droplet-shape" fill="url(#glass-body)"/>
+    </g>
+
+    <!-- Clipped interior of the refractive glass droplet -->
+    <g clip-path="url(#droplet-clip)">
+      <!-- Warm golden internal bloom -->
+      <circle cx="512" cy="552" r="172" fill="#F59E0B" fill-opacity="0.36" filter="url(#nib-bloom)"/>
+
+      <!-- Bottom internal caustic crescent -->
+      <ellipse cx="512" cy="760" rx="180" ry="86" fill="url(#lens-caustic)" filter="url(#caustic-blur)"/>
+
+      <!-- Suspended sculpted 3D luminous nib silhouette -->
+      <g mask="url(#inner-nib-mask)">
+        <use href="#inner-nib-path" fill="url(#nib-gold-left)" clip-path="url(#nib-left-clip)"/>
+        <use href="#inner-nib-path" fill="url(#nib-gold-right)" clip-path="url(#nib-right-clip)"/>
+        <!-- Crisp exact-path rim highlight -->
+        <use href="#inner-nib-path" fill="none" stroke="#FFFBEB" stroke-opacity="0.72" stroke-width="4" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Glowing jewel dot inside breather hole -->
+      <circle cx="512" cy="528" r="11" fill="#FEF08A" fill-opacity="0.90"/>
+
+      <!-- Sleek curved primary glass refraction highlight (tapered meniscus arc) -->
+      <path d="M 488 232
+               C 420 318 324 452 322 576
+               C 320 636 344 690 380 726
+               C 354 678 344 624 350 568
+               C 358 470 426 346 496 244
+               C 500 236 493 226 488 232 Z"
+            fill="url(#lens-spec-left)"/>
+
+      <!-- Subtle right fresnel rim refraction -->
+      <path d="M 548 256 C 620 338 698 446 706 568 C 710 624 694 678 666 716"
+            fill="none" stroke="#CCFBF1" stroke-opacity="0.40" stroke-width="8" stroke-linecap="round" filter="url(#caustic-blur)"/>
+
+      <!-- Bottom-inner glass thickness rim -->
+      <path d="M 412 764 C 446 792 478 802 512 802 C 546 802 578 792 612 764"
+            fill="none" stroke="#FEF9C3" stroke-opacity="0.62" stroke-width="6" stroke-linecap="round" filter="url(#caustic-blur)"/>
+    </g>
+
+    <!-- Outer crisp glass refraction rim stroke (clean round join at apex) -->
+    <use href="#droplet-shape" fill="none" stroke="url(#droplet-rim)" stroke-width="4.5" stroke-linejoin="round"/>
+  </g>
+</svg>
