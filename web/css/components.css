@@ -93,7 +93,7 @@
 .pill .x:hover { background: color-mix(in srgb, var(--hue) 22%, transparent); }
 .tag-add { height: 20px; border-radius: var(--r-pill); padding: 0 var(--s2); color: var(--ink-faint); font-size: var(--fs-caption); display: inline-flex; align-items: center; gap: 4px; transition: background var(--t-fast) var(--ease); }
 .tag-add:hover { background: var(--hover); color: var(--ink); }
-.tag-add input { width: 64px; font-size: var(--fs-caption); color: var(--ink); caret-color: var(--accent); }
+.tag-add input { width: 64px; field-sizing: content; min-width: 64px; max-width: 180px; font-size: var(--fs-caption); color: var(--ink); caret-color: var(--accent); }
 
 .backlinks { margin-top: var(--s8); }
 .backlinks h3 { margin: 0; height: 28px; display: flex; align-items: center; font-size: var(--fs-caption); font-weight: var(--fw-medium); color: var(--ink-faint); }
