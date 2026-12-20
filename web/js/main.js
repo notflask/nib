@@ -33,6 +33,7 @@ import { selftestPreviewPower } from "./preview-power.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
 import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcons } from "./glyphs.js";
+import { COLORS, notebookColor, notebookColorId, setNotebookColor, renameNotebookColors, tagColor, tagColorId, setTagColor } from "./colors.js";
 import { editTheme } from "./theme-editor.js";
 import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
@@ -82,6 +83,14 @@ const upsert = (m) => {
   if (S.query.trim()) void applyFilter(S.query);
 };
 const tagHue = (tag) => [...tag].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5;
+/** CSS color of a tag: the one the user picked, else one of five derived from the name. */
+const tagCss = (tag) => tagColor(tag, `var(--tag-${tagHue(tag)})`);
+/** Notebook icon, tinted when the user picked a color. */
+const nbIcon = (folder, size, fallback = "notebook") => {
+  const svg = icon(notebookIcon(folder) || fallback, size);
+  const c = notebookColor(folder);
+  return c ? `<span class="nb-tint" style="color:${c}">${svg}</span>` : svg;
+};
 
 function relTime(ms) {
   const d = Date.now() - ms;
@@ -184,6 +193,7 @@ async function changeFolder(from, to) {
   if (from) {
     await org.renamed(from, to);
     renameNotebookIcons(from, to);
+    renameNotebookColors(from, to);
     for (const key of Object.keys(S.fold)) {
       if (!key.startsWith("nb:") || !within(key.slice(3), from)) continue;
       if (to) S.fold["nb:" + to + key.slice(3 + from.length)] = S.fold[key];
@@ -208,7 +218,7 @@ async function changeFolder(from, to) {
 
 function folderChoices(run) {
   return S.folders.map(f => ({
-    label: leaf(f), indent: f.split("/").length - 1, icon: icon(notebookIcon(f) || "notebook", 15),
+    label: leaf(f), indent: f.split("/").length - 1, icon: nbIcon(f, 15),
     run: () => run(f), path: f,
   }));
 }
@@ -303,7 +313,7 @@ function navRow({ key, label, glyph, count, unread, indent = 0, branch = false }
   const pill = key.startsWith("tag:") && c.tagDisplay === "pill";
   const toggle = branch ? `<span class="tree-fold" aria-expanded="${!S.fold[key]}">${icon("chevronDown", 14)}</span>` : "";
   const mark = pill || (book && !c.showIcons) ? "" : `<span class="glyph">${glyph}</span>`;
-  const name = pill ? `<span class="pill" style="--hue:var(--tag-${tagHue(label)})">${esc(label)}</span>` : esc(label);
+  const name = pill ? `<span class="pill" style="--hue:${tagCss(label)}">${esc(label)}</span>` : esc(label);
   return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="--depth:${indent}">
     ${toggle}${mark}<span class="label">${name}</span>${unread ? dot() : ""}${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
 }
@@ -370,7 +380,7 @@ function renderNav() {
       const unread = unreadFolders(live);
       for (const { folder, name, count, branch, indent } of notebookTree()) {
         if (hiddenByFold(folder)) continue;
-        h += navRow({ key: "nb:" + folder, unread: unread.has(folder), label: name, glyph: icon(notebookIcon(folder) || "notebook"), count, branch, indent });
+        h += navRow({ key: "nb:" + folder, unread: unread.has(folder), label: name, glyph: nbIcon(folder), count, branch, indent });
       }
     }
   }
@@ -386,7 +396,7 @@ function renderNav() {
     h += secHead("tag", tx("Tags"));
     if (!S.fold.tag) {
       for (const { tag, count, hue } of vaultTags()) {
-        h += navRow({ key: "tag:" + tag, label: tag, glyph: `<span class="dot" style="--hue:var(--tag-${hue})"></span>`, count });
+        h += navRow({ key: "tag:" + tag, label: tag, glyph: `<span class="dot" style="--hue:${tagCss(tag)}"></span>`, count });
       }
     }
   }
@@ -412,11 +422,11 @@ function noteRow(n, preview = false) {
   const stamp = c.rowTime === "absolute" ? new Date(time).toLocaleDateString(locale()) : relTime(time);
   const tasks = c.rowTasks && n.tasksTotal
     ? `<span class="row-tasks">${icon("tasks", 14)}<span class="bar"><i style="width:${Math.round(n.tasksDone / n.tasksTotal * 100)}%"></i></span><span>${n.tasksDone} / ${n.tasksTotal}</span></span>` : "";
-  const tags = c.rowTags ? n.tags.slice(0, 3).map(t => `<span class="pill" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}</span>`).join("") + (n.tags.length > 3 ? `<span class="row-more">+${n.tags.length - 3}</span>` : "") : "";
+  const tags = c.rowTags ? n.tags.slice(0, 3).map(t => `<span class="pill" style="--hue:${tagCss(t)}">${esc(t)}</span>`).join("") + (n.tags.length > 3 ? `<span class="row-more">+${n.tags.length - 3}</span>` : "") : "";
   const info = (c.rowTime === "hidden" ? "" : `<span class="row-time">${stamp}</span>`) + tasks + tags;
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
-    ${c.rowPath ? `<div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
+    ${c.rowPath ? `<div class="row-top">${nbIcon(n.folder, 14, n.folder ? "notebook" : "notes")}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
     <div class="row-title">${n.unread && !n.trashed ? dot() : ""}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
@@ -457,11 +467,11 @@ function renderChrome() {
 }
 
 function renderMeta(m) {
-  const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
+  const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:${tagCss(t)}">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
   org.hideTags();
   $("meta").hidden = !settings.get().showMeta;
   $("meta").innerHTML = `
-    <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
+    <button class="meta-btn" id="folder-btn">${nbIcon(m.folder, 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
     <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="${tx("Add tag")}" placeholder="${tx("Add tag")}" spellcheck="false" autocomplete="off"></label>`;
@@ -521,6 +531,30 @@ function showMenu(anchor, items, opts = {}) {
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
   (m.querySelector("input") || m.querySelector(".checked") || m.querySelector(".menu-item"))?.focus({ preventScroll: true });
+}
+
+/** Popover with the color swatches; `kind` is "nb" (notebook icon) or "tag". Picking one stores it, "Default" clears it. */
+function openColorPicker(anchor, kind, key) {
+  closeMenu();
+  const cur = kind === "nb" ? notebookColorId(key) : tagColorId(key);
+  const m = document.createElement("div");
+  m.className = "menu color-picker";
+  m.id = "menu";
+  m.innerHTML = `<div class="menu-head">${esc(tx("Color"))}</div><div class="cp-grid">${COLORS.map((c) => `<button class="cp-btn" data-id="${c.id}" aria-label="${esc(tx(c.name))}" title="${esc(tx(c.name))}" aria-pressed="${cur === c.id}" style="--c:${c.css}"><span></span></button>`).join("")}</div>`
+    + `<div class="menu-sep"></div><button class="menu-item cp-reset" data-id=""><span class="m-icon">${icon("restore", 17)}</span><span class="m-label">${tx("Default color")}</span></button>`;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(12, Math.min(r.left, innerWidth - m.offsetWidth - 12)) + "px";
+  m.style.top = Math.max(12, Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 12)) + "px";
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    if (kind === "nb") setNotebookColor(key, b.dataset.id || null); else setTagColor(key, b.dataset.id || null);
+    closeMenu();
+    renderNav(); renderList();
+    const cm = byId(S.current);
+    if (cm) renderMeta(cm);
+  });
 }
 
 /** Popover with all notebook icons, grouped. Picking one stores it for the notebook. */
@@ -599,7 +633,7 @@ function folderMenu(anchor) {
   const m = byId(S.current);
   const items = [{ label: PALETTE_TEXT.rootNotebook, icon: icon("notes", 15), checked: m.folder === "", run: () => moveTo("") }];
   for (const nb of notebookTree()) {
-    items.push({ label: nb.name, indent: nb.indent, icon: icon(notebookIcon(nb.folder) || "notebook", 15), checked: m.folder === nb.folder, run: () => moveTo(nb.folder) });
+    items.push({ label: nb.name, indent: nb.indent, icon: nbIcon(nb.folder, 15), checked: m.folder === nb.folder, run: () => moveTo(nb.folder) });
   }
   items.push({ sep: true }, { input: tx("New notebook…"), onSubmit: (v) => moveTo(v) });
   showMenu(anchor, items);
@@ -776,8 +810,10 @@ function onEdit() {
   S.timer = setTimeout(flush, 700);
 }
 
-async function showFirstOrEmpty() {
-  const first = visible()[0];
+/** Opens the note at position `at` of the list (clamped), the first one by default. */
+async function showFirstOrEmpty(at = 0) {
+  const list = visible();
+  const first = list[Math.max(0, Math.min(at, list.length - 1))];
   if (first) await openNote(first.id, { push: false });
   else { S.current = null; showEmpty(true); renderList(); renderChrome(); }
 }
@@ -841,9 +877,10 @@ async function toggleTrash() {
   if (!m) return;
   await flush();
   const wasTrashed = m.trashed;
+  const at = visible().findIndex((n) => n.id === m.id);   // the neighbour takes its place, the list does not jump to the top
   if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; await offerCleanup(m.id); }
   await refreshAll();
-  await showFirstOrEmpty();
+  await showFirstOrEmpty(at);
   if (wasTrashed) toast(tx("Note restored"), { icon: "restore" });
   else toast(tx("Moved to Trash"), { icon: "trash", action: { label: tx("Undo"), run: undoTrash } });
 }
@@ -2277,7 +2314,18 @@ function wire() {
     showMenu(b, [
       ...manageItems(b, f),
       { label: tx("Change icon…"), icon: icon("sparkles", 16), run: () => openIconPicker(b, f) },
+      { label: tx("Change color…"), icon: icon("palette", 16), run: () => openColorPicker(b, "nb", f) },
       notebookIcon(f) && { label: tx("Default icon"), icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); renderList(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
+    ].filter(Boolean));
+  });
+  $("nav").addEventListener("contextmenu", (e) => {
+    const b = e.target.closest("[data-nav^='tag:']");
+    if (!b) return;
+    e.preventDefault();
+    const t = b.dataset.nav.slice(4);
+    showMenu(b, [
+      { label: tx("Change color…"), icon: icon("palette", 16), run: () => openColorPicker(b, "tag", t) },
+      tagColorId(t) && { label: tx("Default color"), icon: icon("restore", 16), run: () => { setTagColor(t, null); renderNav(); renderList(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
     ].filter(Boolean));
   });
   $("nav").addEventListener("click", async (e) => {
@@ -2641,7 +2689,7 @@ async function tagMenu(anchor = "btn-tags") {
   const used = new Map(tags.map(t => [t.tag, t.count]));
   const mine = byId(m.id).tags;
   const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
-  const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
+  const dot = (t) => `<span class="dot" style="--hue:${tagCss(t)}"></span>`;
   showMenu($(anchor), [
     { input: tx("Add a tag…"), onSubmit: (v) => set([...mine, ...v.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)]) },
     ...(mine.length ? [{ head: tx("On this note") }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
@@ -2978,6 +3026,35 @@ async function selftest() {
   await pickNav("all");
   check("after trashing, a live note is selected", S.current == null || !byId(S.current)?.trashed);
   check("restore brings it back", !byId(id).trashed);
+  {
+    const folder = S.folders[0], tag = vaultTags()[0]?.tag;
+    if (folder && tag) {
+      setNotebookColor(folder, "rose"); setTagColor(tag, "green");
+      renderNav();
+      check("notebook icon takes the chosen color", !!document.querySelector(`[data-nav="nb:${CSS.escape(folder)}"] .nb-tint`)?.style.color.includes("--tag-4"));
+      check("tag dot takes the chosen color", document.querySelector(`[data-nav="tag:${CSS.escape(tag)}"] .dot`)?.style.getPropertyValue("--hue") === "var(--tag-1)");
+      openColorPicker(document.querySelector(`[data-nav="nb:${CSS.escape(folder)}"]`), "nb", folder);
+      check("color picker shows the swatches and marks the current one", document.querySelectorAll("#menu .cp-btn").length === COLORS.length && document.querySelector('#menu .cp-btn[aria-pressed="true"]')?.dataset.id === "rose");
+      closeMenu();
+      setNotebookColor(folder, null); setTagColor(tag, null);
+      renderNav();
+      check("default color restores the automatic one", !document.querySelector(`[data-nav="nb:${CSS.escape(folder)}"] .nb-tint`));
+    }
+  }
+  {
+    await pickNav("all");
+    const list = visible();
+    if (list.length > 4) {
+      const target = list[2], neighbour = list[3];
+      await openNote(target.id);
+      await toggleTrash();
+      check("trashing a note opens its neighbour, not the first note", S.current === neighbour.id);
+      await pickNav("trash");
+      await openNote(target.id);
+      await toggleTrash();
+      await pickNav("all");
+    }
+  }
   await openNote(id);
   // notebook icon picker
   const nbRow = document.querySelector("[data-nav^='nb:']");

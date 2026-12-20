@@ -1154,5 +1154,16 @@ export default {
   "sync-ui.nibAutoHint": "Speichert Notizen auf dem Nib-Server statt in Google Drive. Google Drive hat Vorrang, solange es verbunden ist.",
   "sync-ui.googleAdopted": "Angemeldet. Google Drive ist verbunden.",
   "sync-ui.googleUnreadable": "Angemeldet, aber der gespeicherte Google-Zugang passt nicht zu diesem Passwort. Verbinde Google neu.",
-  "sync-ui.googleShared": "Über dein Nib-Konto geteilt. Wenn du dich hier bei Google abmeldest, werden alle deine Geräte getrennt."
+  "sync-ui.googleShared": "Über dein Nib-Konto geteilt. Wenn du dich hier bei Google abmeldest, werden alle deine Geräte getrennt.",
+  "ui.blue_yjmmvv": "Blau",
+  "ui.green_3fwna6": "Grün",
+  "ui.amber_3effng": "Bernstein",
+  "ui.violet_1g48wvc": "Violett",
+  "ui.rose_yjytla": "Rosé",
+  "ui.red_376mja": "Rot",
+  "ui.accent_152td4r": "Akzent",
+  "ui.gray_yjkenc": "Grau",
+  "ui.color_3ig73s": "Farbe",
+  "ui.default_color_1tp9h6b": "Standardfarbe",
+  "ui.change_color_1f86uw": "Farbe ändern…",
 };

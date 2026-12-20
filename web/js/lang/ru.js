@@ -1168,5 +1168,16 @@ export default {
   "sync-ui.nibAutoHint": "Хранит заметки на сервере Nib вместо Google Drive. Google Drive приоритетнее, пока подключён.",
   "sync-ui.googleAdopted": "Вы вошли. Google Drive подключён.",
   "sync-ui.googleUnreadable": "Вы вошли, но сохранённый доступ к Google не подходит к этому паролю. Подключите Google заново.",
-  "sync-ui.googleShared": "Общий доступ через ваш аккаунт Nib. Выход из Google здесь отключит все ваши устройства."
+  "sync-ui.googleShared": "Общий доступ через ваш аккаунт Nib. Выход из Google здесь отключит все ваши устройства.",
+  "ui.blue_yjmmvv": "Синий",
+  "ui.green_3fwna6": "Зелёный",
+  "ui.amber_3effng": "Янтарный",
+  "ui.violet_1g48wvc": "Фиолетовый",
+  "ui.rose_yjytla": "Розовый",
+  "ui.red_376mja": "Красный",
+  "ui.accent_152td4r": "Акцент",
+  "ui.gray_yjkenc": "Серый",
+  "ui.color_3ig73s": "Цвет",
+  "ui.default_color_1tp9h6b": "Цвет по умолчанию",
+  "ui.change_color_1f86uw": "Изменить цвет…",
 };

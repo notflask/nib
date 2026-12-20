@@ -149,7 +149,7 @@
 .palette-foot[hidden] { display: none; }
 .p-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .p-hint-keys { display: inline-flex; align-items: center; gap: 3px; }
-.palette kbd { min-width: 20px; height: 20px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-xs); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline-strong); font-family: var(--font-ui); font-size: var(--fs-micro); font-weight: var(--fw-medium); color: var(--ink-soft); line-height: 1; }
+.palette kbd { display: inline-grid; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(-6px) scale(0.985); } }
@@ -288,7 +288,7 @@
 .s-empty { padding: var(--s10) 0; text-align: center; color: var(--ink-faint); font-size: var(--fs-label); }
 .s-value { font-size: var(--fs-body); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .keys { display: inline-flex; gap: 4px; }
-.keys kbd { min-width: 26px; height: 26px; padding: 0 7px; display: grid; place-items: center; border-radius: 6px; background: var(--sunken); box-shadow: 0 0 0 1px var(--hairline); font: 500 12px var(--font-ui); color: var(--ink-soft); }
+.keys kbd { padding: 0 7px; }
 .btn.quiet { height: 32px; padding: 0 var(--s4); background: var(--sunken); box-shadow: 0 0 0 1px var(--hairline); color: var(--ink); }
 .btn.quiet:hover { background: var(--hover); }
 .btn.quiet.danger { background: var(--accent); color: var(--ink-on-accent); box-shadow: none; }
@@ -345,8 +345,9 @@
 .dd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-head { padding: var(--s2) var(--s3) var(--s1); font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--ink-faint); letter-spacing: 0.02em; }
 .menu-item.checked { background: var(--accent-soft); }
-.s-row.sub { min-height: 52px; padding-left: var(--s5); border-left: 2px solid var(--hairline-strong); margin-left: 2px; }
-.s-row.sub .s-label { font-size: var(--fs-body); color: var(--ink-soft); }
+.s-row.sub { min-height: 52px; padding-left: var(--s2); }
+.s-row.sub .s-label::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--s3) 0 var(--s2); border-radius: 50%; background: var(--ink-faint); opacity: 0.7; }
+.s-row.sub .s-label { display: flex; align-items: center; font-size: var(--fs-body); color: var(--ink-soft); }
 .theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); padding-top: var(--s1); }
 .theme-card { display: flex; flex-direction: column; gap: var(--s2); text-align: left; border-radius: var(--r-lg); padding: 5px 5px var(--s2); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); transition: box-shadow var(--t-fast) var(--ease), transform 90ms var(--ease), background var(--t-fast) var(--ease); }
 .theme-card:hover { background: var(--hover); }
@@ -450,8 +451,8 @@
 
 /* Hotkey recorder */
 .hk { display: inline-flex; align-items: center; gap: var(--s1); }
-.hk-btn { min-width: 96px; height: 30px; padding: 0 var(--s3); display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: var(--r-md); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink-soft); transition: box-shadow var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
-.hk-btn:hover { background: var(--hover); }
+.hk-btn { min-width: 96px; height: 32px; padding: 0 var(--s2); display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; border-radius: var(--r-md); background: transparent; box-shadow: inset 0 0 0 1px transparent; color: var(--ink-soft); transition: box-shadow var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.hk-btn:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hairline); }
 .hk-btn.rec { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent-line); }
 .hk-reset { width: 28px; height: 28px; color: var(--ink-faint); }
 
@@ -656,3 +657,24 @@ body:has(.pr-root) #zone-badge { display: none; }
 }
 .menu .menu-item:hover kbd, .menu .menu-item:focus-visible kbd { color: var(--ink); }
 .hint-btn kbd { margin-left: 8px; }
+
+/* Every <kbd> that has no context rule of its own gets the same keycap, so no shortcut shows up as bare text. */
+kbd {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px;
+  font: var(--fw-medium) var(--fs-micro)/1 var(--font-ui); color: var(--ink-soft); letter-spacing: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 4%, transparent));
+  box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.hk-btn kbd { min-width: 24px; height: 24px; font-size: 12px; }
+.hk-btn.rec { color: var(--accent); }
+.s-row kbd, .keys kbd { height: 24px; min-width: 24px; font-size: 12px; }
+
+/* Color picker for notebooks and tags */
+.nb-tint { display: inline-flex; }
+.cp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s1); padding: var(--s1) var(--s2) var(--s2); }
+.cp-btn { height: 36px; border-radius: var(--r-md); display: grid; place-items: center; transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+.cp-btn span { width: 18px; height: 18px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 18%, transparent); transition: box-shadow var(--t-fast) var(--ease); }
+.cp-btn:hover { background: var(--hover); }
+.cp-btn:active { transform: scale(0.92); }
+.cp-btn[aria-pressed="true"] span { box-shadow: 0 0 0 2px var(--surface, var(--raised)), 0 0 0 4px var(--c); }
+.cp-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

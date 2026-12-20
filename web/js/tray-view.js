@@ -31,8 +31,11 @@ export const keys = (mac) => (mac
   ? { new: "⌘N", settings: "⌘,", quit: "⌘Q" }
   : { new: "Ctrl+N", settings: "Ctrl+,", quit: "Ctrl+Q" });
 
+/** One keycap per key, like everywhere else in the app. */
+const caps = (combo, mac) => `<kbd data-keys="${combo.replace(/"/g, "")}">${(mac ? [...combo] : combo.split("+")).map((c) => `<i>${c.replace(/[<&]/g, "")}</i>`).join("")}</kbd>`;
+
 export function render(root, s, mac = true) {
-  const k = keys(mac);
+  const k = { new: caps(keys(mac).new, mac), settings: caps(keys(mac).settings, mac), quit: caps(keys(mac).quit, mac) };
   const dot = s.mcpRunning ? "on" : "off";
   const line = s.mcpRunning ? TEXT.running : TEXT.stopped;
   root.innerHTML = `
@@ -48,10 +51,10 @@ export function render(root, s, mac = true) {
     </div>
     <hr>
     <button class="tray-row" data-act="open" role="menuitem"><span>${TEXT.open}</span></button>
-    <button class="tray-row" data-act="new" role="menuitem"><span>${TEXT.newNote}</span><kbd>${k.new}</kbd></button>
-    <button class="tray-row" data-act="settings" role="menuitem"><span>${TEXT.settings}</span><kbd>${k.settings}</kbd></button>
+    <button class="tray-row" data-act="new" role="menuitem"><span>${TEXT.newNote}</span>${k.new}</button>
+    <button class="tray-row" data-act="settings" role="menuitem"><span>${TEXT.settings}</span>${k.settings}</button>
     <hr>
-    <button class="tray-row" data-act="quit" role="menuitem"><span>${TEXT.quit}</span><kbd>${k.quit}</kbd></button>`;
+    <button class="tray-row" data-act="quit" role="menuitem"><span>${TEXT.quit}</span>${k.quit}</button>`;
 }
 
 export const copiedIcon = ICON.check;
@@ -65,7 +68,7 @@ export function selftestTray(check) {
   check("tray popup renders all rows", ["agents", "copy", "open", "new", "settings", "quit"].every((a) => acts.includes(a)));
   check("tray popup status line says running", host.querySelector(".tray-status").textContent.includes(TEXT.running) && host.querySelector(".tray-dot.on"));
   check("tray popup version block", host.querySelector("dl").textContent.includes("9.9.9") && host.querySelector("dl").textContent.includes("127.0.0.1:4242"));
-  check("tray popup shows logo and shortcuts", !!host.querySelector(".tray-logo svg") && host.querySelector('[data-act="quit"] kbd').textContent === "⌘Q");
+  check("tray popup shows logo and shortcuts", !!host.querySelector(".tray-logo svg") && host.querySelector('[data-act="quit"] kbd').dataset.keys === "⌘Q" && host.querySelectorAll('[data-act="quit"] kbd i').length === 2);
   render(host, { version: "1", mcpRunning: false, port: null, address: null, diagnostics: "" }, false);
-  check("tray popup stopped state", host.querySelector(".tray-status").textContent.includes(TEXT.stopped) && !!host.querySelector(".tray-dot.off") && host.querySelector('[data-act="new"] kbd').textContent === "Ctrl+N");
+  check("tray popup stopped state", host.querySelector(".tray-status").textContent.includes(TEXT.stopped) && !!host.querySelector(".tray-dot.off") && host.querySelector('[data-act="new"] kbd').dataset.keys === "Ctrl+N");
 }

@@ -1168,5 +1168,16 @@ export default {
   "sync-ui.nibAutoHint": "Зберігає нотатки на сервері Nib замість Google Drive. Google Drive має пріоритет, поки підключений.",
   "sync-ui.googleAdopted": "Ви увійшли. Google Drive підключено.",
   "sync-ui.googleUnreadable": "Ви увійшли, але збережений доступ до Google не відповідає цьому паролю. Підключіть Google знову.",
-  "sync-ui.googleShared": "Спільне через ваш обліковий запис Nib. Вихід із Google тут від’єднає всі ваші пристрої."
+  "sync-ui.googleShared": "Спільне через ваш обліковий запис Nib. Вихід із Google тут від’єднає всі ваші пристрої.",
+  "ui.blue_yjmmvv": "Синій",
+  "ui.green_3fwna6": "Зелений",
+  "ui.amber_3effng": "Бурштиновий",
+  "ui.violet_1g48wvc": "Фіолетовий",
+  "ui.rose_yjytla": "Рожевий",
+  "ui.red_376mja": "Червоний",
+  "ui.accent_152td4r": "Акцент",
+  "ui.gray_yjkenc": "Сірий",
+  "ui.color_3ig73s": "Колір",
+  "ui.default_color_1tp9h6b": "Колір за замовчуванням",
+  "ui.change_color_1f86uw": "Змінити колір…",
 };

@@ -2,7 +2,7 @@
 // `.nib/config.json`, which the sync engine carries to the other devices (last writer wins).
 import { invoke } from "@tauri-apps/api/core";
 
-const KEYS = ["settings.v1", "hotkeys.v1", "themes.custom.v1", "nbicons.v1", "extensions.enabled", "ext.settings.v1"];
+const KEYS = ["settings.v1", "hotkeys.v1", "themes.custom.v1", "nbicons.v1", "nbcolors.v1", "tagcolors.v1", "extensions.enabled", "ext.settings.v1"];
 const META = "cfgsync.v1"; // { hash, updated } of the last state this device pushed or applied
 
 const PLUGINS = "plugins.settings"; // { pluginId: { key: value } }; only values, never plugin code or permissions
