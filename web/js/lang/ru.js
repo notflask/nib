@@ -1090,5 +1090,7 @@ export default {
   "ext-defs.spNormal": "Обычный",
   "ext-defs.spRoomy": "Широкий",
   "ext-plot.exports": "Кнопки копирования и сохранения",
-  "ext-plot.readout": "Координаты курсора"
+  "ext-plot.readout": "Координаты курсора",
+  "ui.interface_1qwqfvk": "Интерфейс",
+  "ui.vaults_sync_1er14tp": "Хранилища и синхронизация"
 };

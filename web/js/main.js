@@ -1405,7 +1405,7 @@ async function runPalette(i, action = "default") {
 // ── Settings window ───────────────────────────────────────
 const CATS = [
   { id: "general", label: N("General"), icon: "gear" },
-  { id: "appearance", label: N("Appearance"), icon: "sidebar" },
+  { id: "appearance", label: N("Interface"), icon: "sidebar" },
   { id: "themes", label: N("Themes"), icon: "palette" },
   { id: "fonts", label: N("Fonts"), icon: "type" },
   { id: "editor", label: N("Editor"), icon: "edit" },
@@ -1421,6 +1421,14 @@ const CATS = [
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
   { id: "about", label: N("About"), icon: "info" },
 ];
+// Related pages share one sidebar entry and switch through tabs at the top of the page.
+const GROUPS = [
+  { id: "look", label: N("Appearance"), icon: "palette", cats: ["appearance", "themes", "fonts", "editor", "preview"] },
+  { id: "data", label: N("Vaults & Sync"), icon: "cloud", cats: ["vaults", "sync", "files", "backup"] },
+];
+const groupOf = (cat) => GROUPS.find((g) => g.cats.includes(cat));
+const lastInGroup = (g) => { try { const m = JSON.parse(localStorage.getItem("pref.group.v1") || "{}"); return g.cats.includes(m[g.id]) ? m[g.id] : g.cats[0]; } catch { return g.cats[0]; } };
+const rememberInGroup = (cat) => { const g = groupOf(cat); if (!g) return; try { const m = JSON.parse(localStorage.getItem("pref.group.v1") || "{}"); m[g.id] = cat; localStorage.setItem("pref.group.v1", JSON.stringify(m)); } catch {} };
 const MOD = isMac ? "⌘" : "Ctrl+";
 // Editable shortcuts. "Mod" is Cmd on macOS and Ctrl elsewhere. Overrides live in localStorage.
 const readJson = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
@@ -1622,7 +1630,16 @@ function rowHtml(r0, cur) {
 
 function renderCats() {
   const searching = PREF.q.trim() !== "";
-  $("pref-cats").innerHTML = CATS.map((c) => `<button class="pref-cat" role="tab" data-cat="${c.id}" aria-selected="${!searching && c.id === PREF.cat}">${icon(c.icon, 22)}<span>${esc(tx(c.label))}</span></button>`).join("");
+  const cur = groupOf(PREF.cat);
+  $("pref-cats").innerHTML = CATS.map((c) => {
+    const g = groupOf(c.id);
+    if (g && g.cats[0] !== c.id && CATS.some((x) => x.id === g.cats[0])) return "";   // one entry per group, at its first page's place
+    if (g) return `<button class="pref-cat" role="tab" data-cat="${lastInGroup(g)}" aria-selected="${!searching && cur === g}">${icon(g.icon, 22)}<span>${esc(tx(g.label))}</span></button>`;
+    return `<button class="pref-cat" role="tab" data-cat="${c.id}" aria-selected="${!searching && c.id === PREF.cat}">${icon(c.icon, 22)}<span>${esc(tx(c.label))}</span></button>`;
+  }).join("");
+  const tabs = $("pref-tabs"), g = !searching && cur;
+  tabs.hidden = !g;
+  tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
   $("pref-cats").querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
@@ -1652,7 +1669,7 @@ function renderSettings({ animate = false } = {}) {
         }).join("")
       : `<div class="s-empty">${esc(tx("Nothing matches “{q}”.", { q: PREF.q.trim() }))}</div>`;
   } else {
-    title = tx(catOf(PREF.cat).label);
+    title = tx((groupOf(PREF.cat) || catOf(PREF.cat)).label);
     html = ROWS.filter((r) => r.cat === PREF.cat && (!r.when || r.when(cur))).map((r) => rowHtml(r, cur)).join("");
     if (PREF.cat === "appearance") {
       const sample = { folder: "Studio/Projects", title: "Planning the spring exhibition", pinned: true,
@@ -1702,6 +1719,7 @@ function setCat(id) {
   HK.recording = null; HK.error = "";
   PREF.cat = id; PREF.q = ""; $("pref-search").value = ""; PREF.detail = null;
   localStorage.setItem("pref.cat", id);
+  rememberInGroup(id);
   renderSettings({ animate: true });
 }
 
@@ -1772,13 +1790,15 @@ function wireSettings() {
   $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
   $("settings-close").onclick = closeSettings;
   $("pref-cats").addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (b) setCat(b.dataset.cat); });
+  $("pref-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (b) setCat(b.dataset.cat); });
   $("pref-cats").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const i = CATS.findIndex((c) => c.id === PREF.cat) + (e.key === "ArrowDown" ? 1 : -1);
-    const c = CATS[(i + CATS.length) % CATS.length];
-    setCat(c.id);
-    $("pref-cats").querySelector(`[data-cat="${c.id}"]`)?.focus();
+    const entries = [...$("pref-cats").querySelectorAll("[data-cat]")];
+    const at = entries.findIndex((b) => b.getAttribute("aria-selected") === "true");
+    const next = entries[(Math.max(at, 0) + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length];
+    setCat(next.dataset.cat);
+    $("pref-cats").querySelector('[aria-selected="true"]')?.focus();
   });
   $("pref-search").addEventListener("input", (e) => { PREF.q = e.target.value; renderSettings({ animate: false }); });
   $("pref-search").addEventListener("keydown", (e) => {
@@ -3020,7 +3040,7 @@ async function selftest() {
     const line = document.querySelector(".cm-line")?.getBoundingClientRect();
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
-  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === CATS.length);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === CATS.length - GROUPS.reduce((n, g) => n + g.cats.length - 1, 0));
   setCat("appearance");
   const original = Object.fromEntries(Object.keys(appearanceDefaults).map(k => [k, settings.get()[k]]));
   settings.set(appearanceDefaults);
@@ -3077,15 +3097,15 @@ async function selftest() {
     document.querySelector('[data-hk-reset="new"]').click(); await sleep(60);
     check("hotkey can be reset", HK.custom.new === undefined);
   }
-  document.querySelector('[data-cat="fonts"]').click();
+  setCat("fonts");
   await sleep(100);
-  check("category switch shows Fonts rows", $("pref-title").textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));
+  check("category switch shows Fonts rows", $("pref-title").textContent === "Appearance" && document.querySelector("#pref-tabs [aria-selected=true]")?.textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));
   const sl = document.querySelector('[data-slide="fontSize"]');
   sl.value = "19"; sl.dispatchEvent(new Event("input", { bubbles: true }));
   await sleep(100);
   check("slider applies live", settings.get().fontSize === 19 && getComputedStyle(document.documentElement).getPropertyValue("--editor-size").trim() === "19px");
   settings.set({ fontSize: 16 });
-  document.querySelector('[data-cat="fonts"]').click();
+  setCat("fonts");
   await sleep(100);
   check("fonts category has dropdowns + sample", document.querySelectorAll(".dd").length >= 8 && !!document.querySelector(".font-sample"));
   document.querySelector('[data-dd="editorFont"]').click();
@@ -3102,7 +3122,7 @@ async function selftest() {
   await sleep(50);
   check("custom font sanitised, input row appears", settings.get().editorCustom === "JetBrains Mono" && getComputedStyle(document.documentElement).getPropertyValue("--editor-font").startsWith('"JetBrains Mono"') && !!document.querySelector('[data-text="editorCustom"]'));
   settings.set({ editorFont: "geistmono", editorCustom: "", codeFont: "geistmono", ligatures: true, previewFont: "geist", previewSize: 17, uiFont: "geist", editorWeight: 400, previewWeight: 400 });
-  document.querySelector('[data-cat="themes"]').click();
+  setCat("themes");
   await sleep(100);
   {
     const paper = {

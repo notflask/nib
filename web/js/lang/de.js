@@ -1076,5 +1076,7 @@ export default {
   "ext-defs.spNormal": "Normal",
   "ext-defs.spRoomy": "Weit",
   "ext-plot.exports": "Kopieren- und Speichern-Knöpfe",
-  "ext-plot.readout": "Cursor-Koordinaten"
+  "ext-plot.readout": "Cursor-Koordinaten",
+  "ui.interface_1qwqfvk": "Oberfläche",
+  "ui.vaults_sync_1er14tp": "Vaults & Sync"
 };

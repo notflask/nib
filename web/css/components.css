@@ -534,3 +534,29 @@
 .ag-idle { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--ink-faint); }
 .agents-btn { padding-left: var(--s2); }
 .ag-setup { margin-left: var(--s2); }
+
+/* Settings: tempered glass. Mostly solid and calm, with a faint view of the app behind, a bright edge and a soft sheen.
+   data-glass="off" turns it into plain solid surfaces. */
+.sheet.pref {
+  --a-pref: 86%;
+  background:
+    linear-gradient(155deg, color-mix(in srgb, #fff 9%, transparent) 0%, transparent 38%, color-mix(in srgb, #000 6%, transparent) 100%),
+    color-mix(in srgb, var(--raised) var(--a-pref), transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  backdrop-filter: blur(22px) saturate(1.35);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent), inset 0 0 0 1px color-mix(in srgb, #fff 7%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 22%, transparent), 0 24px 64px var(--shadow-key), 0 3px 12px var(--shadow-ambient);
+}
+.sheet.pref .pref-nav { background: color-mix(in srgb, var(--sunken) 62%, transparent); border-right-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+.sheet.pref .pref-search { background: color-mix(in srgb, var(--paper-c) 62%, transparent); }
+.sheet.pref .segmented { background: color-mix(in srgb, var(--sunken) 68%, transparent); }
+.scrim:has(.pref) { background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+:root[data-glass="off"] .sheet.pref { --a-pref: 100%; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-glass="off"] .scrim:has(.pref) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Tabs of a grouped settings page */
+.pref-tabs { flex: none; display: flex; gap: 4px; padding: 0 var(--s8) var(--s3); overflow-x: auto; scrollbar-width: none; }
+.pref-tabs[hidden] { display: none; }
+.pref-tabs button { flex: none; height: 30px; padding: 0 var(--s4); border-radius: 999px; font-size: var(--fs-label); color: var(--ink-soft); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.pref-tabs button:hover { background: var(--hover); color: var(--ink); }
+.pref-tabs button[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: var(--fw-medium); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.pref-tabs button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
