@@ -266,8 +266,8 @@
 .pref-search:focus-within { box-shadow: 0 0 0 2px var(--accent-line); }
 .pref-search input { flex: 1; min-width: 0; font-size: var(--fs-label); color: var(--ink); caret-color: var(--accent); }
 .pref-search input::placeholder { color: var(--ink-faint); }
-.pref-cats { display: flex; flex-direction: column; gap: 2px; }
-.pref-cat { height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 var(--s3); border-radius: var(--r-md); font-size: var(--fs-label); color: var(--ink-soft); text-align: left; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.pref-cats { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(var(--s2) * -1); padding: 0 var(--s2); scrollbar-width: thin; }
+.pref-cat { flex: none; height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 var(--s3); border-radius: var(--r-md); font-size: var(--fs-label); color: var(--ink-soft); text-align: left; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .pref-cat svg { color: var(--ink-faint); flex: none; transition: color var(--t-fast) var(--ease); }
 .pref-cat:hover { background: var(--hover); color: var(--ink); }
 .pref-cat[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: var(--fw-medium); }

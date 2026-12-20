@@ -1523,7 +1523,7 @@ const ROWS = [
   { cat: "hotkeys", label: N("Restore defaults"), hint: N("Put every shortcut back to its original keys."), type: "hkreset" },
 
   { cat: "about", section: N("Nib") },
-  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.3" },
+  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.4" },
   { cat: "about", get label() { return OB_TEXT.settingsRowLabel; }, get hint() { return OB_TEXT.settingsRowHint; }, type: "welcome" },
 ];
 
@@ -1606,6 +1606,7 @@ function rowHtml(r0, cur) {
 function renderCats() {
   const searching = PREF.q.trim() !== "";
   $("pref-cats").innerHTML = CATS.map((c) => `<button class="pref-cat" role="tab" data-cat="${c.id}" aria-selected="${!searching && c.id === PREF.cat}">${icon(c.icon, 22)}<span>${esc(tx(c.label))}</span></button>`).join("");
+  $("pref-cats").querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
 function endPreview() {
