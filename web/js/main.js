@@ -992,7 +992,7 @@ const telescope = createTelescope({
   getEditor: () => editor, getCurrentNote: () => S.current, getMode: () => S.mode,
   getScroller: () => $("scroller"), getPreviewEl: () => $("preview"), getOutlineBtn: () => $("btn-outline"),
   getSettings: () => settings.get(), setTheme: theme => settings.set({ theme }),
-  applyAppearance, byId, openNote, openPalette, vaultTags, notebookTree, notes: () => S.notes,
+  applyAppearance, byId, openNote, openPalette, vaultTags, notebookTree, notes: () => S.notes.filter((n) => org.includesFolder(n.folder)),
 });
 
 function paletteItems(q, notesOnly = false) {
