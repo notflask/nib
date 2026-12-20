@@ -1,5 +1,5 @@
 // Runs inside the sandboxed plugin frame. Builds the plugin-facing API on top of postMessage.
-const __id = location.pathname.split("/")[1]; let __n = 0; const __p = new Map(); const __h = new Map(); const __ev = new Map(); let __settings = {};
+const __id = self.__PID || location.pathname.split("/")[1]; let __n = 0; const __p = new Map(); const __h = new Map(); const __ev = new Map(); let __settings = {};
 const __call = (m, a) => new Promise((res, rej) => { const i = ++__n; __p.set(i, { res, rej }); parent.postMessage({ __plugin: __id, i, m, a }, "*"); });
 addEventListener("message", (e) => {
   if (e.source !== parent) return; // only the app, never a sibling frame

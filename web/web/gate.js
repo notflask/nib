@@ -1,4 +1,5 @@
 // The login page of the web version, and the step after it: picking the vault. Everything else is the app itself.
+import { TEXT as PT, standalone, iosSafari, canInstall, install, onInstallChange } from "./pwa.js";
 import { i18nObject, setLanguage } from "../js/i18n.js";
 import * as acct from "./account.js";
 import { session, loadState, setGoogle, driveVaults, openVault } from "./backend.js";
@@ -35,6 +36,19 @@ function card(html) {
   return host;
 }
 
+function installHint(box) {
+  if (standalone()) return;
+  const draw = () => {
+    box.hidden = false; box.textContent = "";
+    if (canInstall()) {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "gate-btn", textContent: PT.installTitle });
+      b.onclick = () => install();
+      box.append(b);
+    } else if (iosSafari()) box.append(Object.assign(document.createElement("p"), { className: "gate-foot", textContent: PT.installTitle + ": " + PT.installIos }));
+    else box.hidden = true;
+  };
+  draw(); onInstallChange(draw);
+}
 export const done = () => { document.getElementById("gate")?.remove(); document.documentElement.classList.remove("gating"); };
 
 /** Resolves once a vault is open. `fresh` is what loadState() returned. */
@@ -57,7 +71,9 @@ function credentials(note = "") {
       <p class="gate-error" role="alert">${esc(note)}</p>
       <button class="gate-btn primary" type="submit">${esc(T.signIn)}</button>
     </form>
-    <p class="gate-foot">${esc(T.footer)}</p>`);
+    <p class="gate-foot">${esc(T.footer)}</p>
+    <div class="gate-install" hidden></div>`);
+  installHint(g.querySelector(".gate-install"));
   const form = g.querySelector("form"), err = g.querySelector(".gate-error"), btn = g.querySelector("button");
   form.email.focus();
   return new Promise((resolve) => {

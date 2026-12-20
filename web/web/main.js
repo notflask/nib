@@ -1,5 +1,6 @@
 // Entry point of the web version: sign in (if needed), open the vault, start syncing, then load the app itself.
-import { loadState, activeVaultName, openVault, startSync, session } from "./backend.js";
+import { loadState, activeVaultName, openVault, startSync, session, currentVault, flushVault } from "./backend.js";
+import { launchWork, watchLaunchFiles, watchUpdates, syncThemeColor, keepStorage, canInstall, install, TEXT as PT } from "./pwa.js";
 import { runGate, done } from "./gate.js";
 import { initMobile } from "./mobile.js";
 
@@ -18,8 +19,30 @@ const state = await loadState();
 if (!state.signedIn || !state.names.length) await runGate(state);
 else await openVault(await activeVaultName());
 if (!session.get()) await runGate(await loadState());   // the gate was dismissed without a session (cannot happen, but never start signed out)
+const launch = launchWork(currentVault());
+await flushVault();
+let loaded = false;
+watchLaunchFiles(currentVault, flushVault, () => loaded);
 done();
 await import("../js/main.js");
+loaded = true;
 startSync();
+syncThemeColor();
+keepStorage();
 
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+const { toast } = await import("../js/toast.js");
+if (launch.toast) toast(launch.toast);
+// the app wires its buttons while it starts: give it a moment
+if (launch.action) setTimeout(() => {
+  if (launch.action === "new") document.getElementById("btn-new")?.click();
+  else document.getElementById("filter")?.focus();
+}, 900);
+
+if ("serviceWorker" in navigator && isSecureContext) {
+  navigator.serviceWorker.register("/sw.js").then((reg) => watchUpdates(reg, toast)).catch(() => {});
+}
+// Offer the install once, a moment after the first sign-in on this device.
+if (canInstall() && !localStorage.getItem("nib.install.offered")) {
+  localStorage.setItem("nib.install.offered", "1");
+  setTimeout(() => toast(PT.installToast, { kind: "info", icon: "download", ms: 9000, action: { label: PT.install, run: install } }), 4000);
+}

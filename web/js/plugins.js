@@ -142,7 +142,8 @@ async function start(pl) {
   frame.style.cssText = "display:none";
   // The frame is served by the app's own `plugin:` scheme with a strict CSP (scripts only from itself, no network).
   // The Rust side refuses to serve main.js unless the plugin is enabled and approved.
-  frame.src = (/Windows/i.test(navigator.userAgent) ? "http://plugin.localhost/" : "plugin://localhost/") + encodeURIComponent(pl.id) + "/frame.html";
+  if (typeof __WEB__ !== "undefined" && __WEB__) frame.srcdoc = await invoke("plugins_frame", { id: pl.id }); // the browser build has no plugin: scheme
+  else frame.src = (/Windows/i.test(navigator.userAgent) ? "http://plugin.localhost/" : "plugin://localhost/") + encodeURIComponent(pl.id) + "/frame.html";
   const rt = { pl, frame, events: new Set() };
   rt.bridge = bridgeFor(pl, rt);
   P.runtimes.set(pl.id, rt);

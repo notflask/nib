@@ -3,7 +3,8 @@ const CACHE = "nib-web-__VERSION__";
 const SHELL = __SHELL__;
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // No skipWaiting here: the app shows "A new version is ready" and asks for it, so an update never swaps files under an open note.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

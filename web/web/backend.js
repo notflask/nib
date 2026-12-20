@@ -6,6 +6,8 @@ import { IdbStore, meta, wipeAll } from "./store.js";
 import * as acct from "./account.js";
 import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
 import { emit } from "./tauri-event.js";
+import * as exporter from "./export.js";
+import * as pw from "./plugins-web.js";
 
 const SESSION = "nib.session.v1";
 export const session = {
@@ -60,6 +62,8 @@ export async function openVault(name) {
   return B.vault;
 }
 
+export const currentVault = () => B.vault;
+export const flushVault = () => B.vault?.flush();
 export const activeVaultName = async () => { const a = await meta.get("active"); return B.names.includes(a) ? a : B.names[0] || null; };
 
 export async function signOutEverywhere() {
@@ -219,7 +223,13 @@ const handlers = {
   take_note_link: () => null,
   history: () => [],
   backup: () => fail(NOT_ON_WEB),
-  export_notes: () => fail(NOT_ON_WEB),
+  export_notes: async ({ id, folder, html }) => {
+    const v = V();
+    const files = await exporter.build(v, { id: id ?? null, folder: folder ?? null, html: !!html });
+    if (!files.length) fail("There is nothing to export.");
+    const label = id != null ? v.notes[id].title : folder || v.name;
+    return exporter.deliver(files, label);
+  },
   open_draft: () => fail(NOT_ON_WEB),
   publish_draft: () => fail(NOT_ON_WEB),
   log: ({ msg }) => console.log("[ui]", msg),
@@ -228,10 +238,15 @@ const handlers = {
   // — agents and plugins are desktop features
   agents_connected: () => [], agents_activity: () => [], agents_detect: () => [], activity_log: () => [],
   agents_info: () => ({}), agents_get_config: () => ({ readOnly: false, agents: [] }), agents_set_config: () => null, agents_install: () => fail(NOT_ON_WEB),
-  plugins_list: () => [], plugins_dir: () => "", plugins_settings_get: () => ({}), plugins_settings_set: () => null,
-  plugins_storage_get: () => null, plugins_storage_set: () => null, plugins_storage_delete: () => null,
-  plugins_set_state: () => null, plugins_proc_start: () => fail(NOT_ON_WEB), plugins_proc_stop: () => null, plugins_proc_call: () => fail(NOT_ON_WEB),
-  plugins_scaffold: () => fail(NOT_ON_WEB), plugins_fetch: () => fail(NOT_ON_WEB),
+  plugins_list: () => pw.list(), plugins_dir: () => "",
+  plugins_settings_get: (a) => pw.settingsGet(a), plugins_settings_set: (a) => pw.settingsSet(a),
+  plugins_storage_get: (a) => pw.storage(a), plugins_storage_set: (a) => pw.storage(a, { value: a.value }), plugins_storage_delete: (a) => pw.storage(a, { del: true }),
+  plugins_set_state: (a) => pw.setState(a).then(() => null),
+  plugins_proc_start: () => fail(NOT_ON_WEB), plugins_proc_stop: () => null, plugins_proc_call: () => fail(NOT_ON_WEB),
+  plugins_scaffold: (a) => pw.scaffold(a), plugins_fetch: (a) => pw.fetchFor(a),
+  plugins_examples: () => pw.EXAMPLES.map((e) => ({ id: e.id, ...JSON.parse(e.files["plugin.json"]) })).map(({ id, name, description }) => ({ id, name, description })),
+  plugins_install_example: ({ id }) => { const e = pw.EXAMPLES.find((x) => x.id === id) || fail("unknown example"); return pw.install(e.id, e.files).then(() => null); },
+  plugins_frame: (a) => pw.frame(a), plugins_install: ({ id, files }) => pw.install(id, files).then(() => null), plugins_remove: (a) => pw.remove(a).then(() => null),
   tray_theme: () => null, tray_status: () => ({}), tray_action: () => null,
 
   // — vaults

@@ -14,7 +14,8 @@ const PLAIN = {
   network: N("Connect to the internet"),
   process: N("Run a program on this computer, with the same access as you have"),
 };
-const S = { confirm: null, open: null, dir: "", err: "" };
+const WEB = typeof __WEB__ !== "undefined" && __WEB__;
+const S = { confirm: null, open: null, dir: "", err: "", examples: [] };
 
 export function sectionsHtml() {
   const cs = getComputedStyle(document.documentElement);
@@ -33,22 +34,27 @@ function settingControl(pl, f, v) {
 }
 
 export async function pluginsPageHtml() {
-  S.dir = S.dir || (await pluginsDir().catch(() => ""));
+  if (WEB) S.examples = await invoke("plugins_examples").catch(() => []);
+  else S.dir = S.dir || (await pluginsDir().catch(() => ""));
   const list = plugins();
   let h = `<div class="s-section">${tx("Installed")}</div>`;
-  if (!list.length) h += `<div class="s-block ag-hint"><p>${tx("No plugins yet. Plugins are folders you drop into the plugins folder, or create one from a template.")}</p></div>`;
+  if (!list.length) h += `<div class="s-block ag-hint"><p>${WEB ? tx("No plugins yet. Add one of the examples below, choose plugin files, or create one from a template.") : tx("No plugins yet. Plugins are folders you drop into the plugins folder, or create one from a template.")}</p></div>`;
   for (const pl of list) {
     if (pl.error) { h += `<div class="s-row"><div class="s-label">${esc(pl.id)}<span class="s-hint plg-err">${esc(pl.error)}</span></div></div>`; continue; }
     const perms = pl.permissions.map((p) => `<li>${esc(PLAIN[p] ? tx(PLAIN[p]) : p)}${p === "network" && pl.network?.length ? `: ${esc(pl.network.join(", "))}` : ""}</li>`).join("");
     const confirming = S.confirm === pl.id;
     h += `<div class="s-row plg-row"><div class="s-label">${esc(pl.name)} <span class="plg-ver">${esc(pl.version)}</span><span class="s-hint">${esc(pl.description || "")}${pl.author ? ` · ${esc(pl.author)}` : ""}</span>
       ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">${tx("Changed since you approved it. Review its permissions again.")}</span>` : ""}</div>
-      <div class="plg-actions">${gear(`plg:${pl.id}`, pl.name)}<button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div></div>`;
+      <div class="plg-actions">${WEB ? `<button class="btn quiet" data-plg-remove="${esc(pl.id)}">${tx("Remove")}</button>` : ""}${gear(`plg:${pl.id}`, pl.name)}<button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div></div>`;
     if (confirming) h += `<div class="s-block plg-confirm"><p>${tx("{name} asks to:", { name: `<b>${esc(pl.name)}</b>` })}</p><ul>${perms || `<li>${tx("Run without any special access")}</li>`}</ul>
       <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">${tx("Allow and enable")}</button><button class="btn quiet" data-plg-cancel>${tx("Cancel")}</button></div></div>`;
   }
-  h += `<div class="s-section">${tx("Develop")}</div>
-    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">${tx("Plugins folder")}<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>${tx("Reload")}</button></div>
+  h += `<div class="s-section">${tx("Develop")}</div>`;
+  if (WEB) {
+    h += `<div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("download", 16)}</span><span class="s-text">${tx("Add a plugin")}<span class="s-hint">${tx("Choose plugin.json and the files it needs, for example main.js.")}</span></span></div><button class="btn quiet" data-plg-install>${tx("Choose files…")}</button><input type="file" multiple hidden data-plg-files></div>`;
+    for (const x of S.examples.filter((x) => !list.some((p) => p.id === x.id))) h += `<div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("puzzle", 16)}</span><span class="s-text">${esc(x.name)}<span class="s-hint">${esc(x.description || "")}</span></span></div><button class="btn quiet" data-plg-example="${esc(x.id)}">${tx("Add")}</button></div>`;
+  } else h += `<div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">${tx("Plugins folder")}<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>${tx("Reload")}</button></div>`;
+  h += `
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("plus", 16)}</span><span class="s-text">${tx("New plugin")}<span class="s-hint">${tx("Creates a ready folder with a command and a setting.")}</span></span></div><button class="btn primary" data-plg-new>${tx("New plugin…")}</button></div>
     ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
     <div class="s-block"><p class="s-hint">${tx("Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: {path} in the repository.", { path: "<code>docs/plugins.md</code>" })}</p></div>`;
@@ -78,6 +84,7 @@ export async function pluginDetailHtml(id) {
   return { title: pl.name, html: h };
 }
 
+function fail() { throw new Error(); }
 export function wirePluginsPage(root, rerender, { ask }) {
   root.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-plg-toggle]");
@@ -99,6 +106,12 @@ export function wirePluginsPage(root, rerender, { ask }) {
       }
     } catch (x) { S.err = String(x?.message || x); S.confirm = null; return rerender(); }
     if (e.target.closest("[data-plg-cancel]")) { S.confirm = null; return rerender(); }
+    const ex = e.target.closest("[data-plg-example]");
+    if (ex) { S.err = ""; await invoke("plugins_install_example", { id: ex.dataset.plgExample }); await reload(); return rerender(); }
+    const rm = e.target.closest("[data-plg-remove]");
+    if (rm) { await invoke("plugins_remove", { id: rm.dataset.plgRemove }); S.confirm = null; await reload(); return rerender(); }
+    const ins = e.target.closest("[data-plg-install]");
+    if (ins) { ins.parentElement.querySelector("[data-plg-files]").click(); return; }
     if (e.target.closest("[data-plg-reload]")) { await reload(); return rerender(); }
     const nw = e.target.closest("[data-plg-new]");
     if (nw) {
@@ -110,6 +123,18 @@ export function wirePluginsPage(root, rerender, { ask }) {
     }
   });
   root.addEventListener("change", async (e) => {
+    const pick = e.target.closest("[data-plg-files]");
+    if (pick) {
+      try {
+        S.err = "";
+        const files = {};
+        for (const f of pick.files) files[f.name] = await f.text();
+        const id = JSON.parse(files["plugin.json"] || fail()).id;
+        await invoke("plugins_install", { id, files });
+        await reload();
+      } catch (x) { S.err = x?.message ? String(x.message) : tx("Choose a plugin.json together with the files it needs."); }
+      return rerender();
+    }
     const c = e.target.closest("[data-pset]");
     if (!c || c.matches("button")) return;
     const v = c.type === "number" ? Number(c.value) : c.value;

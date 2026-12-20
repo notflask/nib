@@ -90,8 +90,15 @@ async function finishWeb() {
   write(OUT + "/index.html", html);
   write(OUT + "/manifest.webmanifest", JSON.stringify({
     name: "Nib", short_name: "Nib", description: "Markdown notes that live in your own Google Drive.",
-    start_url: "/", scope: "/", display: "standalone", orientation: "any",
-    background_color: "#1b1916", theme_color: "#1b1916",
+    id: "/", start_url: "/", scope: "/", display: "standalone", display_override: ["window-controls-overlay", "standalone"], orientation: "any",
+    background_color: "#1b1916", theme_color: "#1b1916", categories: ["productivity", "utilities"], lang: "en",
+    launch_handler: { client_mode: "focus-existing" },
+    shortcuts: [
+      { name: "New note", short_name: "New", url: "/?action=new", icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }] },
+      { name: "Search notes", short_name: "Search", url: "/?action=search", icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }] },
+    ],
+    share_target: { action: "/", method: "GET", params: { title: "share-title", text: "share-text", url: "share-url" } },
+    file_handlers: [{ action: "/", name: "Markdown", accept: { "text/markdown": [".md", ".markdown"], "text/plain": [".txt"] } }],
     icons: [
       { src: "icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "icon-512.png", sizes: "512x512", type: "image/png" },
@@ -100,8 +107,10 @@ async function finishWeb() {
     ],
   }, null, 2));
   for (const f of list("web/web/icons")) if (!f.endsWith("-square.svg")) cpSync("web/web/icons/" + f, OUT + "/" + f);
-  const shell = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/favicon.svg", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
+  // Everything the app needs offline, except the Typst compiler (55 MB, only for Typst blocks): it is cached when first used.
+  const shell = ["/", "/index.html", "/manifest.webmanifest"];
+  const walk = (dir) => { for (const f of list(dir)) { const p = dir + "/" + f; if (stat(p).isDirectory()) walk(p); else if (stat(p).size < 3 * 1024 * 1024 && !/\.(map|ico)$/.test(f) && f !== "sw.js" && f !== "index.html" && f !== "manifest.webmanifest") shell.push(p.slice(OUT.length)); } };
+  walk(OUT);
   const sw = read("web/web/sw.template.js", "utf8").replace("__VERSION__", appVersion + "-" + Date.now().toString(36)).replace("__SHELL__", JSON.stringify(shell));
   write(OUT + "/sw.js", sw);
-  void stat;
 }

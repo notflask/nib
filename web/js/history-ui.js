@@ -6,7 +6,7 @@ export const TEXT = i18nObject("history-ui", {
   history: "History", restore: "Restore", close: "Close", cancel: "Cancel",
   current: "No changes since this revision", empty: "Revisions appear after you edit and pause for five seconds.",
   diff: "Changes from revision to current note", saving: "Save failed. Try again after saving.",
-  note: "Export note…", book: "Export notebook…", vault: "Export vault…",
+  share: "Share…", note: "Export note…", book: "Export notebook…", vault: "Export vault…",
   markdown: "Markdown folder", html: "Standalone HTML", exported: "Export saved in",
   backup: "Backup", folder: "Backup folder", off: "Off", disable: "Turn off",
   pick: "Choose folder…", now: "Back up now", recover: "Restore from backup folder",
@@ -120,7 +120,8 @@ function item(id, title, run, glyph = "folder") {
 }
 export function noteItems(n) {
   if (!n || n.trashed) return [];
-  return [item("history", T.history, () => openHistory(n), "clock"),
+  const web = typeof __WEB__ !== "undefined" && __WEB__;
+  return [...(web ? [item("share", T.share, async () => { await save(); await invoke("export_notes", { id: n.id, html: false }); }, "share")] : [item("history", T.history, () => openHistory(n), "clock")]),
     item("export-note", T.note, () => exportPanel(T.note, { id:n.id }))];
 }
 export const bookItem = (folder, folders) => item("export-book", T.book, () => exportPanel(T.book, {folder}, folders));

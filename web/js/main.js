@@ -1487,11 +1487,11 @@ const CATS = [
   templates.templateCategory,
   { id: "files", label: N("Files"), icon: "folder" },
   { id: "activity", get label() { return STATS.title; }, icon: "clock" },
-  { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder" },
+  { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder", desktop: true },
   { id: "vaults", get label() { return VAULTS.title; }, icon: "folder" },
   { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
   { id: "agents", label: N("Agents"), icon: "bot", desktop: true },
-  { id: "plugins", label: N("Plugins"), icon: "puzzle", desktop: true },
+  { id: "plugins", label: N("Plugins"), icon: "puzzle" },
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
   { id: "about", label: N("About"), icon: "info" },
 ].filter((c) => !(typeof __WEB__ !== "undefined" && __WEB__ && c.desktop));
