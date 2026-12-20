@@ -178,6 +178,11 @@ export function parse(source, cfg = {}) {
       height: { s: 260, l: 500 }[cfg.height] || 360,
       grid: cfg.grid ?? true,
       axes: cfg.axes ?? true,
+      controls: cfg.controls || "hover",
+      frame: cfg.frame ?? true,
+      rotate: cfg.rotate ?? true,
+      showTitle: cfg.title ?? false,
+      speed: cfg.speed || "normal",
       dim: 2,
       items: [],
       errors: [],
@@ -193,9 +198,12 @@ export function parse(source, cfg = {}) {
       if (opt) {
         const [, k, v] = opt;
         if (/^[xyz]$/.test(k)) o[k] = range(v);
-        else if (/^(grid|axes|legend)$/.test(k)) {
+        else if (/^(grid|axes|legend|frame|rotate)$/.test(k)) {
           check(["on", "off"].includes(v));
           o[k] = v === "on";
+        } else if (k === "controls") {
+          check(["always", "hover", "off", "hidden"].includes(v));
+          o.controls = v === "off" ? "hidden" : v;
         } else if (/^(title|[xyz]label)$/.test(k)) o[k] = v;
         else if (k === "height" || k === "samples") {
           check(Number.isInteger(+v) && +v > 0);

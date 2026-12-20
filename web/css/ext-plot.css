@@ -181,3 +181,44 @@
     break-inside: avoid;
   }
 }
+
+/* Toolbar modes and frameless plots */
+.np-root { position: relative; }
+.np-root[data-controls="hidden"] .np-bar { display: none; }
+.np-root[data-controls="hover"] .np-bar {
+  position: absolute;
+  z-index: 3;
+  bottom: 12px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  justify-content: center;
+  gap: 2px;
+  padding: 3px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: var(--raised-glass);
+  -webkit-backdrop-filter: var(--pop-blur);
+  backdrop-filter: var(--pop-blur);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 6px 20px var(--shadow-ambient);
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  pointer-events: none;
+  transition: opacity var(--t-fast, 120ms) var(--ease, ease), transform var(--t-fast, 120ms) var(--ease, ease);
+}
+.np-root[data-controls="hover"] .np-bar button { padding: 4px 10px; border-radius: 999px; }
+.np-root[data-controls="hover"]:hover .np-bar,
+.np-root[data-controls="hover"]:focus-within .np-bar {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+.np-root[data-controls="hover"] .np-expand { margin-left: 0; }
+.np-root[data-frame="0"] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.np-root[data-frame="0"] .np-box { border-radius: var(--r-md); overflow: hidden; }
+.np-root[data-frame="0"] .np-title:not(:empty) { padding-inline: 0; }

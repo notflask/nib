@@ -20,7 +20,7 @@ export function activate(api) {
     renderer(t, s) {
       const st = state(s);
       const tagged = /\\tag\*?\{|\\nonumber\b|\\notag\b/.test(t.expr);
-      const num = !t.unnumbered && !tagged ? ++st.eq : 0;
+      const num = mathConfig().numbering && !t.unnumbered && !tagged ? ++st.eq : 0;
       const idx = st.items.push({ expr: t.expr, display: true, num }) - 1;
       return `<div class="pv-math-block" data-math-idx="${idx}"${num ? ` data-eq-num="${num}"` : ""}><span class="pv-math-src">${esc(t.expr)}</span>${num ? `<span class="pv-eq-num">(${num})</span>` : ""}</div>`;
     },

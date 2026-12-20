@@ -55,3 +55,9 @@ html[data-x-math-align="left"] .preview .pv-math-inner svg.pv-typst { margin-lef
 .ext-editor { height: 380px; min-height: 220px; max-height: 75vh; resize: vertical; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-lg, 14px); background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent); transition: border-color var(--t-fast, 120ms) var(--ease, ease), box-shadow var(--t-fast, 120ms) var(--ease, ease); }
 .ext-editor:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .ext-editor .cm-editor { height: 100%; }
+
+/* Math: color and spacing settings */
+html[data-x-math-color="accent"] .preview .pv-math-inline,
+html[data-x-math-color="accent"] .preview .pv-math-block { color: var(--accent); }
+html[data-x-math-spacing="tight"] .preview .pv-math-block { margin-block: .4em; }
+html[data-x-math-spacing="roomy"] .preview .pv-math-block { margin-block: 1.6em; }

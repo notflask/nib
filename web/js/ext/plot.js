@@ -56,6 +56,12 @@ export function activate(api) {
       b.onclick = fn;
       return b;
     }
+    // "always": the toolbar sits above the graph. "hover": it floats over the graph's top edge. "hidden": gone.
+    function placeBar(mode) {
+      root.dataset.controls = mode;
+      if (mode === "hover") box.append(bar);
+      else root.insertBefore(bar, box);
+    }
     function toggle(k, fn) {
       const b = button(k, () => {
         set(b.getAttribute("aria-pressed") !== "true");
@@ -111,10 +117,12 @@ export function activate(api) {
         onClose() {
           overlay = null;
           slot.append(root);
+          placeBar(o?.controls || "hover");
           expand.hidden = false;
         },
       });
       overlay.body.append(root);
+      placeBar("always");
       expand.hidden = true;
       stage.focus();
     });
@@ -177,19 +185,21 @@ export function activate(api) {
           Object.assign(o, model);
         } else o = model;
         box.style.height = o.height + "px";
+        root.dataset.frame = o.frame ? "1" : "0";
+        placeBar(overlay ? "always" : o.controls);
         stage.style.background =
           !o.background || o.background === "auto"
-            ? "var(--paper-c)"
+            ? o.frame ? "var(--paper-c)" : "transparent"
             : o.background === "none"
               ? "transparent"
               : o.background;
-        heading.innerHTML = renderLabel(o.title || "");
+        heading.innerHTML = o.showTitle ? renderLabel(o.title || "") : "";
         stage.setAttribute("aria-label", o.title || T.name);
         errors.textContent = o.errors.map((n) => T.invalid + " " + n).join("\n");
         grid.set(o.grid);
         wire.b.hidden = spin.b.hidden = !three;
         svg.hidden = three;
-        rotate = api.config().rotate && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        rotate = o.rotate && three && !matchMedia("(prefers-reduced-motion: reduce)").matches;
         spin.set(rotate);
         layers(panel, o, edit);
         showLegend();
@@ -197,7 +207,7 @@ export function activate(api) {
           graph.reset();
           graph.update();
         } else graph = (factory?.render || render)(stage, o);
-        graph.rotate?.(rotate);
+        graph.rotate?.(rotate, o.speed);
         refresh = false;
       } catch (e) {
         if (!dead && token === version) {

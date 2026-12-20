@@ -9,7 +9,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 export const mathConfig = () => {
   const c = extConfig("math");
-  return { mode: c.mode === "typst" ? "typst" : "latex", preambleLatex: c.preambleLatex || "", preambleTypst: c.preambleTypst || "" };
+  return { numbering: c.numbering !== false, mode: c.mode === "typst" ? "typst" : "latex", preambleLatex: c.preambleLatex || "", preambleTypst: c.preambleTypst || "" };
 };
 
 // ───────────── LaTeX: KaTeX with the user's macros ─────────────

@@ -333,7 +333,8 @@ export function render(stage, o) {
       dirty = true;
       request();
     },
-    rotate(v) {
+    rotate(v, speed = "normal") {
+      controls.autoRotateSpeed = { slow: 0.5, fast: 2 }[speed] || 1;
       controls.autoRotate = v;
       request();
     },
