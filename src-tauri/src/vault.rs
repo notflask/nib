@@ -40,14 +40,28 @@ impl Note {
         let Some(open) = lines.next() else { return };
         let mut out = open.to_owned();
         let mut pending = value.as_deref();
+        let mut skipping_value = false;
         for line in lines {
+            let item = line.trim();
+            if item.is_empty() || item.starts_with('#') {
+                out.push_str(line);
+                continue;
+            }
+            // YAML sequence items may start at the same indentation as their key.
+            if skipping_value && (line.starts_with([' ', '\t']) || item == "-" || item.starts_with("- ")) {
+                continue;
+            }
             let own = line.split_once(':').is_some_and(|(k,_)| k == key);
+            skipping_value = own;
             if own || line.trim_end() == "---" {
                 if let Some(v) = pending.take() {
                     out.push_str(&format!("{key}: {v}{newline}"));
                 }
             }
             if !own { out.push_str(line); }
+        }
+        if out.lines().all(|line| line == "---" || line.trim().is_empty()) {
+            out.clear();
         }
         self.front = out;
     }
@@ -101,10 +115,10 @@ fn split_front(text: &str) -> (String, String) {
     if let Some(open @ ("---\n" | "---\r\n")) = lines.next() {
         let mut end = open.len();
         let mut mapping = false;
-        for line in lines {
+        for (i, line) in lines.enumerate() {
             end += line.len();
             if matches!(line, "---" | "---\n" | "---\r\n") {
-                if !mapping { break; }
+                if !mapping && i != 0 { break; }
                 let rest = &text[end..];
                 let body = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
                 return (text[..text.len()-body.len()].into(), body.into());
@@ -624,6 +638,36 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("B.md")).unwrap(), "[[C]] new");
         fs::remove_file(root.join("B.md")).unwrap();
         assert!(v.rename(a,"D").is_err());
+    }
+
+    #[test]
+    fn clearing_last_key_restores_plain_note() {
+        let root = tmp("empty-front");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        let n = &mut v.notes[i];
+        n.body = "Body".into();
+        n.front_set("pinned", Some("true".into()));
+        n.front_set("pinned", None);
+        assert_eq!(n.serialize(), "Body");
+        (n.front, n.body) = split_front("---\n---\n\nBody");
+        assert_eq!(n.body, "Body");
+        n.front_set("pinned", Some("true".into()));
+        assert_eq!(n.serialize(), "---\npinned: true\n---\n\nBody");
+    }
+
+    #[test]
+    fn replace_or_clear_block_tags() {
+        let root = tmp("block-tags");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        let n = &mut v.notes[i];
+        for value in [Some("new".to_string()), None] {
+            (n.front, n.body) = split_front("---\ntags:\n  - old\n  - other\nx:\n  - keep\n---\nBody");
+            let tags = if value.is_some() { "tags: new\n" } else { "" };
+            n.front_set("tags", value);
+            assert_eq!(n.serialize(), format!("---\n{tags}x:\n  - keep\n---\nBody"));
+        }
     }
 
     #[test]
