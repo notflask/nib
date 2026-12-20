@@ -161,8 +161,9 @@ export function applyCss(s = state, root = document.documentElement) {
   root.dataset.codeTheme = s.codeTheme;
   root.dataset.smooth = s.smoothCursor ? "on" : "off";
   root.dataset.glass = s.transparency ? "on" : "off";
-  set("--a-paper", 100 - s.glass + "%");
-  set("--a-list", 100 - s.glass + "%");
+  // layered glass like Inkdrop: sidebar most see-through, list in between, editor mostly solid
+  set("--a-paper", Math.round(100 - s.glass * 0.3) + "%");
+  set("--a-list", Math.round(100 - s.glass * 0.85) + "%");
   set("--a-sidebar", Math.max(14, 85 - s.glass) + "%");
   set("--a-pop", Math.round(100 - s.glass * 0.55) + "%");
   root.dataset.motion = s.animations ? "on" : "off";

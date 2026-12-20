@@ -27,7 +27,7 @@
   --a-pop: 78%;
   --raised-glass: color-mix(in srgb, var(--raised) var(--a-pop), transparent);
   --pop-blur: blur(28px) saturate(1.5);
-  --a-paper: 60%; --a-list: 60%; --a-sidebar: 45%;  /* set from Settings (glass) */
+  --a-paper: 84%; --a-list: 53%; --a-sidebar: 30%;  /* set from Settings (glass) */
   --paper:   color-mix(in srgb, var(--paper-c) var(--a-paper), transparent);
   --list:    color-mix(in srgb, var(--list-c) var(--a-list), transparent);
   --sidebar: color-mix(in srgb, var(--sidebar-c) var(--a-sidebar), transparent);

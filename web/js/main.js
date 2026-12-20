@@ -12,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const S = {
+  fold: JSON.parse(localStorage.getItem("nav.fold") || "{}"),
+  navq: { nb: null, tag: null },
   mode: "source",
   notes: [],
   matches: null,
@@ -91,10 +93,21 @@ function navRow({ key, label, glyph, count, indent = 0 }) {
     <span class="glyph">${glyph}</span><span class="label">${esc(label)}</span><span class="count">${count}</span></button>`;
 }
 
+function secHead(id, label) {
+  const open = !S.fold[id];
+  const q = S.navq[id];
+  return `<div class="section sec-head"><span class="sec-name">${label}</span><span class="sec-tools">
+    <button class="sec-btn" data-sec-search="${id}" aria-label="Search ${label.toLowerCase()}" aria-pressed="${q !== null}">${icon("search", 16)}</button>
+    <button class="sec-btn" data-sec-fold="${id}" aria-label="${open ? "Collapse" : "Expand"} ${label.toLowerCase()}" aria-expanded="${open}">${icon("chevronDown", 16)}</button></span></div>`
+    + (q !== null && open ? `<div class="sec-search"><input data-sec-input="${id}" value="${esc(q)}" placeholder="Search ${label.toLowerCase()}" spellcheck="false" autocomplete="off"></div>` : "");
+}
+const inSec = (id, name) => S.navq[id] === null || !S.navq[id].trim() || name.toLowerCase().includes(S.navq[id].trim().toLowerCase());
+
 function renderNav() {
   const live = S.notes.filter((n) => !n.trashed);
   const trash = S.notes.length - live.length;
   let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
+  h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
   h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
 
   const folders = new Set();
@@ -111,11 +124,14 @@ function renderNav() {
     return A.length - B.length;
   });
   if (sorted.length) {
-    h += `<div class="section">Notebooks</div>`;
-    for (const f of sorted) {
-      const parts = f.split("/");
-      const count = live.filter((n) => n.folder === f || n.folder.startsWith(f + "/")).length;
-      h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
+    h += secHead("nb", "Notebooks");
+    if (!S.fold.nb) {
+      for (const f of sorted) {
+        const parts = f.split("/");
+        if (!inSec("nb", parts[parts.length - 1])) continue;
+        const count = live.filter((n) => n.folder === f || n.folder.startsWith(f + "/")).length;
+        h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
+      }
     }
   }
 
@@ -127,13 +143,19 @@ function renderNav() {
   const tags = new Map();
   for (const n of live) for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
   if (tags.size) {
-    h += `<div class="section">Tags</div>`;
-    for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-      h += navRow({ key: "tag:" + t, label: t, glyph: `<span class="dot" style="background:var(--tag-${tagHue(t)})"></span>`, count: c });
+    h += secHead("tag", "Tags");
+    if (!S.fold.tag) {
+      for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+        if (!inSec("tag", t)) continue;
+        h += navRow({ key: "tag:" + t, label: t, glyph: `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`, count: c });
+      }
     }
   }
-  h += `<div class="section"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
+  h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
+  const active = document.activeElement?.dataset?.secInput;
+  const pos = active ? document.activeElement.selectionStart : 0;
   $("nav").innerHTML = h;
+  if (active) { const el = $("nav").querySelector(`[data-sec-input="${active}"]`); el?.focus(); el?.setSelectionRange(pos, pos); }
 }
 
 // ── Note list ─────────────────────────────────────────────
@@ -494,7 +516,7 @@ function paletteItems(q) {
     { id: "m-edit", title: "Edit Markdown", hint: "⌘1", icon: "code", run: () => setMode("source") },
     { id: "m-split", title: "Edit and preview", hint: "⌘2", icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: "Preview", hint: "⌘3", icon: "eye", run: () => setMode("preview") },
-    { id: "settings", title: "Settings…", hint: isMac ? "⌘," : "Ctrl+,", icon: "sliders", run: openSettings },
+    { id: "settings", title: "Settings…", hint: isMac ? "⌘," : "Ctrl+,", icon: "gear", run: openSettings },
     { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", hint: "Editor", icon: "edit", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: "Cycle line numbers", hint: "Editor", icon: "code", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
     { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", hint: "Editor", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
@@ -544,7 +566,7 @@ async function runPalette(i) {
 
 // ── Settings window ───────────────────────────────────────
 const CATS = [
-  { id: "general", label: "General", icon: "sliders" },
+  { id: "general", label: "General", icon: "gear" },
   { id: "themes", label: "Themes", icon: "palette" },
   { id: "fonts", label: "Fonts", icon: "type" },
   { id: "editor", label: "Editor", icon: "edit" },
@@ -555,7 +577,7 @@ const CATS = [
 const MOD = isMac ? "⌘" : "Ctrl+";
 const HOTKEYS = [
   ["Command palette", MOD + "K"], ["New note", MOD + "N"], ["Insert template", MOD + "T"], ["Save now", MOD + "S"],
-  ["Filter notes", MOD + "F"], ["Edit", MOD + "1"], ["Edit and preview", MOD + "2"], ["Preview", MOD + "3"],
+  ["Search notes", MOD + "F"], ["Edit", MOD + "1"], ["Edit and preview", MOD + "2"], ["Preview", MOD + "3"],
   ["Hide sidebar", MOD + "\\"], ["Focus on the editor", MOD + "."], ["Settings", MOD + ","],
   ["Bold", MOD + "B"], ["Italic", MOD + "I"], ["Open link under cursor", MOD + "click"],
 ];
@@ -792,7 +814,24 @@ function wire() {
       notebookIcon(f) && { label: "Default icon", icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
     ].filter(Boolean));
   });
-  $("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-nav]"); if (b) pickNav(b.dataset.nav); });
+  $("nav").addEventListener("click", async (e) => {
+    const fold = e.target.closest("[data-sec-fold]");
+    const srch = e.target.closest("[data-sec-search]");
+    if (fold) { const id = fold.dataset.secFold; S.fold[id] = !S.fold[id]; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); renderNav(); return; }
+    if (srch) {
+      const id = srch.dataset.secSearch;
+      S.fold[id] = false; S.navq[id] = S.navq[id] === null ? "" : null;
+      renderNav();
+      if (S.navq[id] !== null) $("nav").querySelector(`[data-sec-input="${id}"]`)?.focus();
+      return;
+    }
+    const b = e.target.closest("[data-nav]");
+    if (!b) return;
+    if (b.dataset.nav === "templates") { await newNote(); openTemplates(); return; }
+    pickNav(b.dataset.nav);
+  });
+  $("nav").addEventListener("input", (e) => { const i = e.target.closest("[data-sec-input]"); if (i) { S.navq[i.dataset.secInput] = i.value; renderNav(); } });
+  $("nav").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.dataset?.secInput) { S.navq[e.target.dataset.secInput] = null; e.stopPropagation(); renderNav(); } });
   $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (b) openNote(Number(b.dataset.id)); });
   $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
 
@@ -813,7 +852,7 @@ function wire() {
       m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
       m && !m.trashed && { label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
       { sep: true },
-      { label: "Settings…", icon: icon("sliders", 15), run: openSettings },
+      { label: "Settings…", icon: icon("gear", 15), run: openSettings },
       m && { sep: true },
       m && { label: m.trashed ? "Restore from Trash" : "Move to Trash", icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
     ].filter(Boolean), { align: "right" });
@@ -928,7 +967,7 @@ async function boot() {
 
   $("btn-sidebar").innerHTML = icon("sidebar");
   $("btn-sidebar-open").innerHTML = icon("sidebar");
-  $("btn-settings").innerHTML = icon("sliders");
+  $("btn-settings").innerHTML = icon("gear");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
