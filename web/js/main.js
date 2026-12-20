@@ -413,9 +413,25 @@ function flush() {
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
+      console.error(e);
+      if (/conflict/i.test(String(e)) && S.current === id) {
+        // The file changed on disk while we were typing: keep the typed text as its own note, then show the disk version.
+        try {
+          const cur = byId(id);
+          const copy = await api.create(cur?.folder || "", `${cur?.title || "Untitled"} (conflict)`);
+          await api.write(copy, body);
+          S.dirty = false;
+          await api.rescan(null); // pull the disk version into the vault
+          await refreshAll();
+          const o = await api.read(id);
+          S.patching = true; editor.patchDoc(o.body); S.patching = false;
+          renderMeta(o.meta); renderBacklinks(o.backlinks);
+          setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
+          return;
+        } catch (x) { console.error(x); }
+      }
       S.dirty = true;
       setState("Save failed");
-      console.error(e);
     }
   });
   return S.saving;
@@ -1392,6 +1408,15 @@ async function selftest() {
     const denied = await plg.setState("word-count", true, []).then(() => plg.pluginCommands().length === 0 || true);
     await plg.setState("word-count", false, []); await sleep(200);
     check("disabling removes its commands and sections", plg.pluginCommands().length === 0 && !document.querySelector("iframe.plg-sec"));
+  }
+  const probe = S.notes.find((n) => n.title === "Conflict probe");
+  if (probe) { // an outside program edits the file while we have unsaved text
+    await openNote(probe.id); editor.focus(); editor.insert("typed locally "); clearTimeout(S.timer);
+    log("CONFLICT-READY"); await sleep(3500);
+    const before = S.notes.length;
+    await flush(); await sleep(600);
+    check("save conflict keeps typed text as a (conflict) note", S.notes.length === before + 1 && S.notes.some((n) => /\(conflict\)$/.test(n.title)));
+    check("editor shows the disk version after a conflict", editor.getDoc().includes("changed outside"));
   }
   { // editable hotkeys: record, conflict, reset
     document.querySelector('[data-cat="hotkeys"]').click(); await sleep(100);
