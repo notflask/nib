@@ -820,13 +820,29 @@ function controlFor(r, cur) {
   return "";
 }
 
+// Icon + tint per setting; unknown rows fall back to their control type.
+const ROW_ICON = {
+  defaultMode: ["split", 1], transparency: ["drop", 2], glass: ["sliders", 2], animations: ["sparkle", 3],
+  theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
+  fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
+  lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
+  vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
+  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
+};
+const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0] };
+const rowGlyph = (r) => {
+  const [name, hue] = ROW_ICON[r.key] || TYPE_ICON[r.type] || ["sliders", 0];
+  return `<span class="s-ico" style="--hue:var(--tag-${hue})">${icon(name, 16)}</span>`;
+};
+
 function rowHtml(r, cur) {
   if (r.section) return `<div class="s-section">${r.section}</div>`;
   const hint = r.type === "hotkey" && HK.error && HK.recording === r.id ? `<span class="s-hint plg-err">${esc(HK.error)}</span>` : r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
   if (r.type === "sample") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   if (r.type === "themes") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   const stack = r.sub ? " sub" : "";
-  return `<div class="s-row${stack}"><div class="s-label">${r.label}${hint}</div>${controlFor(r, cur)}</div>`;
+  return `<div class="s-row${stack}"><div class="s-label">${r.sub ? "" : rowGlyph(r)}<span class="s-text">${r.label}${hint}</span></div>${controlFor(r, cur)}</div>`;
 }
 
 function renderCats() {
