@@ -304,11 +304,11 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             check(!meta.file_type().is_symlink(), "unsafe exec path")?;
             // a directory entry point (python3 ./app runs app/__main__.py) is hashed as a whole
             if meta.is_dir() {
-                for (name, bytes) in tree_files(&dir.join(id), rel)? {
+                tree_files(&dir.join(id), rel, &mut |name, bytes| {
                     digest.update([1]);
                     digest.update(name.as_bytes());
-                    digest.update(&bytes);
-                }
+                    digest.update(bytes);
+                })?;
                 continue;
             }
             let bytes = read(dir, &format!("{id}/{rel}"), MB * 2).map_err(|e| format!("cannot read {rel}: {e}"))?;
@@ -319,47 +319,61 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
     }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
 }
-/// Every file below `rel` (a folder inside the plugin), sorted, read through directory handles opened with
-/// O_NOFOLLOW so a folder swapped for a link mid-scan is refused instead of followed.
+/// Feeds every file below `rel` (a folder inside the plugin) to `sink` in a stable order, read through directory
+/// handles opened with O_NOFOLLOW so a folder swapped for a link mid-scan is refused instead of followed.
+/// Bounded: 500 entries, depth 16, 2 MiB per file, 16 MiB in total. Only one chain of folders is open at a time.
 #[cfg(unix)]
-fn tree_files(root: &Path, rel: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    use rustix::fs::{openat, Dir, FileType, Mode, OFlags, CWD};
+fn tree_files(root: &Path, rel: &str, sink: &mut dyn FnMut(&str, &[u8])) -> Result<()> {
+    use rustix::fs::{fstat, openat, statat, AtFlags, Dir, FileType, Mode, OFlags, CWD};
     use std::io::Read;
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut cur = openat(CWD, root, flags | OFlags::DIRECTORY, Mode::empty()).map_err(err)?;
-    for part in rel.split('/') {
-        cur = openat(&cur, part, flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
-    }
-    let (mut out, mut stack, mut visited) = (Vec::new(), vec![(rel.to_string(), cur)], 0usize);
-    while let Some((path, fd)) = stack.pop() {
-        for entry in Dir::read_from(&fd).map_err(err)? {
+    use std::os::fd::OwnedFd;
+    const BAD: &str = "unsafe exec path";
+    struct Budget { entries: usize, bytes: u64 }
+    fn walk(fd: &OwnedFd, path: &str, depth: usize, b: &mut Budget, sink: &mut dyn FnMut(&str, &[u8])) -> Result<()> {
+        check(depth <= 16, "exec folder too deep")?;
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let mut names = Vec::new();
+        for entry in Dir::read_from(fd).map_err(err)? {
             let entry = entry.map_err(err)?;
-            let leaf = entry.file_name().to_str().map_err(|_| "unsafe exec path".to_string())?;
+            let leaf = entry.file_name().to_str().map_err(|_| BAD.to_string())?.to_string();
             if leaf == "." || leaf == ".." { continue; }
-            visited += 1;
-            check(visited <= 500, "exec folder too large")?;
+            b.entries += 1;
+            check(b.entries <= 500, "exec folder too large")?;
+            names.push((leaf, entry.file_type()));
+        }
+        names.sort_by(|a, c| a.0.cmp(&c.0));
+        for (leaf, mut kind) in names {
+            if kind == FileType::Unknown { kind = FileType::from_raw_mode(statat(fd, leaf.as_str(), AtFlags::SYMLINK_NOFOLLOW).map_err(|_| BAD.to_string())?.st_mode); }
             let name = format!("{path}/{leaf}");
-            match entry.file_type() {
+            match kind {
                 FileType::Directory => {
-                    let sub = openat(&fd, leaf, flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
-                    stack.push((name, sub));
+                    let sub = openat(fd, leaf.as_str(), flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| BAD.to_string())?;
+                    walk(&sub, &name, depth + 1, b, sink)?;
                 }
                 FileType::RegularFile => {
-                    let f = openat(&fd, leaf, flags, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
+                    let f = openat(fd, leaf.as_str(), flags, Mode::empty()).map_err(|_| BAD.to_string())?;
+                    check(FileType::from_raw_mode(fstat(&f).map_err(err)?.st_mode) == FileType::RegularFile, BAD)?; // not a FIFO or device
                     let mut bytes = Vec::new();
                     std::fs::File::from(f).take(MB as u64 * 2 + 1).read_to_end(&mut bytes).map_err(err)?;
-                    check(bytes.len() as u64 <= MB as u64 * 2, "exec file too large")?;
-                    out.push((name, bytes));
+                    check(bytes.len() <= MB * 2, "exec file too large")?;
+                    b.bytes += bytes.len() as u64;
+                    check(b.bytes <= 16 * MB as u64, "exec folder too large")?;
+                    sink(&name, &bytes);
                 }
-                _ => return Err("unsafe exec path".into()),
+                _ => return Err(BAD.into()),
             }
         }
+        Ok(())
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(out)
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::DIRECTORY;
+    let mut cur = openat(CWD, root, flags, Mode::empty()).map_err(err)?;
+    for part in rel.split('/') {
+        cur = openat(&cur, part, flags, Mode::empty()).map_err(|_| BAD.to_string())?;
+    }
+    walk(&cur, rel, 0, &mut Budget { entries: 0, bytes: 0 }, sink)
 }
 #[cfg(not(unix))]
-fn tree_files(_root: &Path, _rel: &str) -> Result<Vec<(String, Vec<u8>)>> {
+fn tree_files(_root: &Path, _rel: &str, _sink: &mut dyn FnMut(&str, &[u8])) -> Result<()> {
     Err("folder entry points are not supported on this platform".into())
 }
 fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {
