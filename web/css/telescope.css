@@ -219,3 +219,6 @@
   font-size: var(--fs-caption);
   color: var(--ink-faint);
 }
+.scroller[hidden] ~ .outline { display: none; }
+.p-foot-prefixes { flex: 1 1 0; min-width: 0; }
+.outline { max-width: calc(100% - var(--s8)); }

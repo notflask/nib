@@ -101,7 +101,7 @@ export function parseDocStructure(md) {
     }
     if (fenceChar) continue;
 
-    const hm = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    const hm = /^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/.exec(line);
     if (hm) {
       headings.push({
         level: hm[1].length,
@@ -173,10 +173,24 @@ export function createTelescope(host) {
   let docTimer = 0;
   let lastScrollSource = "editor";
   let lastCursorTime = 0;
+  let previewHeadings;
+  function headingNodes() {
+    return previewHeadings ??= host.getPreviewEl().querySelectorAll("h1,h2,h3,h4,h5,h6");
+  }
+
+  function sectionAt(length, before) {
+    let lo = 0, hi = length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (before(mid)) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo - 1);
+  }
 
   // Live theme preview state
   let previewingTheme = null;
-  let themeCommitted = false;
+
 
   function loadRecent() {
     try {
@@ -227,7 +241,7 @@ export function createTelescope(host) {
   }
 
   function commitTheme(id) {
-    themeCommitted = true;
+
     previewingTheme = null;
     host.setTheme(id);
   }
@@ -262,7 +276,7 @@ export function createTelescope(host) {
     if (mode !== "source" && previewEl) {
       let targetEl = null;
       if (headingIndex >= 0) {
-        const hs = previewEl.querySelectorAll("h1, h2, h3, h4, h5, h6");
+        const hs = headingNodes();
         targetEl = hs[headingIndex] || null;
       } else if (taskIndex >= 0) {
         const ts = previewEl.querySelectorAll("li.task");
@@ -549,12 +563,12 @@ export function createTelescope(host) {
 
   function setActiveHeading(idx) {
     if (idx === activeHeadingIdx) return;
-    activeHeadingIdx = idx;
     if (!outlineListEl) return;
-    const prev = outlineListEl.querySelector(".outline-item.active");
+    const prev = outlineListEl.children[activeHeadingIdx];
+    activeHeadingIdx = idx;
     if (prev) { prev.classList.remove("active"); prev.removeAttribute("aria-current"); }
     if (idx >= 0) {
-      const next = outlineListEl.querySelector(`.outline-item[data-hi="${idx}"]`);
+      const next = outlineListEl.children[idx];
       if (next) {
         next.classList.add("active");
         next.setAttribute("aria-current", "location");
@@ -573,16 +587,11 @@ export function createTelescope(host) {
 
     const fromPreview = () => {
       if (!previewEl) return 0;
-      const hs = previewEl.querySelectorAll("h1, h2, h3, h4, h5, h6");
+      const hs = headingNodes();
       if (!hs.length) return 0;
       const container = mode === "split" ? previewEl : scroller;
       const topEdge = (container ? container.getBoundingClientRect().top : 0) + 56;
-      let best = 0;
-      for (let i = 0; i < hs.length; i++) {
-        if (hs[i].getBoundingClientRect().top <= topEdge) best = i;
-        else break;
-      }
-      return Math.min(best, headings.length - 1);
+      return sectionAt(Math.min(hs.length, headings.length), i => hs[i].getBoundingClientRect().top <= topEdge);
     };
 
     const fromEditor = () => {
@@ -592,24 +601,11 @@ export function createTelescope(host) {
       let refLine = doc.lineAt(view.state.selection.main.head).number;
       const recentlyMovedCursor = Date.now() - lastCursorTime < 400;
       if (!recentlyMovedCursor) {
-        if (mode === "split") {
-          const cmScroll = view.scrollDOM;
-          if (cmScroll && cmScroll.scrollTop > 8) {
-            const blk = view.lineBlockAtHeight(cmScroll.scrollTop + 24);
-            refLine = doc.lineAt(blk.from).number;
-          }
-        } else if (scroller && scroller.scrollTop > 8) {
-          const sr = scroller.getBoundingClientRect();
-          const pos = view.posAtCoords({ x: sr.left + 40, y: sr.top + 48 });
-          if (pos != null) refLine = doc.lineAt(pos).number;
-        }
+        const top = (mode === "split" ? view.scrollDOM : scroller).getBoundingClientRect().top;
+        const height = Math.max(0, top + 48 - view.documentTop);
+        refLine = doc.lineAt(view.lineBlockAtHeight(height).from).number;
       }
-      let best = 0;
-      for (let i = 0; i < headings.length; i++) {
-        if (headings[i].line <= refLine) best = i;
-        else break;
-      }
-      return best;
+      return sectionAt(headings.length, i => headings[i].line <= refLine);
     };
 
     if (mode === "preview") return fromPreview();
@@ -666,6 +662,10 @@ export function createTelescope(host) {
     ensureOutlineDom();
     syncOutlineBtn();
     bindScrollSpy();
+    new MutationObserver(() => {
+      previewHeadings = null;
+      scheduleSpy();
+    }).observe(host.getPreviewEl(), { childList: true });
   }
 
   return {
@@ -700,17 +700,15 @@ export function createTelescope(host) {
       revertThemePreview();
       updatePrefixBadge({ kind: null });
       notes = tags = notebooks = null;
-      previewingTheme = null;
-      themeCommitted = false;
+
     },
     onHighlight(item) {
       if (item && item.themeId != null) previewThemeLive(item.themeId);
       else revertThemePreview();
     },
     onClose() {
-      if (!themeCommitted) revertThemePreview();
-      previewingTheme = null;
-      themeCommitted = false;
+      revertThemePreview();
+
       updatePrefixBadge({ kind: null });
     },
     onNoteOpened(id) {
@@ -722,6 +720,7 @@ export function createTelescope(host) {
       }
     },
     onDocChanged() {
+      if (!outlineOpen) return;
       clearTimeout(docTimer);
       docTimer = setTimeout(() => {
         if (outlineOpen) {
@@ -733,7 +732,13 @@ export function createTelescope(host) {
     onModeChanged() {
       if (outlineOpen) scheduleSpy();
     },
-    prefixBarHint: TEXT.prefixBarHint,
+    moveSelection(index) {
+      const list = document.getElementById("palette-list");
+      list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
+      const row = list.querySelector(`[data-i="${index}"]`);
+      row?.setAttribute("aria-selected", "true");
+      row?.scrollIntoView({ block: "nearest" });
+    },
   };
 }
 
@@ -782,7 +787,7 @@ export async function telescopeSelftest(ctx) {
 
   pType("#"); await sleep(40);
   check("telescope '#' prefix filters to Tags only",
-    P.items.every((it) => it.group === "Tags"));
+    P.items.length > 0 && P.items.every((it) => it.group === "Tags"));
 
   pType("@"); await sleep(40);
   check("telescope '@' prefix filters to Notebooks only",
@@ -861,8 +866,22 @@ export async function telescopeSelftest(ctx) {
   await sleep(150);
   const previewHeadings = document.querySelectorAll("#preview h1, #preview h2, #preview h3");
   check("outline works in preview mode", previewHeadings.length === 3 && !document.getElementById("outline").hidden);
+  const longDoc = ["# First", "## Second", "### Third"].map(h => h + "\n\n" + "Paragraph.\n\n".repeat(90)).join("");
+  editor.setDoc(longDoc);
+  telescope.onDocChanged();
+  setMode("preview");
+  await sleep(250);
+  const scroll = document.getElementById("scroller");
+  document.querySelector("#preview h2").scrollIntoView();
+  await sleep(150);
+  check("outline follows preview scroll", telescope.getActiveHeadingIndex() === 1);
+  scroll.scrollTop = 0;
   setMode("source");
-  await sleep(80);
+  await sleep(120);
+  scroll.scrollTop = scroll.scrollHeight;
+  await sleep(150);
+  check("outline follows editor scroll", telescope.getActiveHeadingIndex() === 2);
+  scroll.scrollTop = 0;
   telescope.setOutlineOpen(false);
   closePalette({ immediate: true });
 }

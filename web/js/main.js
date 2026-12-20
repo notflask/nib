@@ -2286,7 +2286,8 @@ function wire() {
     const move = (next) => {
       if (!P.items.length) return;
       P.index = Math.max(0, Math.min(P.items.length - 1, next));
-      renderPalette();
+      telescope.moveSelection(P.index);
+      renderPaletteFooter();
       e.preventDefault();
       e.stopPropagation();
     };
