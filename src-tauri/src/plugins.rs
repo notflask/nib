@@ -309,7 +309,11 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
                 let mut stack = vec![rel.to_string()];
                 let mut visited = 0usize;
                 while let Some(d) = stack.pop() {
-                    for entry in fs::read_dir(dir.join(id).join(&d)).map_err(err)? {
+                    // the folder must still resolve inside the plugin (a swap for a link is refused)
+                    let here = dir.join(id).join(&d);
+                    let root = fs::canonicalize(dir.join(id)).map_err(err)?;
+                    check(fs::canonicalize(&here).map_err(err)?.starts_with(&root), "unsafe exec path")?;
+                    for entry in fs::read_dir(&here).map_err(err)? {
                         let entry = entry.map_err(err)?;
                         let leaf = entry.file_name().into_string().map_err(|_| "unsafe exec path".to_string())?;
                         let name = format!("{d}/{leaf}");
