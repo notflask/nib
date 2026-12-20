@@ -1,4 +1,4 @@
-import { powerComplete, powerExtensions } from "./editor-power.js";
+import { powerExtensions } from "./editor-power.js";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
@@ -10,7 +10,7 @@ import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, sy
 import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
-import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
 
@@ -187,7 +187,7 @@ const sourceStyle = HighlightStyle.define([
 ]);
 
 // ── Public API ────────────────────────────────────────────
-export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, hasNote, onVimMode, onTemplates, settings }) {
+export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links, onVimMode, onTemplates, settings }) {
   const imageSlot = new Compartment();
   const numSlot = new Compartment();
   const wrapSlot = new Compartment();
@@ -219,22 +219,6 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     return el;
   };
 
-  const wikiComplete = (ctx) => {
-    const m = ctx.matchBefore(/\[\[[^\[\]\n]*$/);
-    if (!m) return null;
-    return {
-      from: m.from + 2,
-      filter: true,
-      options: titles().map((label) => ({
-        label,
-        apply: (view, _c, from, to) => {
-          const after = view.state.sliceDoc(to, to + 2);
-          view.dispatch({ changes: { from, to, insert: label + (after === "]]" ? "" : "]]") }, selection: { anchor: from + label.length + 2 } });
-        },
-      })),
-    };
-  };
-
   const extensions = () => [
     history(),
     EditorState.allowMultipleSelections.of(true),
@@ -257,7 +241,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
     spellSlot.of(spellAttrs(cfg.spellcheck)),
-    autocompletion({ override: [wikiComplete, powerComplete], activateOnTypingDelay: 60, interactionDelay: 0, icons: false, activateOnTyping: true }),
+    links,
     keymap.of([
       indentWithTab,
       ...defaultKeymap,

@@ -4,6 +4,7 @@ mod mcp;
 mod plugins;
 mod md;
 mod vault;
+mod links;
 
 use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
 
@@ -39,6 +40,7 @@ struct NoteMeta {
 
 #[derive(Serialize)]
 struct Link {
+    snippet: String,
     id: usize,
     title: String,
 }
@@ -48,6 +50,7 @@ struct Opened {
     meta: NoteMeta,
     body: String,
     backlinks: Vec<Link>,
+    mentions: usize,
 }
 
 fn meta(id: usize, n: &Note) -> NoteMeta {
@@ -147,9 +150,9 @@ fn read(app: State<App>, id: usize) -> Result<Opened, String> {
         let backlinks = v
             .backlinks(id)
             .into_iter()
-            .map(|i| Link { id: i, title: v.notes[i].title.clone() })
+            .map(|i| Link { snippet: links::snippet(&v.notes[i].body, &v.notes[id].title), id: i, title: v.notes[i].title.clone() })
             .collect();
-        Ok(Opened { meta: meta(id, &v.notes[id]), body: v.notes[id].body.clone(), backlinks })
+        Ok(Opened { meta: meta(id, &v.notes[id]), body: v.notes[id].body.clone(), backlinks, mentions: links::mentions(&v.notes, id) })
     })
 }
 
@@ -364,6 +367,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             images::save_image, images::read_image, images::image_cleanup,
+            links::page_title, links::link_preview,
             vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,

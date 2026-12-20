@@ -1,0 +1,61 @@
+body .cm-tooltip.cm-tooltip-autocomplete {
+  overflow: visible;
+  animation: pop-in var(--t-fast) var(--ease);
+}
+body .cm-tooltip.cm-completionInfo {
+  padding: var(--s3);
+  background: var(--raised-glass);
+  border: none;
+  border-radius: var(--r-lg);
+  animation: pop-in var(--t-fast) var(--ease);
+}
+body .cm-tooltip .preview.link-preview {
+  display: block;
+  width: min(300px, 30vw);
+  max-height: 220px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  font-size: var(--fs-label);
+  white-space: normal;
+}
+.link-tip {
+  padding: var(--s2) var(--s3);
+  max-width: 360px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--fs-caption);
+}
+.backlinks .backlink { height: auto; padding-block: var(--s2); }
+.backlink small {
+  display: block;
+  color: var(--ink-faint);
+  font-size: var(--fs-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: var(--s1);
+}
+body .cm-tooltip.cm-tooltip-autocomplete,
+body .cm-tooltip.cm-completionInfo,
+body .cm-tooltip:has(.link-tip) {
+  background: var(--raised-glass) !important;
+  border: none !important;
+  color: var(--ink);
+  z-index: 55;
+}
+body .cm-tooltip-autocomplete > ul > li[aria-selected="true"] {
+  background: var(--accent-soft) !important;
+  color: var(--ink) !important;
+}
+body .cm-tooltip-autocomplete .cm-completionLabel,
+body .cm-tooltip-autocomplete .cm-completionDetail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body .cm-tooltip-autocomplete .cm-completionDetail {
+  color: var(--ink-faint);
+  font-size: var(--fs-caption);
+  font-style: normal;
+  margin-left: var(--s3);
+}
