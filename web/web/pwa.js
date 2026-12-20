@@ -13,7 +13,7 @@ export const TEXT = i18nObject("pwa", {
 });
 const T = TEXT;
 
-export const standalone = () => matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: window-controls-overlay)").matches || navigator.standalone === true;
+export const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 export const iosSafari = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 let deferred = null;

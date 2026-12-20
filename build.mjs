@@ -90,7 +90,7 @@ async function finishWeb() {
   write(OUT + "/index.html", html);
   write(OUT + "/manifest.webmanifest", JSON.stringify({
     name: "Nib", short_name: "Nib", description: "Markdown notes that live in your own Google Drive.",
-    id: "/", start_url: "/", scope: "/", display: "standalone", display_override: ["window-controls-overlay", "standalone"], orientation: "any",
+    id: "/", start_url: "/", scope: "/", display: "standalone", orientation: "any",
     background_color: "#1b1916", theme_color: "#1b1916", categories: ["productivity", "utilities"], lang: "en",
     launch_handler: { client_mode: "focus-existing" },
     shortcuts: [
