@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plugin.schema.json",
+  "title": "Plugin Manifest",
+  "description": "Manifest schema for note app plugins (apiVersion 1).",
+  "type": "object",
+  "required": ["id", "name", "version", "apiVersion"],
+  "oneOf": [
+    {
+      "required": ["main"],
+      "not": { "required": ["exec"] }
+    },
+    {
+      "required": ["exec"],
+      "not": { "required": ["main"] }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "permissions": {
+            "contains": { "const": "network" }
+          }
+        },
+        "required": ["permissions"]
+      },
+      "then": {
+        "required": ["network"]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Unique kebab-case plugin identifier matching the plugin directory name."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable display name."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semantic version string (e.g. 1.0.0)."
+    },
+    "description": {
+      "type": "string",
+      "description": "Short summary of what the plugin does."
+    },
+    "author": {
+      "type": "string",
+      "description": "Plugin author name or handle."
+    },
+    "apiVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Target plugin API major version (v1)."
+    },
+    "main": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path to the JS plugin entry file (runs in a sandboxed iframe)."
+    },
+    "exec": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Command argv array for a process plugin (runs with cwd set to the plugin directory)."
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "notes.read",
+          "notes.write",
+          "ui",
+          "storage",
+          "network",
+          "process"
+        ]
+      },
+      "description": "Permissions requested by the plugin."
+    },
+    "network": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Allowed hostnames for net.fetch. Required when permissions includes \"network\"."
+    },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "type", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": ["text", "switch", "select", "number"]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": {
+            "type": ["string", "boolean", "number"]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                { "type": "string" },
+                { "type": "string" }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Value/label pairs for select settings, e.g. [[\"a\", \"Option A\"]]."
+          }
+        }
+      },
+      "description": "User-configurable settings schema."
+    },
+    "contributes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string", "minLength": 1 },
+              "shortcut": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "sidebarSections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string", "minLength": 1 },
+              "html": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "noteActions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "title": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}
