@@ -40,13 +40,10 @@ fn path() -> Result<PathBuf> {
         .ok_or("Missing config directory")?
         .with_file_name("agents.json"))
 }
-fn atomic(file: &Path, data: &[u8]) -> Result<()> {
+pub(super) fn atomic(file: &Path, data: &[u8]) -> Result<()> {
     let dir = file.parent().ok_or("Missing parent")?;
     fs::create_dir_all(dir).map_err(err)?;
-    let mut f = tempfile::NamedTempFile::new_in(dir).map_err(err)?;
-    f.write_all(data).map_err(err)?;
-    f.persist(file).map_err(err)?;
-    Ok(())
+    crate::files::write(dir, file, data, false).map_err(err)
 }
 impl Settings {
     fn load() -> Result<Self> {
@@ -904,6 +901,9 @@ fn merge(file: &Path, change: Option<bool>) -> Result<bool> {
         .map_err(err)?
         .to_string_lossy()
         .into_owned();
+    if file.is_symlink() {
+        return Err("Refusing symlinked client configuration".into());
+    }
     let exists = file.try_exists().map_err(err)?;
     let raw = if exists {
         fs::read_to_string(file).map_err(err)?
@@ -1100,6 +1100,19 @@ mod tests {
         assert_eq!(l.entries[0].agent, "Claude Code");
         assert_eq!(l.entries[0].note_id, Some(0));
         assert_eq!(l.entries[0].action, "edit");
+    }
+    #[test]
+    #[cfg(unix)]
+    fn private_config() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.json");
+        atomic(&p, b"{}").unwrap();
+        assert_eq!(p.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        let link = d.path().join("other.json");
+        symlink(&p, &link).unwrap();
+        assert!(merge(&link, Some(true)).is_err());
+        assert!(client_path("../x").is_err());
     }
     #[test]
     fn client_files() {

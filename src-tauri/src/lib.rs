@@ -71,10 +71,7 @@ fn remembered_vault() -> Option<PathBuf> {
 
 fn remember_vault(p: &std::path::Path) {
     if let Some(f) = config_file() {
-        if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(f, p.to_string_lossy().as_bytes());
+        let _ = mcp::atomic(&f, p.to_string_lossy().as_bytes());
     }
 }
 

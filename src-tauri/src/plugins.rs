@@ -72,7 +72,12 @@ fn read(dir: &Path, path: &str, max: usize) -> Result<Vec<u8>> {
     #[cfg(unix)]
     let f = {
         use std::os::fd::{AsRawFd, FromRawFd};
-        let mut f = File::open(dir).map_err(err)?;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = File::options()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(dir)
+            .map_err(err)?;
         for part in path.split('/') {
             let name = std::ffi::CString::new(part).map_err(err)?;
             // SAFETY: both the directory descriptor and C string live through openat.
@@ -113,6 +118,14 @@ fn read(dir: &Path, path: &str, max: usize) -> Result<Vec<u8>> {
         f.metadata().map_err(err)?.is_file(),
         "expected regular file",
     )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        check(
+            f.metadata().map_err(err)?.nlink() == 1,
+            "hard links not allowed",
+        )?;
+    }
     bounded(f, max)
 }
 fn load(dir: &Path, file: &str) -> Result<V> {
@@ -127,10 +140,7 @@ fn load(dir: &Path, file: &str) -> Result<V> {
 fn save(dir: &Path, file: &str, v: &V) -> Result<()> {
     let data = serde_json::to_vec(v).map_err(err)?;
     check(data.len() <= MB, "size limit exceeded")?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(err)?;
-    tmp.write_all(&data).map_err(err)?;
-    tmp.persist(dir.join(file)).map_err(err)?;
-    Ok(())
+    crate::files::write(dir, &dir.join(file), &data, false).map_err(err)
 }
 fn string(v: &V) -> Result<&str> {
     v.as_str()
@@ -551,16 +561,24 @@ fn scaffold(dir: &Path, id: &str, name: &str) -> Result<String> {
     let m = json!({"id":id,"name":name,"version":"1.0.0","apiVersion":1,"main":"main.js","permissions":["ui"],"settings":[{"key":"greeting","label":"Greeting","type":"text","default":"Hello!"}],"contributes":{"commands":[{"id":"hello","title":"Say hello"}]}});
     let p = dir.join(id);
     fs::create_dir(&p).map_err(err)?;
-    let mut f = File::create_new(p.join("main.js")).map_err(err)?;
-    f.write_all(
+    crate::files::write(
+        dir,
+        &p.join("main.js"),
         br#"ui.addCommand({ id: "hello", title: "Say hello", async run() {
   const { greeting } = await settings.get();
   await ui.toast(greeting);
 }});
 "#,
+        true,
     )
     .map_err(err)?;
-    save(&p, "plugin.json", &m)?;
+    crate::files::write(
+        dir,
+        &p.join("plugin.json"),
+        &serde_json::to_vec(&m).map_err(err)?,
+        true,
+    )
+    .map_err(err)?;
     Ok(p.display().to_string())
 }
 #[tauri::command]
@@ -827,6 +845,17 @@ mod tests {
             assert!(relative(p).is_err());
             assert!(valid_id(p).is_err());
         }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn linked_root_and_hard_link() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        fs::write(dir.join("secret"), b"x").unwrap();
+        std::os::unix::fs::symlink(dir, dir.join("root")).unwrap();
+        assert!(read(&dir.join("root"), "secret", 10).is_err());
+        fs::hard_link(dir.join("secret"), dir.join("alias")).unwrap();
+        assert!(read(dir, "alias", 10).is_err());
     }
     #[cfg(unix)]
     #[test]
