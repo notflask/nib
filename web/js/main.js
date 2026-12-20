@@ -306,13 +306,15 @@ const TEMPLATES = [
   { title: "Code snippet", body: "```\n\n```\n" },
 ];
 
-async function openTemplates() {
-  if (S.current == null) return;
+async function openTemplates({ fresh = false } = {}) {
+  if (!fresh && S.current == null) return;
   const mine = S.notes.filter((n) => !n.trashed && n.folder === "Templates");
   const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: (await api.read(n.id)).body })));
   const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
+  // from the sidebar row: make a new note from the chosen template; from the editor: insert at the caret
+  const use = fresh ? async (t) => { await newNote(); editor.insert(t.body); } : (t) => editor.insert(t.body);
   openPalette((q) => all.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
-    .map((t) => ({ id: "t:" + t.title, title: t.title, hint: t.hint, icon: "notes", run: () => editor.insert(t.body) })), "Choose a template");
+    .map((t) => ({ id: "t:" + t.title, title: t.title, hint: t.hint, icon: "notes", run: () => use(t) })), fresh ? "New note from template" : "Choose a template");
 }
 
 function renderBacklinks(list) {
@@ -531,19 +533,19 @@ function paletteItems(q) {
   q = q.trim().toLowerCase();
   const cur = S.current != null ? byId(S.current) : null;
   const cmds = [
-    { id: "new", title: "New note", hint: "⌘N", icon: "compose", run: newNote },
-    cur && !cur.trashed && { id: "tpl", title: "Insert template…", hint: "⌘T", icon: "notes", run: () => setTimeout(openTemplates) },
+    { id: "new", title: "New note", hint: hotHint("new"), icon: "compose", run: newNote },
+    cur && !cur.trashed && { id: "tpl", title: "Insert template…", hint: hotHint("template"), icon: "notes", run: () => setTimeout(openTemplates) },
     cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", hint: "Notes", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
     cur && !cur.trashed && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", hint: "Notes", icon: "pin", run: togglePin },
-    { id: "m-edit", title: "Edit Markdown", hint: "⌘1", icon: "code", run: () => setMode("source") },
-    { id: "m-split", title: "Edit and preview", hint: "⌘2", icon: "split", run: () => setMode("split") },
-    { id: "m-preview", title: "Preview", hint: "⌘3", icon: "eye", run: () => setMode("preview") },
-    { id: "settings", title: "Settings…", hint: isMac ? "⌘," : "Ctrl+,", icon: "gear", run: openSettings },
+    { id: "m-edit", title: "Edit Markdown", hint: hotHint("edit"), icon: "code", run: () => setMode("source") },
+    { id: "m-split", title: "Edit and preview", hint: hotHint("split"), icon: "split", run: () => setMode("split") },
+    { id: "m-preview", title: "Preview", hint: hotHint("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "settings", title: "Settings…", hint: hotHint("settings"), icon: "gear", run: openSettings },
     { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", hint: "Editor", icon: "edit", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: "Cycle line numbers", hint: "Editor", icon: "code", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
     { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", hint: "Editor", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
-    { id: "sidebar", title: "Toggle sidebar", hint: "⌘\\", icon: "sidebar", run: toggleSidebar },
-    { id: "focus", title: "Focus on the editor", hint: "⌘.", icon: "focusOut", run: toggleFocus },
+    { id: "sidebar", title: "Toggle sidebar", hint: hotHint("sidebar"), icon: "sidebar", run: toggleSidebar },
+    { id: "focus", title: "Focus on the editor", hint: hotHint("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: "Open vault folder…", hint: "Vault", icon: "folder", run: pickVault },
   ].filter(Boolean).concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, hint: c.plugin, icon: "puzzle", run: c.run }))).filter((c) => !q || c.title.toLowerCase().includes(q));
   const notes = S.notes
@@ -600,12 +602,37 @@ const CATS = [
   { id: "about", label: "About", icon: "info" },
 ];
 const MOD = isMac ? "⌘" : "Ctrl+";
-const HOTKEYS = [
-  ["Command palette", MOD + "K"], ["New note", MOD + "N"], ["Insert template", MOD + "T"], ["Edit tags", MOD + "⇧T"], ["Save now", MOD + "S"],
-  ["Search notes", MOD + "F"], ["Edit", MOD + "1"], ["Edit and preview", MOD + "2"], ["Preview", MOD + "3"],
-  ["Hide sidebar", MOD + "\\"], ["Focus on the editor", MOD + "."], ["Settings", MOD + ","],
-  ["Bold", MOD + "B"], ["Italic", MOD + "I"], ["Open link under cursor", MOD + "click"],
+// Editable shortcuts. "Mod" is Cmd on macOS and Ctrl elsewhere. Overrides live in localStorage.
+const HK = { custom: JSON.parse(localStorage.getItem("hotkeys.v1") || "{}"), recording: null, error: "" };
+const ACTIONS = [
+  { id: "palette", label: "Command palette", keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
+  { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
+  { id: "new", label: "New note", keys: "Mod+N", run: () => newNote() },
+  { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
+  { id: "tags", label: "Edit tags", keys: "Mod+Shift+T", run: () => tagMenu() },
+  { id: "save", label: "Save now", keys: "Mod+S", run: () => flush() },
+  { id: "search", label: "Search notes", keys: "Mod+F", run: () => { $("filter").focus(); $("filter").select(); } },
+  { id: "edit", label: "Edit", keys: "Mod+1", run: () => setMode("source") },
+  { id: "split", label: "Edit and preview", keys: "Mod+2", run: () => setMode("split") },
+  { id: "preview", label: "Preview", keys: "Mod+3", run: () => setMode("preview") },
+  { id: "sidebar", label: "Hide sidebar", keys: "Mod+\\", run: () => toggleSidebar() },
+  { id: "focus", label: "Focus on the editor", keys: "Mod+.", run: () => toggleFocus() },
+  { id: "back", label: "Go back", keys: "Mod+[", run: () => go(-1) },
+  { id: "forward", label: "Go forward", keys: "Mod+]", run: () => go(1) },
+  { id: "trash", label: "Move note to Trash", keys: "Mod+Shift+Backspace", run: () => toggleTrash() },
 ];
+const keysOf = (a) => HK.custom[a.id] ?? a.keys;
+const comboOf = (e) => {
+  const k = e.key;
+  if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (!mod && !e.altKey && !(e.ctrlKey && isMac)) return null; // plain keys are for typing
+  return [mod && "Mod", e.ctrlKey && isMac && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k.length === 1 ? k.toUpperCase() : k === " " ? "Space" : k].filter(Boolean).join("+");
+};
+const prettyKeys = (c) => c.split("+").map((p) => (isMac ? { Mod: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Backspace: "⌫", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p] : { Mod: "Ctrl", Backspace: "Backspace", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p]) ?? p);
+const keysHtml = (c) => prettyKeys(c).map((k) => `<kbd>${esc(k)}</kbd>`).join("");
+const hotHint = (id) => { const a = ACTIONS.find((x) => x.id === id); return a ? prettyKeys(keysOf(a)).join(isMac ? "" : "+") : ""; };
+const FIXED_KEYS = [["Bold", "Mod+B"], ["Italic", "Mod+I"], ["Open link under cursor", "Mod+click"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, f.group]).concat([["custom", "Other…", "", "Custom"]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -659,7 +686,10 @@ const ROWS = [
   { cat: "files", label: "Vault folder", type: "vault" },
 
   { cat: "hotkeys", section: "Shortcuts" },
-  ...HOTKEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
+  ...ACTIONS.map((a) => ({ cat: "hotkeys", label: a.label, type: "hotkey", id: a.id })),
+  { cat: "hotkeys", section: "Fixed" },
+  ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
+  { cat: "hotkeys", label: "Restore defaults", hint: "Put every shortcut back to its original keys.", type: "hkreset" },
 
   { cat: "about", section: "Notes" },
   { cat: "about", label: "Version", hint: "Local-first Markdown notes. Your files stay plain .md.", type: "text", text: "0.1.0" },
@@ -686,6 +716,13 @@ function controlFor(r, cur) {
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "reset") return `<button class="btn quiet" id="s-reset">Reset…</button>`;
   if (r.type === "vault") return `<button class="btn quiet" id="s-vault">Change folder…</button>`;
+  if (r.type === "hotkey") {
+    const a = ACTIONS.find((x) => x.id === r.id);
+    const rec = HK.recording === r.id;
+    const custom = HK.custom[r.id] !== undefined;
+    return `<span class="hk">${custom ? `<button class="icon-btn hk-reset" data-hk-reset="${r.id}" aria-label="Reset ${esc(a.label)} to default" title="Reset">${icon("restore", 15)}</button>` : ""}<button class="hk-btn${rec ? " rec" : ""}" data-hk="${r.id}" aria-label="Change shortcut for ${esc(a.label)}">${rec ? "Press keys…" : keysHtml(keysOf(a))}</button></span>`;
+  }
+  if (r.type === "hkreset") return `<button class="btn quiet" id="hk-reset-all">Restore…</button>`;
   if (r.type === "keys") return `<span class="keys">${r.keys.split(/(?<=[⌘⇧⌥⌃])|\+/).filter(Boolean).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
   if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
   return "";
@@ -693,7 +730,7 @@ function controlFor(r, cur) {
 
 function rowHtml(r, cur) {
   if (r.section) return `<div class="s-section">${r.section}</div>`;
-  const hint = r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
+  const hint = r.type === "hotkey" && HK.error && HK.recording === r.id ? `<span class="s-hint plg-err">${esc(HK.error)}</span>` : r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
   if (r.type === "sample") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   if (r.type === "themes") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   const stack = r.sub ? " sub" : "";
@@ -768,7 +805,32 @@ function closeSettings() {
 }
 const settingsOpen = () => !$("settings").hidden && !$("settings").classList.contains("out");
 
+function wireHotkeys() {
+  const body = $("settings-body");
+  const stop = () => { HK.recording = null; HK.error = ""; renderSettings(); };
+  const save = () => localStorage.setItem("hotkeys.v1", JSON.stringify(HK.custom));
+  body.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-hk]");
+    if (b) { HK.recording = HK.recording === b.dataset.hk ? null : b.dataset.hk; HK.error = ""; renderSettings(); return; }
+    const r = e.target.closest("[data-hk-reset]");
+    if (r) { delete HK.custom[r.dataset.hkReset]; save(); renderSettings(); return; }
+    if (e.target.closest("#hk-reset-all")) { HK.custom = {}; save(); renderSettings(); }
+  });
+  window.addEventListener("keydown", (e) => {
+    if (!HK.recording) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") return stop();
+    const combo = comboOf(e);
+    if (!combo) { if (!["Meta", "Control", "Shift", "Alt"].includes(e.key)) { HK.error = "Include ⌘, ⌃ or ⌥ so it does not clash with typing."; renderSettings(); } return; }
+    const clash = ACTIONS.find((x) => x.id !== HK.recording && keysOf(x).toLowerCase() === combo.toLowerCase());
+    if (clash) { HK.error = `Already used by “${clash.label}”.`; renderSettings(); return; }
+    if (combo.toLowerCase() === ACTIONS.find((x) => x.id === HK.recording).keys.toLowerCase()) delete HK.custom[HK.recording]; else HK.custom[HK.recording] = combo;
+    save(); stop();
+  }, true);
+}
+
 function wireSettings() {
+  wireHotkeys();
   wireAgentsPage($("settings-body"), () => renderSettings());
   wirePluginsPage($("settings-body"), () => renderSettings(), { ask: askText });
   $("settings-close").innerHTML = icon("close");
@@ -864,7 +926,7 @@ function wire() {
     }
     const b = e.target.closest("[data-nav]");
     if (!b) return;
-    if (b.dataset.nav === "templates") { await newNote(); openTemplates(); return; }
+    if (b.dataset.nav === "templates") { openTemplates({ fresh: true }); return; }
     pickNav(b.dataset.nav);
   });
   $("nav").addEventListener("input", (e) => { const i = e.target.closest("[data-sec-input]"); if (i) { S.navq[i.dataset.secInput] = i.value; renderNav(); } });
@@ -956,27 +1018,15 @@ function wire() {
   // global keys
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
+    if (HK.recording) return;
     const mod = isMac ? e.metaKey : e.ctrlKey;
     if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); e.preventDefault(); return; }
     if (e.key === "Escape" && settingsOpen()) { closeSettings(); e.preventDefault(); return; }
-    if (mod && !e.altKey) {
-      const k = e.key.toLowerCase();
-      const hit = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
-      if (k === "k" || k === "p") return hit(() => (P.open ? closePalette() : openPalette()));
-      if (k === ",") return hit(() => (settingsOpen() ? closeSettings() : openSettings()));
-      if (P.open || settingsOpen()) return;
-      if (k === "n") return hit(newNote);
-      if (k === "t") return hit(e.shiftKey ? tagMenu : openTemplates);
-      if (k === "s") return hit(flush);
-      if (k === "f") return hit(() => { $("filter").focus(); $("filter").select(); });
-      if (k === "1") return hit(() => setMode("source"));
-      if (k === "2") return hit(() => setMode("split"));
-      if (k === "3") return hit(() => setMode("preview"));
-      if (k === "\\") return hit(toggleSidebar);
-      if (k === ".") return hit(toggleFocus);
-      if (k === "[") return hit(() => go(-1));
-      if (k === "]") return hit(() => go(1));
-      if (k === "backspace" && e.shiftKey) return hit(toggleTrash);
+    if (HK.recording) return; // the settings page is capturing a new shortcut
+    const combo = comboOf(e);
+    if (combo) {
+      const act = ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (act && (act.always || !(P.open || settingsOpen()))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); return; }
     if (e.key === "Escape" && P.open) { closePalette(); return; }
@@ -1260,12 +1310,23 @@ async function selftest() {
     closeMenu();
   }
   { // selection layer shares the line's box: left edges align
-    editor.focus(); editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.line(1).to } }); await sleep(250);
+    editor.setDoc("Selection check line\nsecond line"); editor.focus(); editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.line(1).to } }); await sleep(250);
     const sel = document.querySelector(".cm-selectionBackground")?.getBoundingClientRect();
     const line = document.querySelector(".cm-line")?.getBoundingClientRect();
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
   check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 10);
+  { // editable hotkeys: record, conflict, reset
+    document.querySelector('[data-cat="hotkeys"]').click(); await sleep(100);
+    const press = (k, extra = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true, ...extra }));
+    document.querySelector('[data-hk="new"]').click(); await sleep(60);
+    press("k"); await sleep(60);
+    check("hotkey conflict is refused", HK.custom.new === undefined && /Already used/.test(document.querySelector(".plg-err")?.textContent || ""));
+    press("j", { shiftKey: true }); await sleep(80);
+    check("hotkey can be changed", HK.custom.new === "Mod+Shift+J");
+    document.querySelector('[data-hk-reset="new"]').click(); await sleep(60);
+    check("hotkey can be reset", HK.custom.new === undefined);
+  }
   document.querySelector('[data-cat="fonts"]').click();
   await sleep(100);
   check("category switch shows Fonts rows", $("pref-title").textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));
