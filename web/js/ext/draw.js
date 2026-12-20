@@ -30,7 +30,12 @@ export function activate(api) {
     openEditor(scene, (text) => api.note.replaceBlock(LANG, index, text + "\n"));
   };
 
+  const previews = new WeakMap();
   const view = (source, ctx) => {
+    const cache = ctx.host && previews.get(ctx.host);
+    const cached = cache?.[ctx.index];
+    const key = [source, TEXT.invalid, TEXT.empty, TEXT.edit].join("\0");
+    if (cached?.key === key && !cached.wrap.isConnected) return cached.wrap;
     const wrap = document.createElement("div");
     wrap.className = "nd-block";
     const scene = source.trim() ? parseScene(source) : [];
@@ -51,6 +56,11 @@ export function activate(api) {
       b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); editBlock(ctx.index, source); });
       wrap.append(b);
       wrap.addEventListener("dblclick", () => editBlock(ctx.index, source));
+    }
+    if (ctx.host) {
+      const entries = cache || [];
+      entries[ctx.index] = { key, wrap };
+      previews.set(ctx.host, entries);
     }
     return wrap;
   };

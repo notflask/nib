@@ -308,6 +308,10 @@ export function openDrawEditor(api, initial, onSave) {
     const hitEl = pick(pt);
     if (hitEl) { removeIds([hitEl.id]); S.sel.delete(hitEl.id); drag.n++; mark(); draw(); }
   }
+  let frame = 0;
+  function invalidate() {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (root.isConnected) draw(); });
+  }
   root.addEventListener("pointermove", (e) => {
     if (!drag) return;
     if (drag.type === "pan") { S.view = { ...drag.v, x: drag.v.x + e.clientX - drag.x, y: drag.v.y + e.clientY - drag.y }; applyView(); return; }
@@ -319,7 +323,7 @@ export function openDrawEditor(api, initial, onSave) {
       drag.moved = true;
       if (S.grid) { const b = box(drag.orig.flatMap((o) => o.p)); dx = snapV(b.x + dx) - b.x; dy = snapV(b.y + dy) - b.y; }
       for (const o of drag.orig) { const t = byId(o.id); t.p = o.p.map(([a, b]) => [a + dx, b + dy]); }
-      draw(); return;
+      invalidate(); return;
     }
     if (drag.type === "marquee") {
       const x = Math.min(pt[0], drag.start[0]), y = Math.min(pt[1], drag.start[1]);
@@ -327,7 +331,7 @@ export function openDrawEditor(api, initial, onSave) {
       const m = drag.marquee, g = geo();
       S.sel = new Set(drag.base);
       for (const el1 of g) { const b = box(el1.p); if (b.x >= m.x && b.y >= m.y && b.x + b.width <= m.x + m.w && b.y + b.height <= m.y + m.h) for (const id of selectWithGroup(el1)) S.sel.add(id); }
-      draw(); return;
+      invalidate(); return;
     }
     if (drag.type === "resize") {
       const b = drag.b, h = drag.handle;
@@ -335,7 +339,7 @@ export function openDrawEditor(api, initial, onSave) {
       const nx = snapV(pt[0]), ny = snapV(pt[1]);
       const sx = b.width ? (nx - ox) / ((h.includes("w") ? b.x : b.x + b.width) - ox) : 1, sy = b.height ? (ny - oy) / ((h.includes("n") ? b.y : b.y + b.height) - oy) : 1;
       for (const o of drag.orig) { if (o.k === "t") continue; const t = byId(o.id); t.p = o.p.map(([a, c]) => [ox + (a - ox) * sx, oy + (c - oy) * sy]); }
-      draw(); return;
+      invalidate(); return;
     }
     if (drag.type === "create") {
       const t = drag.el;
@@ -345,7 +349,7 @@ export function openDrawEditor(api, initial, onSave) {
         if (e.shiftKey && t.k !== "l" && t.k !== "a") { const d = Math.max(Math.abs(x - t.p[0][0]), Math.abs(y - t.p[0][1])); x = t.p[0][0] + Math.sign(x - t.p[0][0] || 1) * d; y = t.p[0][1] + Math.sign(y - t.p[0][1] || 1) * d; }
         t.p[1] = [x, y];
       }
-      draw();
+      invalidate();
     }
   });
   const end = (e) => {

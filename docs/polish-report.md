@@ -11,3 +11,9 @@
 - web/js/ext/math.js:58 — Low — Every preview pass revisits each formula sequentially. Benchmark repeated formulas and cache reusable output by engine, settings, display mode and source.
 - web/js/plugins.js:96 — Low — Bridge method lookup uses property indexing. Restrict dispatch to own callable methods and add malformed-message tests alongside origin and source checks.
 - docs/tray.md:10 — Medium — Review the documented tray command scope and restrict main-window commands through the Tauri app manifest or caller checks.
+
+## Presentation and plugin polish
+
+- Saved YAML remains a backend integration gap. Rust splits the front matter from the body in `vault.rs`. The current `NoteMeta` in `lib.rs` has no presentation field. Both files were outside the edit scope. The parser accepts full Markdown and the example repeats the defaults in a body comment for reopened notes.
+- Auto-fit prioritizes keeping content on the page even below 35% for exceptionally dense slides. Lazy blocks reserve estimated space. A diagram or drawing with an unusual aspect ratio may still shift nearby text on first render. Mermaid and plot palettes can still follow the application theme on a slide with a forced theme.
+- Check stage, thumbnails, PDF output (especially WebGL), drag interactions and reduced motion in the native UI. UI selftest skipped as requested. Four MCP loopback tests hit sandbox permission errors. The unrestricted rerun approval request failed.

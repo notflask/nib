@@ -12,24 +12,31 @@ const load = () => (lib ||= import("mermaid").then((m) => m.default || m));
 let counter = 0;
 
 export function activate(api) {
+  const previous = new WeakMap();
   const boxes = new Set();   // live diagrams, re-rendered when the theme changes
 
   async function draw(box) {
     const src = box._src;
+    const token = box._token = Symbol();
+    const themeVariables = readMermaidTheme();
+    const theme = JSON.stringify(themeVariables);
     const canvas = box.querySelector(".pv-mermaid-canvas");
     const stage = box.querySelector(".pv-mermaid-stage");
     const pct = box.querySelector(".pv-m-pct");
     try {
       const mermaid = await load();
-      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", themeVariables: readMermaidTheme() });
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", suppressErrorRendering: true, themeVariables });
       const { svg } = await mermaid.render(`nib-mmd-${++counter}`, src);
+      if (token !== box._token) return;
+      box._theme = theme;
       canvas.textContent = "";
       canvas.append(sanitizeSvg(svg));
       box.dataset.rendered = "1";
       if (!box._pz) box._pz = attachPanZoom(stage, canvas, (s) => { if (pct) pct.textContent = `${Math.round(s * 100)}%`; });
       else box._pz.reset();
     } catch (err) {
-      canvas.innerHTML = `<div class="pv-error">${esc(TEXT.diagramError)}: ${esc(err?.message || String(err))}</div>`;
+      if (token !== box._token) return;
+      canvas.innerHTML = `<div class="pv-error">${esc(TEXT.diagramError)}: ${esc(String(err?.message || err).split("\n")[0].slice(0, 140))}</div>`;
     }
   }
 
@@ -68,9 +75,20 @@ export function activate(api) {
   }
 
   api.registerBlockRenderer("mermaid", {
-    async preview(source) {
-      const box = build(source);
-      await draw(box);
+    async preview(source, { host, index, isCurrent }) {
+      let slots = previous.get(host);
+      if (!slots || index === 0) {
+        const old = slots?.current;
+        previous.set(host, slots = { old, current: [] });
+      }
+      const cached = slots.old?.[index];
+      const box = cached?._src === source ? cached : build(source);
+      slots.current[index] = box;
+      boxes.add(box);
+      if (box._theme !== JSON.stringify(readMermaidTheme())) {
+        if (cached && box !== cached) await new Promise(resolve => setTimeout(resolve, 70));
+        if (isCurrent()) await draw(box);
+      }
       return box;
     },
   });

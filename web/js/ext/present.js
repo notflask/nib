@@ -21,17 +21,42 @@ export const TEXT = i18nObject("present", {
 // ── Pure helpers (tested in the selftest) ────────────────────────────────────
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-/** Split Markdown into slides. Returns { slides: string[], layout: string|null }. */
+const directive = /^<!--\s*((?:size|theme|layout|transition|numbers):[^\n]*?)\s*-->\s*/;
+const allowed = {
+  size: /^(auto|small|medium|large|[1-9]\d?%|100%)$/,
+  theme: /^(auto|light|dark)$/,
+  layout: /^(top|center)$/,
+  transition: /^(none|fade|slide|zoom)$/,
+  numbers: /^(true|false)$/,
+};
+function options(lines) {
+  const values = {};
+  for (const line of lines) {
+    const pair = /^\s*(\w+):\s*["']?([\w%]+)["']?\s*(?:#.*)?$/.exec(line);
+    if (!pair) continue;
+    const [, key, value] = pair;
+    if (Object.hasOwn(allowed, key) && allowed[key].test(value))
+      values[key] = key === "numbers" ? value === "true" : value;
+  }
+  return values;
+}
+
 export function splitSlides(md) {
   let text = String(md ?? "").replace(/\r\n?/g, "\n");
-  let layout = null;
-  const fm = /^---\n([\s\S]*?)\n---\n?/.exec(text);
-  if (fm) {
-    layout = /^layout:\s*(.+)$/m.exec(fm[1])?.[1]?.trim() || null;
+  const fm = text.startsWith("---\n") && /^---\n([\s\S]*?)^---(?:\n|$)/m.exec(text);
+  let defaults = {};
+  if (fm?.index === 0) {
+    const block = /^present:[ \t]*(?:#.*)?\n((?:[ \t].*\n|\n)*)/m.exec(fm[1]);
+    defaults = { ...options(fm[1].split("\n").filter(l => l.startsWith("layout:"))),
+      ...options(block?.[1].split("\n") ?? []) };
     text = text.slice(fm[0].length);
   }
-  const com = /<!--\s*layout:\s*([^>]*?)\s*-->\n?/.exec(text);
-  if (com) { layout = com[1] || layout; text = text.replace(com[0], ""); }
+  // The vault strips file metadata before handing the body to the editor.
+  const header = /^\s*<!--\s*present:\s*([\s\S]*?)-->\s*/.exec(text);
+  if (header) {
+    defaults = { ...defaults, ...options(header[1].split(/[;\n]/)) };
+    text = text.slice(header[0].length);
+  }
   const lines = text.split("\n");
   const marks = { rule: [], head: [] };
   let fence = null;
@@ -40,7 +65,11 @@ export function splitSlides(md) {
     if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && /^\s*$/.test(l.slice(f[0].length))) fence = null; return; }
     if (f) { fence = f[1]; return; }
     if (/^ {0,3}-{3,}\s*$/.test(l)) marks.rule.push(i);
-    else if (/^#{1,2}\s/.test(l)) marks.head.push(i);
+    else if (/^#{1,2}\s/.test(l)) {
+      let j = i - 1;
+      while (j >= 0 && !lines[j].trim()) j--;
+      marks.head.push(j >= 0 && directive.test(lines[j].trim()) ? j : i);
+    }
   });
   const cuts = marks.rule.length ? marks.rule : marks.head;
   const bounds = [];
@@ -51,7 +80,14 @@ export function splitSlides(md) {
   }
   bounds.push([from, lines.length]);
   const slides = bounds.map(([a, b]) => lines.slice(a, b).join("\n").trim()).filter(Boolean);
-  return { slides: slides.length ? slides : [""], layout };
+  if (!slides.length) slides.push("");
+  const overrides = slides.map((slide, i) => {
+    const match = directive.exec(slide);
+    if (!match) return {};
+    slides[i] = slide.slice(match[0].length);
+    return options(match[1].split(";"));
+  });
+  return { slides, defaults, overrides, layout: overrides[0].layout ?? defaults.layout ?? null };
 }
 
 /** Slide position logic: clamps, digit buffer for "12 Enter". */
@@ -82,7 +118,7 @@ export function activate(api) {
 const W = 1280, H = 720;
 
 export function openPresentation(api, md, { startAt = 0 } = {}) {
-  const { slides, layout } = splitSlides(md);
+  const { slides, defaults, overrides } = splitSlides(md);
   const nav = createNav(slides.length);
   nav.go(startAt);
   const o = api.createOverlay({ title: TEXT.command, className: "pr-overlay", label: TEXT.command });
@@ -90,10 +126,11 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   const root = o.body;
   root.classList.add("pr-root");
   const cfg = api.config();
-  root.dataset.size = cfg.size; root.dataset.transition = cfg.transition;
-  root.classList.toggle("no-progress", !cfg.progress); root.classList.toggle("no-count", !cfg.count);
-  if (cfg.center) root.dataset.layout = "center";
-  if (layout) root.dataset.layout = layout.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  const settings = overrides.map(local => ({
+    layout: cfg.center ? "center" : "top", numbers: cfg.count, theme: cfg.theme ?? "auto",
+    size: cfg.size, transition: cfg.transition, ...defaults, ...local,
+  }));
+  root.classList.toggle("no-progress", !cfg.progress);
   root.innerHTML = `<div class="pr-stage"><div class="pr-slides"></div></div>
     <div class="pr-bar" role="toolbar"><span class="pr-count" aria-live="polite"></span><span class="pr-jump"></span><span class="pr-gap"></span>
       <button type="button" class="pr-btn" data-pr="overview" title="${TEXT.overview} (O)" aria-label="${TEXT.overview}">${icon("split", 15)}</button>
@@ -106,23 +143,55 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   const cache = new Map();   // index -> slide element (rendered lazily; neighbours prefetched)
   let scale = 1, wasFull = false, dir = 1;
 
+  const warm = document.createElement("div");
+  warm.className = "pr-warm";
+  warm.inert = true;
+  root.append(warm);
+  const contentObserver = new ResizeObserver(entries => {
+    for (const { target } of entries) fit(target.parentElement);
+  });
+  function release(el) {
+    contentObserver.unobserve(el.firstElementChild);
+    el.remove();
+  }
   function build(i, host = null) {
     const el = host || document.createElement("section");
     el.className = "pr-slide preview";
     el.setAttribute("aria-label", TEXT.slide(i + 1));
-    el.innerHTML = "";
+    const { layout, theme, transition, size } = settings[i];
+    Object.assign(el.dataset, { layout, theme, transition });
+    const ratio = size?.endsWith("%") ? Math.max(.35, parseInt(size, 10) / 100)
+      : ({ s: .84, small: .84, l: 1.2, large: 1.2 })[size] ?? 1;
+    el.style.setProperty("--pr-size", String(ratio));
+    if (!host) warm.append(el);
     const inner = document.createElement("div");
     inner.className = "pr-content";
     el.append(inner);
     const r = api.renderMarkdown(inner, slides[i]);
-    Promise.resolve(r?.set(slides[i])).then(() => fit(el, inner)).catch(() => {});
+    contentObserver.observe(inner);
+    el.ready = Promise.resolve(r?.set(slides[i])).then(() => fit(el), () => fit(el));
     return el;
   }
-  /** Shrink the content until it fits the slide (never below 55 %). */
-  function fit(el, inner) {
-    let s = 1;
-    el.style.setProperty("--pr-fit", "1");
-    while (inner.scrollHeight > el.clientHeight - 2 && s > 0.55) { s = Math.round((s - 0.05) * 100) / 100; el.style.setProperty("--pr-fit", String(s)); }
+  // Measure untransformed geometry once. Search in memory so fitting never
+  // forces repeated layout or changes the observed content's intrinsic size.
+  function fit(el) {
+    if (!el?.isConnected || !el.clientWidth) return;
+    const inner = el.firstElementChild;
+    const width = Math.max(inner.offsetWidth, inner.scrollWidth);
+    const height = Math.max(inner.offsetHeight, inner.scrollHeight);
+    const fits = k => width * k <= 1104 && height * k <= 592;
+    let lo = fits(1) ? 1 : fits(.35) ? .35 : 0, hi = 1;
+    // Exceptionally dense pages may need less than 35% to avoid clipping.
+    for (let j = 0; j < 20 && lo < hi; j++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid; else hi = mid;
+    }
+    const center = el.dataset.layout === "center";
+    const x = center ? (1104 - width * lo) / 2 : 0;
+    const y = center ? (592 - height * lo) / 2 : 0;
+    inner.style.transform = "translate(" + x + "px," + y + "px) scale(" + lo + ")";
+    if (el.classList.contains("pr-thumb-slide"))
+      el.style.transform = "scale(" + el.parentElement.clientWidth / W + ")";
   }
   // Live plots dispose themselves when their slide sits detached, so slides holding one are built on show, never prefetched.
   const live = (i) => /^\s*(`{3,}|~{3,})\s*plot\b/m.test(slides[i] || "");
@@ -134,8 +203,9 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   };
 
   function layoutScale() {
-    const r = stage.getBoundingClientRect();
-    scale = Math.max(0.1, Math.min(r.width / W, r.height / H));
+    fit(holder.firstElementChild);
+    grid.querySelectorAll(".pr-slide").forEach(fit);
+    scale = Math.min(stage.clientWidth / W, stage.clientHeight / H);
     holder.style.setProperty("--pr-scale", String(scale));
   }
 
@@ -144,11 +214,18 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     const el = slideEl(i);
     el.dataset.dir = dir > 0 ? "next" : "prev";
     if (prev !== el) {
+      if (prev) {
+        if (live(Number(root.dataset.index))) { release(prev); cache.delete(Number(root.dataset.index)); }
+        else warm.append(prev);
+      }
       holder.replaceChildren(el);
-      if (animate && !reduced() && cfg.transition !== "none") { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
+      fit(el);
+      el.classList.remove("enter");
+      if (animate && !reduced() && settings[i].transition !== "none") { void el.offsetWidth; el.classList.add("enter"); }
     }
     for (const n of [i - 1, i + 1]) if (n >= 0 && n < slides.length && !live(n)) slideEl(n); // prefetch
-    for (const k of [...cache.keys()]) if (Math.abs(k - i) > 3) cache.delete(k);
+    for (const k of [...cache.keys()]) if (Math.abs(k - i) > 3) { release(cache.get(k)); cache.delete(k); }
+    root.classList.toggle("no-count", !settings[i].numbers);
     count.textContent = TEXT.slideOf(i + 1, slides.length);
     bar.style.width = `${slides.length > 1 ? (i / (slides.length - 1)) * 100 : 100}%`;
     jump.textContent = nav.digits ? TEXT.jump(nav.digits) : "";
@@ -177,7 +254,7 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     grid.querySelector(".is-current")?.focus();
     grid._io = io;
   }
-  function closeGrid() { grid._io?.disconnect(); grid.hidden = true; stage.hidden = false; layoutScale(); show(nav.index, false); root.focus(); }
+  function closeGrid() { grid._io?.disconnect(); grid.querySelectorAll(".pr-slide").forEach(release); grid.replaceChildren(); grid.hidden = true; stage.hidden = false; layoutScale(); show(nav.index, false); root.focus(); }
 
   // ── full screen & print ──
   async function setFull(on) {
@@ -186,16 +263,26 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     try { if (on) await o.scrim.requestFullscreen(); else if (document.fullscreenElement) await document.exitFullscreen(); } catch { /* not allowed */ }
   }
   async function print() {
+    if (document.querySelector(".pr-print")) return;
     const host = document.createElement("div");
     host.className = "pr-print";
     document.body.append(host);
-    const renders = slides.map((_, i) => { const s = document.createElement("section"); host.append(s); return new Promise((res) => { build(i, s); setTimeout(res, 0); }); });
-    await Promise.all(renders);
-    await new Promise((r) => setTimeout(r, 400));
-    const done = () => { host.remove(); window.removeEventListener("afterprint", done); };
+    const pages = slides.map((_, i) => {
+      const page = document.createElement("section");
+      host.append(page);
+      return build(i, page);
+    });
+    await Promise.all(pages.map(page => page.ready));
+    for (const img of host.querySelectorAll("img")) img.loading = "eager";
+    await Promise.all([...host.querySelectorAll("img")].map(img => img.decode().catch(() => {})));
+    await Promise.all([...host.querySelectorAll(".np-slot")].map(slot => slot.plotReady));
+    await document.fonts.ready;
+    await new Promise(requestAnimationFrame);
+    pages.forEach(fit);
+    const done = () => { pages.forEach(release); host.remove(); window.removeEventListener("afterprint", done); };
     window.addEventListener("afterprint", done);
-    window.print();
     setTimeout(done, 60000);
+    window.print();
   }
 
   // ── input ──
@@ -224,13 +311,14 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   root.addEventListener("click", (e) => {
     const b = e.target.closest("[data-pr]");
     if (b) { const a = b.dataset.pr; if (a === "close") o.close(); else if (a === "overview") (grid.hidden ? openGrid() : closeGrid()); else if (a === "fullscreen") setFull(); else if (a === "print") print(); return; }
-    if (e.target.closest("a")) return;
+    if (e.target.closest("a, button, .np-root, .pv-mermaid")) return;
     if (e.target.closest(".pr-stage")) { const r = stage.getBoundingClientRect(); go(() => (e.clientX < r.left + r.width * 0.25 ? nav.prev() : nav.next())); }
   });
   root.tabIndex = -1;
   const ro = new ResizeObserver(() => layoutScale());
   ro.observe(stage);
-  o.onClose = () => { ro.disconnect(); grid._io?.disconnect(); cache.clear(); setFull(false); };
+  ro.observe(grid);
+  o.onClose = () => { ro.disconnect(); contentObserver.disconnect(); grid._io?.disconnect(); cache.clear(); setFull(false); };
   layoutScale();
   show(nav.index, false);
   root.focus();
@@ -246,6 +334,14 @@ export function selftestPresent(check) {
   check("present splits at H1/H2 when there is no ---", b.slides.length === 3 && b.slides[0] === "intro" && b.slides[1].startsWith("# A") && b.slides[2].includes("### C") && b.slides[2].includes("# code"));
   const c = splitSlides("---\nlayout: wide\ntitle: x\n---\n<!-- layout: center -->\n# Solo");
   check("present reads layout and front matter", c.slides.length === 1 && c.slides[0] === "# Solo" && c.layout === "center");
+  const settings = splitSlides("---\npresent:\n  size: 85%\n  numbers: false\n  theme: dark\n---\n# First\n<!-- size: large; layout: center -->\n## Second");
+  check("present scopes settings to the note and slide", settings.defaults.size === "85%" &&
+    settings.defaults.numbers === false && settings.defaults.theme === "dark" &&
+    settings.slides[1] === "## Second" && settings.overrides[1].layout === "center" &&
+    settings.overrides[1].size === "large" && !settings.overrides[0].size);
+  const body = splitSlides("<!-- present: transition: zoom; theme: unknown -->\n# One\n---\n<!-- numbers: false -->\nTwo");
+  check("present body defaults and validation", body.defaults.transition === "zoom" &&
+    !body.defaults.theme && body.slides.length === 2 && body.overrides[1].numbers === false);
   check("present empty note gives one empty slide", splitSlides("").slides.length === 1 && splitSlides("\n\n").slides[0] === "");
   const n = createNav(5);
   n.next(); n.next(); n.prev(); const at = n.index; n.last(); n.next(); const end = n.index; n.first(); n.prev();
