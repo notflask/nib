@@ -448,7 +448,7 @@ pub fn protocol_response(request: &tauri::http::Request<Vec<u8>>) -> tauri::http
     *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::NOT_FOUND);
     let headers = response.headers_mut();
     headers.insert("content-type", HeaderValue::from_static(mime));
-    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"));
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src plugin: http://plugin.localhost; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'"));
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),
@@ -1050,7 +1050,7 @@ mod tests {
             assert!(headers["content-security-policy"]
                 .to_str()
                 .unwrap()
-                .contains("script-src 'self';"));
+                .contains("script-src plugin: http://plugin.localhost;"));
         }
     }
 
