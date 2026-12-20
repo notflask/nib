@@ -1,4 +1,6 @@
-export const windows = /Windows/i.test(navigator.userAgent);
+/** true in the browser build (set by build.mjs); the desktop window chrome does not apply there */
+const WEB = typeof __WEB__ !== "undefined" && __WEB__;
+export const windows = !WEB && /Windows/i.test(navigator.userAgent);
 document.documentElement.classList.toggle("platform-win", windows);
 
 export function platformTest(check, mod) {

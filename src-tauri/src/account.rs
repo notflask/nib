@@ -441,6 +441,24 @@ mod tests {
         assert!(open_block("not json", |s| derive("x", s)).is_err());
     }
 
+    /// The web version decrypts the same blob in the browser. `scripts/fixtures/google-blob.json` was written by this
+    /// test (`NIB_WRITE_FIXTURE=1 cargo test fixture`) and is checked by both sides, so the formats cannot drift apart.
+    #[test]
+    fn fixture_is_readable_by_both_sides() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/fixtures/google-blob.json");
+        let plain = br#"{"clientId":"cid","clientSecret":"sec","refreshToken":"refresh-123","email":"me@example.com","name":"Me"}"#;
+        if std::env::var_os("NIB_WRITE_FIXTURE").is_some() {
+            let salt = [7u8; 16];
+            let key = derive("web fixture password", &salt).unwrap();
+            let blob = seal(&key, &salt, plain).unwrap();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, blob).unwrap();
+        }
+        let blob = std::fs::read_to_string(&path).unwrap();
+        let (got, _, _) = open_block(&blob, |s| derive("web fixture password", s)).unwrap();
+        assert_eq!(got, plain);
+    }
+
     #[test]
     fn vault_names_are_made_safe() {
         // can't call open() without a signed-in config; check the escaping used for URLs instead

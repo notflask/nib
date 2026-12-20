@@ -1490,11 +1490,11 @@ const CATS = [
   { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder" },
   { id: "vaults", get label() { return VAULTS.title; }, icon: "folder" },
   { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
-  { id: "agents", label: N("Agents"), icon: "bot" },
-  { id: "plugins", label: N("Plugins"), icon: "puzzle" },
+  { id: "agents", label: N("Agents"), icon: "bot", desktop: true },
+  { id: "plugins", label: N("Plugins"), icon: "puzzle", desktop: true },
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
   { id: "about", label: N("About"), icon: "info" },
-];
+].filter((c) => !(typeof __WEB__ !== "undefined" && __WEB__ && c.desktop));
 // Related pages share one sidebar entry and switch through tabs at the top of the page.
 const GROUPS = [
   { id: "look", label: N("Appearance"), icon: "palette", cats: ["appearance", "themes", "fonts", "editor", "preview"] },

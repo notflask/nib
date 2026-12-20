@@ -8,3 +8,4 @@ src-tauri/gen
 reference/
 .scratch/
 /release/
+web/dist-web

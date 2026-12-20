@@ -1,0 +1,110 @@
+/* The web version: the login page, a solid surface instead of window vibrancy, and the phone/tablet layouts. */
+
+html.web { background: var(--paper-c); overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html.web body { background: var(--paper-c); touch-action: manipulation; overscroll-behavior: none; }
+/* No desktop behind the window: the glass levels cannot show anything, so surfaces stay solid. */
+html.web { --a-paper: 100% !important; --a-list: 100% !important; --a-sidebar: 100% !important; }
+html.web .app { height: 100dvh; height: var(--app-h, 100dvh); width: 100%; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); box-sizing: border-box; }
+html.gating #app { display: none; }
+html.web .list .toolbar, html.web .app.no-sidebar .list .toolbar, html.web .app.focus .list .toolbar { padding-left: var(--s4); }
+html.web .pane-bar, html.web .app.focus .pane-bar { padding-left: var(--s4); }
+html.web .win-controls, html.web #update-btn, html.web .agents-wrap { display: none !important; }
+
+/* ───────────── login page ───────────── */
+#gate { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: max(var(--s4), env(safe-area-inset-top)) var(--s4) max(var(--s4), env(safe-area-inset-bottom)); overflow: auto;
+  background: radial-gradient(120% 80% at 50% -10%, color-mix(in srgb, var(--accent) 16%, var(--paper-c)), var(--paper-c) 60%); color: var(--ink); font-family: var(--font-ui); user-select: none; -webkit-user-select: none; }
+.gate-card { width: min(100%, 400px); box-sizing: border-box; padding: 32px 28px 26px; border-radius: 22px; background: color-mix(in srgb, var(--raised, var(--paper-c)) 82%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 0 0 1px var(--hairline-strong, var(--hairline)), 0 24px 60px -18px rgba(0, 0, 0, .45); animation: gate-in .5s var(--ease, ease) both; }
+@keyframes gate-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+.gate-mark { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 16px; display: grid; place-items: center; color: #F2693F;
+  background: linear-gradient(180deg, #2E2925, #13110F); box-shadow: 0 0 0 1px rgba(255, 255, 255, .07), 0 8px 20px -6px rgba(0, 0, 0, .5); }
+.gate-mark svg { width: 30px; height: 30px; }
+.gate-card h1 { margin: 0 0 8px; font-size: 22px; font-weight: var(--fw-semibold, 600); text-align: center; letter-spacing: -.01em; }
+.gate-lead { margin: 0 0 22px; color: var(--ink-soft); font-size: 14px; line-height: 1.5; text-align: center; }
+.gate-form { display: grid; gap: 14px; }
+.gate-form label { display: grid; gap: 6px; font-size: 12px; font-weight: var(--fw-medium, 500); color: var(--ink-soft); }
+.gate-card input { font: inherit; font-size: 16px; height: 46px; padding: 0 14px; border-radius: 12px; border: 0; outline: 0; color: var(--ink); background: var(--sunken, rgba(127, 127, 127, .12));
+  box-shadow: inset 0 0 0 1px var(--hairline); user-select: text; -webkit-user-select: text; transition: box-shadow .15s ease; }
+.gate-card input:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.gate-error { margin: 0; min-height: 18px; font-size: 13px; color: var(--status-4, #E27A7A); text-align: center; }
+.gate-btn { font: inherit; font-size: 15px; font-weight: var(--fw-medium, 500); min-height: 46px; padding: 0 16px; border-radius: 12px; border: 0; cursor: pointer; width: 100%; color: var(--ink);
+  background: var(--sunken, rgba(127, 127, 127, .14)); box-shadow: inset 0 0 0 1px var(--hairline); display: flex; align-items: center; justify-content: center; gap: 8px; transition: transform .12s ease, background .15s ease; }
+.gate-btn:active { transform: scale(.98); }
+.gate-btn.primary { background: var(--accent); color: var(--on-accent, #fff); box-shadow: none; }
+.gate-btn[disabled] { opacity: .65; }
+.gate-card > .gate-btn { margin-top: 10px; }
+.gate-list { display: grid; gap: 8px; margin-bottom: 14px; }
+.gate-list .gate-btn { justify-content: space-between; text-align: left; }
+.gate-list .gate-btn span { color: var(--ink-faint); font-size: 13px; }
+.gate-new { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.gate-new .gate-btn { width: auto; }
+.gate-foot { margin: 18px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-faint); text-align: center; }
+
+/* ───────────── touch ───────────── */
+@media (pointer: coarse) {
+  html.web .icon-btn { min-width: 44px; min-height: 44px; }
+  html.web input, html.web textarea, html.web select { font-size: 16px; }
+  html.web .row { padding-top: 12px; padding-bottom: 12px; }
+  html.web .menu .menu-item { min-height: 44px; }
+  html.web .nav-row, html.web .nav .nav-item { min-height: 44px; }
+}
+html.web ::-webkit-scrollbar { display: none; }
+
+/* ───────────── layouts: wide = desktop, medium = tablet portrait, narrow = phone ───────────── */
+html[data-layout="medium"] .app, html[data-layout="wide"] .app { --list-w: 300px; }
+html[data-layout="wide"] { --sidebar-w: 232px; }
+
+/* the sidebar is a drawer below the wide layout */
+html[data-layout="medium"] .sidebar, html[data-layout="narrow"] .sidebar {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; width: min(86vw, 320px); margin-left: 0 !important; opacity: 1 !important; pointer-events: auto !important;
+  transform: translateX(-104%); transition: transform .28s var(--ease, ease); background: var(--paper-c);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); box-shadow: 0 0 0 1px var(--hairline); }
+html.drawer-open[data-layout="medium"] .sidebar, html.drawer-open[data-layout="narrow"] .sidebar { transform: none; box-shadow: 0 0 0 1px var(--hairline), 24px 0 60px -12px rgba(0, 0, 0, .5); }
+#drawer-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .42); opacity: 0; pointer-events: none; transition: opacity .28s ease; }
+html.drawer-open #drawer-scrim { opacity: 1; pointer-events: auto; }
+html[data-layout="medium"] .list .reopen, html[data-layout="narrow"] .list .reopen { display: grid !important; }
+html[data-layout="medium"] .sidebar .titlebar #btn-sidebar, html[data-layout="narrow"] .sidebar .titlebar #btn-sidebar { display: none; }
+
+/* phone: one screen at a time, list and note slide over each other */
+html[data-layout="narrow"] .app { position: relative; display: block; overflow: hidden; }
+html[data-layout="narrow"] .list, html[data-layout="narrow"] .pane {
+  position: absolute; top: env(safe-area-inset-top); right: 0; bottom: 0; left: 0; width: auto; margin: 0 !important; opacity: 1 !important; pointer-events: auto !important; border-left: 0;
+  transition: transform .32s var(--ease, ease), visibility 0s linear .32s; }
+html[data-layout="narrow"] .list { padding-left: env(safe-area-inset-left); }
+html[data-layout="narrow"][data-view="list"] .pane { transform: translateX(100%); visibility: hidden; }
+html[data-layout="narrow"][data-view="note"] .list { transform: translateX(-28%); visibility: hidden; pointer-events: none !important; }
+html[data-layout="narrow"][data-view="note"] .pane, html[data-layout="narrow"][data-view="list"] .list { transform: none; visibility: visible; transition: transform .32s var(--ease, ease); }
+html[data-layout="narrow"] .scroller { padding-bottom: env(safe-area-inset-bottom); }
+html[data-layout="narrow"] .column { padding-left: var(--s4); padding-right: var(--s4); }
+
+/* the note's top bar on a phone: back, mode switch, more */
+#btn-m-back { display: none; }
+html[data-layout="narrow"] #btn-m-back { display: grid; }
+html[data-layout="narrow"] .pane-bar { height: 52px; padding: 0 var(--s2); }
+html[data-layout="narrow"] .pane-bar #modes { position: static; transform: none; margin: 0 auto; }
+html[data-layout="narrow"] .pane-bar .segmented button { width: 44px; }
+html[data-layout="narrow"] #btn-outline, html[data-layout="narrow"] #btn-focus, html[data-layout="narrow"] #btn-back, html[data-layout="narrow"] #btn-forward, html[data-layout="narrow"] #btn-tags { display: none; }
+html[data-layout="narrow"] .pane-bar .bar-group { gap: 0; }
+
+/* the editor stays clear of the keyboard and the home indicator */
+html.web .toast, html.web #toasts { bottom: max(var(--s5, 20px), env(safe-area-inset-bottom)); }
+
+/* settings and palette as sheets on small screens */
+html.web .scrim { z-index: 90; }
+html[data-layout="narrow"] .scrim:has(.pref) { padding: 0; }
+html[data-layout="narrow"] .sheet.pref { width: 100vw !important; height: 100dvh !important; max-width: none; max-height: none; border-radius: 0; flex-direction: column; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html[data-layout="narrow"] .pref-nav { width: auto; flex-direction: row; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-right: 0; border-bottom: 1px solid var(--hairline); }
+html[data-layout="narrow"] .pref-nav .pref-search { display: none; }
+html[data-layout="narrow"] .pref-cats { flex-direction: row; overflow-x: auto; overflow-y: hidden; margin: 0; padding: 0; scrollbar-width: none; }
+html[data-layout="narrow"] .pref-cat { height: 44px; white-space: nowrap; padding: 0 var(--s3); }
+html[data-layout="narrow"] .pref-head { padding: 0 var(--s3) 0 var(--s5); }
+html[data-layout="narrow"] .pref-body { padding: 0 var(--s5) var(--s8); }
+html[data-layout="narrow"] .pref-tabs { padding: 0 var(--s5) var(--s3); }
+html[data-layout="narrow"] .pref-body .s-label { max-width: none; }
+html.web .sheet.pref, html.web .sheet.pref .pref-nav { background: var(--paper-c); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.web .scrim:has(.pref) { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-layout="narrow"] .pref-body .s-row { flex-wrap: wrap; row-gap: var(--s2); }
+html[data-layout="narrow"] .pref-body .s-row > .s-label { flex: 1 1 14rem; }
+html[data-layout="narrow"] .pref-body .segmented, html[data-layout="narrow"] .pref-body select { max-width: 100%; }
+html[data-layout="narrow"] .palette { width: calc(100vw - 16px); max-height: 72dvh; margin-top: calc(env(safe-area-inset-top) + 8px); }

@@ -14,6 +14,7 @@ const files = [];
     else if (/\.(js|html)$/.test(n) && !/i18n(-slug|-test)?\.m?js$/.test(n)) files.push(p);
   }
 })(root + "js");
+for (const n of readdirSync(root + "web")) if (/\.js$/.test(n)) files.push(root + "web/" + n);   // the web version's own strings
 files.push(root + "index.html", root + "tray.html");
 
 const dict = {};

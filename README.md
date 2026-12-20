@@ -7,3 +7,13 @@ Local-first Markdown notes and an MCP server for AI agents. Your vault is a fold
 - Release app: `npx tauri build`
 - Tests: `cd src-tauri && cargo test`; UI self-test: `NOTES_SELFTEST=1 NOTES_VAULT=<copy of vault> src-tauri/target/debug/notes`
 - Design system: `DESIGN.md`. Plugins: `docs/plugins.md`. Agents connect through Settings → Agents (MCP).
+
+## Web version
+
+`node build.mjs --web` builds a browser/PWA version into `web/dist-web` (entry `web/web/main.js`). It runs the same UI as the desktop app, with the vault kept in IndexedDB and synced to Google Drive from the browser.
+
+- Sign in with the Nib account made in the desktop app. The account carries the encrypted Google Drive connection; the browser decrypts it locally with your password (Argon2id + ChaCha20-Poly1305), then talks to Google directly.
+- Layouts: wide (≥1024 px, three columns), medium (iPad portrait, sidebar drawer), narrow (phone, list and note slide over each other).
+- Not in the web version: agents, plugins, history, export, drafts, tray, global hotkeys.
+- Deploy: serve `web/dist-web` statically with `try_files $uri /index.html` and proxy `/v1/` and `/healthz` to the Nib server (same origin, no CORS).
+- Tests: `node scripts/web-core-test.mjs`, `web-vault-test.mjs`, `web-sync-test.mjs`, `web-account-test.mjs`. `node scripts/web-dev-server.mjs` serves the build with a fake account and a mock Drive for local testing.

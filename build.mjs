@@ -3,10 +3,14 @@ import { build, context } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 
 const watch = process.argv.includes("--watch");
-rmSync("web/dist", { recursive: true, force: true });
-mkdirSync("web/dist", { recursive: true });
-cpSync("web/index.html", "web/dist/index.html");
-cpSync("web/tray.html", "web/dist/tray.html");
+const web = process.argv.includes("--web");   // the browser/PWA build: node build.mjs --web  ->  web/dist-web
+const OUT = web ? "web/dist-web" : "web/dist";
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
+if (!web) {
+  cpSync("web/index.html", "web/dist/index.html");
+  cpSync("web/tray.html", "web/dist/tray.html");
+}
 
 // The Typst WebAssembly glue builds a few functions with `new Function(...)`, which the app's CSP forbids (no 'unsafe-eval').
 // Replace them: "return this" (global lookup) becomes a plain closure; anything else throws instead of evaluating.
@@ -25,11 +29,21 @@ const noEval = {
 
 const appVersion = JSON.parse((await import("node:fs")).readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
 const opts = {
-  define: { __APP_VERSION__: JSON.stringify(appVersion) },   // shown on the About page
+  define: { __APP_VERSION__: JSON.stringify(appVersion), __WEB__: String(web) },   // version shown on the About page; true in the browser build
   plugins: [noEval],
-  entryPoints: { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css" },
+  entryPoints: web
+    ? { app: "web/web/main.js", style: "web/web/index.css" }
+    : { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css" },
+  alias: web ? {
+    "@tauri-apps/api/core": "./web/web/tauri-core.js",
+    "@tauri-apps/api/event": "./web/web/tauri-event.js",
+    "@tauri-apps/api/window": "./web/web/tauri-window.js",
+    "@tauri-apps/api/webview": "./web/web/tauri-webview.js",
+    "@tauri-apps/plugin-updater": "./web/web/tauri-updater.js",
+    "@tauri-apps/plugin-process": "./web/web/tauri-process.js",
+  } : {},
   bundle: true,
-  outdir: "web/dist",
+  outdir: OUT,
   format: "esm",
   splitting: true,   // language grammars load on demand
   chunkNames: "chunks/[name]-[hash]",
@@ -50,4 +64,44 @@ if (watch) {
   await new Promise(() => {});
 } else {
   await build(opts);
+  if (web) await finishWeb();
+}
+
+/** index.html with the PWA tags, the manifest, the icons and a service worker that keeps the app available offline. */
+async function finishWeb() {
+  const { readFileSync: read, writeFileSync: write, readdirSync: list, statSync: stat } = await import("node:fs");
+  let html = read("web/index.html", "utf8");
+  html = html
+    .replace('<meta name="viewport" content="width=device-width, initial-scale=1">',
+      `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1916" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Nib">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Nib: Markdown notes that live in your own Google Drive.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="alternate icon" href="favicon.ico">
+  <link rel="apple-touch-icon" href="icon-180.png">`)
+    .replace("</body>", '  <noscript><p style="padding:24px;font:16px system-ui">Nib needs JavaScript.</p></noscript>\n</body>');
+  write(OUT + "/index.html", html);
+  write(OUT + "/manifest.webmanifest", JSON.stringify({
+    name: "Nib", short_name: "Nib", description: "Markdown notes that live in your own Google Drive.",
+    start_url: "/", scope: "/", display: "standalone", orientation: "any",
+    background_color: "#1b1916", theme_color: "#1b1916",
+    icons: [
+      { src: "icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "favicon.svg", sizes: "any", type: "image/svg+xml" },
+    ],
+  }, null, 2));
+  for (const f of list("web/web/icons")) if (!f.endsWith("-square.svg")) cpSync("web/web/icons/" + f, OUT + "/" + f);
+  const shell = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest", "/favicon.svg", "/icon-180.png", "/icon-192.png", "/icon-512.png"];
+  const sw = read("web/web/sw.template.js", "utf8").replace("__VERSION__", appVersion + "-" + Date.now().toString(36)).replace("__SHELL__", JSON.stringify(shell));
+  write(OUT + "/sw.js", sw);
+  void stat;
 }

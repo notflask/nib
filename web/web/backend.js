@@ -1,0 +1,287 @@
+// The web version's replacement for the Rust backend: answers the same `invoke(command, args)` calls the desktop
+// frontend makes, using the in-browser vault (vault.js), the Nib account (account.js) and Google Drive (sync.js).
+import * as core from "./vault-core.js";
+import { Vault } from "./vault.js";
+import { IdbStore, meta, wipeAll } from "./store.js";
+import * as acct from "./account.js";
+import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
+import { emit } from "./tauri-event.js";
+
+const SESSION = "nib.session.v1";
+export const session = {
+  get() { try { return JSON.parse(localStorage.getItem(SESSION) || "null"); } catch { return null; } },
+  set(v) { localStorage.setItem(SESSION, JSON.stringify(v)); },
+  clear() { localStorage.removeItem(SESSION); },
+};
+
+const B = {
+  vault: null,            // the open Vault
+  names: [],              // vaults kept on this device
+  driveNames: [],         // vault folders seen on Drive (may not be here yet)
+  google: null,           // { clientId, clientSecret, refreshToken, email, name } or null
+  auth: null,
+  status: { state: "off", lastSync: null, lastError: "", uploaded: 0, downloaded: 0, conflicts: 0, deleted: 0, warning: "" },
+  base: {},
+  syncing: false, again: false, timer: null, started: false,
+  interval: 60,
+};
+
+const fail = (m) => { throw new Error(m); };
+const NOT_ON_WEB = "This is not available in the web version.";
+
+// ───────────────────────────── start-up (called by the login flow) ─────────────────────────────
+
+export async function loadState() {
+  B.names = (await meta.get("vaults")) || [];
+  B.google = (await meta.get("google")) || null;
+  B.interval = (await meta.get("interval")) || 60;
+  B.auth = B.google ? new GoogleAuth(B.google) : null;
+  return { signedIn: !!session.get(), names: B.names, google: B.google };
+}
+
+export async function setGoogle(g) {
+  B.google = g;
+  B.auth = g ? new GoogleAuth(g) : null;
+  await (g ? meta.set("google", g) : meta.del("google"));
+}
+
+export async function driveVaults() {
+  if (!B.auth) return [];
+  B.driveNames = await Drive.vaults(B.auth);
+  return B.driveNames;
+}
+
+export async function openVault(name) {
+  if (!B.names.includes(name)) { B.names.push(name); await meta.set("vaults", B.names); }
+  await meta.set("active", name);
+  B.vault = await Vault.open(name, new IdbStore(name));
+  const email = B.google?.email || "";
+  B.base = (await meta.get(`base\0${name}\0${email}`)) || {};
+  return B.vault;
+}
+
+export const activeVaultName = async () => { const a = await meta.get("active"); return B.names.includes(a) ? a : B.names[0] || null; };
+
+export async function signOutEverywhere() {
+  const s = session.get();
+  if (s?.token) await acct.signOut(s.token);
+  session.clear();
+  clearInterval(B.timer);
+  B.started = false;
+  await wipeAll();
+  localStorage.clear();
+}
+
+// ───────────────────────────── sync ─────────────────────────────
+
+const syncOn = () => !!B.google && !!B.vault;
+
+export async function syncNow() {
+  if (!syncOn()) return;
+  if (B.syncing) { B.again = true; return; }
+  B.syncing = true;
+  B.status = { ...B.status, state: "syncing", lastError: "" };
+  const name = B.vault.name;
+  try {
+    const drive = await new Drive(B.auth).open(name);
+    const rep = await runCycle(new LocalFiles(B.vault), drive, B.base);
+    await B.vault.flush();
+    await meta.set(`base\0${name}\0${B.google.email || ""}`, B.base);
+    B.status = { state: rep.errors.length ? "error" : "idle", lastSync: Date.now(), lastError: rep.errors[0] || "", uploaded: rep.uploaded, downloaded: rep.downloaded, conflicts: rep.conflicts, deleted: rep.deleted, warning: rep.warning };
+    if (rep.downloaded || rep.conflicts || rep.deleted) emit("vault-changed", null);
+  } catch (e) {
+    B.status = { ...B.status, state: "error", lastError: e.message || String(e) };
+    if (e.expired) B.google = { ...B.google, expired: true };
+  } finally {
+    B.syncing = false;
+  }
+  if (B.again) { B.again = false; setTimeout(syncNow, 500); }
+}
+
+let soon;
+/** Sync shortly after a change (typing is batched). */
+const syncSoon = (ms = 4000) => { if (!syncOn()) return; clearTimeout(soon); soon = setTimeout(syncNow, ms); };
+
+export function startSync() {
+  if (B.started) return;
+  B.started = true;
+  const tick = () => { if (!document.hidden && !B.google?.expired) syncNow(); };
+  const due = () => { if (!B.status.lastSync || Date.now() - B.status.lastSync >= B.interval * 1000) tick(); };
+  B.timer = setInterval(due, 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) due(); });
+  addEventListener("online", () => syncNow());
+  addEventListener("focus", due);
+  syncNow();
+}
+
+// ───────────────────────────── commands ─────────────────────────────
+
+const V = () => B.vault || fail("No vault is open");
+const note = (id) => V().notes[id] || fail("unknown note");
+
+function metaOf(id) {
+  const n = V().notes[id];
+  const [done, total] = core.tasks(n.body);
+  return {
+    unread: false, linkId: n.path, id, title: n.title, folder: n.folder, excerpt: core.excerpt(n.body),
+    created: n.created, modified: n.modified, status: core.status(n.front), pinned: core.pinned(n.front),
+    kanban: (core.frontGet(n.front, "kanban") || "").toLowerCase() === "true",
+    tags: core.tags(n.front), trashed: n.trashed, tasksDone: done, tasksTotal: total,
+  };
+}
+
+const sniff = (b) => {
+  const s = (x) => x.every((c, i) => b[i] === c);
+  if (s([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
+  if (s([255, 216, 255])) return "jpg";
+  if (s([...("GIF8")].map((c) => c.charCodeAt(0)))) return "gif";
+  if (s([...("RIFF")].map((c) => c.charCodeAt(0))) && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "webp";
+  let t = new TextDecoder().decode(b.slice(0, 4096)).replace(/^\uFEFF/, "").trimStart();
+  if (t.startsWith("<?xml ")) t = t.slice(t.indexOf("?>") + 2).trimStart();
+  return /^<svg[\s>/]/.test(t) ? "svg" : null;
+};
+
+const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+
+const layoutPath = ".nib/order.json";
+
+const handlers = {
+  // — vault
+  vault_path: () => V().name,
+  list: ({ query }) => {
+    const q = (query || "").trim().toLowerCase();
+    return V().notes.map((n, i) => [n, i]).filter(([n]) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)).map(([, i]) => metaOf(i));
+  },
+  read: ({ id }) => {
+    const n = note(id);
+    return {
+      template: core.templateFields(n.folder, n.front), meta: metaOf(id), body: n.body,
+      backlinks: V().backlinks(id).map((i) => ({ snippet: core.snippet(V().notes[i].body, n.title), id: i, title: V().notes[i].title })),
+      mentions: core.mentions(V().notes, id),
+    };
+  },
+  write: ({ id, body }) => { note(id); if (V().notes[id].body !== body) V().writeBody(id, body); syncSoon(); return metaOf(id); },
+  create: ({ folder, title }) => { const i = title != null ? V().create(folder, title) : V().create(folder); syncSoon(1500); return i; },
+  rename: ({ id, title }) => { note(id); if (!V().rename(id, title)) fail("name unavailable"); syncSoon(1500); return metaOf(id); },
+  set_status: ({ id, status }) => { note(id); V().setStatus(id, status); syncSoon(1500); return metaOf(id); },
+  folders: () => V().folders(),
+  change_folder: ({ from, to }) => { V().changeFolder(from ?? null, to ?? null); syncSoon(1500); },
+  move_note: ({ id, folder }) => { note(id); V().moveTo(id, folder); syncSoon(1500); return metaOf(id); },
+  set_pinned: ({ id, pinned }) => { note(id); V().updateMeta(id, null, pinned); syncSoon(1500); return metaOf(id); },
+  set_tags: ({ id, tags }) => { note(id); V().updateMeta(id, tags, null); syncSoon(1500); return metaOf(id); },
+  trash: ({ id }) => { note(id); V().trash(id); syncSoon(1500); },
+  restore: ({ id }) => { note(id); V().restore(id); syncSoon(1500); },
+  rescan: ({ protect }) => V().rescan(protect ?? null),
+  resolve_link: ({ title, from }) => {
+    const i = V().findTitle(title);
+    if (i >= 0) return i;
+    const folder = from != null && V().notes[from] ? V().notes[from].folder : "";
+    return V().createWithContent(folder, title, "", null);
+  },
+  search: ({ query }) => core.search(V().notes, query),
+  link_preview: ({ id }) => Array.from(note(id).body).slice(0, 1200).join(""),
+  template_body: ({ body }) => core.templateBody(body),
+  organization: ({ generation, update }) => {
+    if (update) {
+      if (generation !== V().generation) fail("vault changed");
+      V().writeText(layoutPath, JSON.stringify(update));
+    }
+    let layout = { order: [], workspace: "" };
+    try { layout = { ...layout, ...JSON.parse(V().readText(layoutPath) || "{}") }; } catch { /* unreadable: start over */ }
+    return [V().generation, layout];
+  },
+  config_read: () => V().readText(CONFIG),
+  config_write: ({ json }) => { V().writeText(CONFIG, json); syncSoon(1500); },
+
+  // — images
+  save_image: async (bytes) => {
+    if (!(bytes instanceof Uint8Array) || bytes.length > 25 * 1024 * 1024) return null;
+    const ext = sniff(bytes);
+    if (!ext) return null;
+    const name = hex(await crypto.subtle.digest("SHA-256", bytes)) + "." + ext;
+    if (!V().bins.has(".attachments/" + name)) await V().saveBin(name, bytes);
+    syncSoon(1500);
+    return name;
+  },
+  read_image: async ({ name }) => {
+    if (!/^[0-9a-f]{64}\.(png|jpg|gif|webp|svg)$/.test(name)) fail("invalid image name");
+    const b = await V().loadBin(name);
+    if (!b) fail("image not found");
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  },
+  image_cleanup: () => [],
+
+  // — what the browser cannot do
+  pick_vault: () => null,
+  open_url: ({ url }) => { if (/^(https?:|mailto:)/.test(url)) window.open(url, "_blank", "noopener"); },
+  fetch_github_snippet: () => fail(NOT_ON_WEB),
+  page_title: () => null,
+  take_note_link: () => null,
+  history: () => [],
+  backup: () => fail(NOT_ON_WEB),
+  export_notes: () => fail(NOT_ON_WEB),
+  open_draft: () => fail(NOT_ON_WEB),
+  publish_draft: () => fail(NOT_ON_WEB),
+  log: ({ msg }) => console.log("[ui]", msg),
+  flags: () => ({ solidWindow: "1" }),
+
+  // — agents and plugins are desktop features
+  agents_connected: () => [], agents_activity: () => [], agents_detect: () => [], activity_log: () => [],
+  agents_info: () => ({}), agents_get_config: () => ({ readOnly: false, agents: [] }), agents_set_config: () => null, agents_install: () => fail(NOT_ON_WEB),
+  plugins_list: () => [], plugins_dir: () => "", plugins_settings_get: () => ({}), plugins_settings_set: () => null,
+  plugins_storage_get: () => null, plugins_storage_set: () => null, plugins_storage_delete: () => null,
+  plugins_set_state: () => null, plugins_proc_start: () => fail(NOT_ON_WEB), plugins_proc_stop: () => null, plugins_proc_call: () => fail(NOT_ON_WEB),
+  plugins_scaffold: () => fail(NOT_ON_WEB), plugins_fetch: () => fail(NOT_ON_WEB),
+  tray_theme: () => null, tray_status: () => ({}), tray_action: () => null,
+
+  // — vaults
+  vaults_list: () => {
+    const all = [...new Set([...B.names, ...B.driveNames])];
+    return all.map((name) => ({ path: name, name, sync: true, exists: true, active: name === B.vault?.name }));
+  },
+  vault_switch: async ({ path }) => { await B.vault?.flush(); await openVault(path); B.status = { ...B.status, lastSync: null }; syncNow(); return path; },
+  vault_create: async ({ name }) => {
+    const clean = core.cleanTitle(name || "");
+    if (!clean) fail("Enter a name for the vault");
+    await B.vault?.flush();
+    await openVault(clean);
+    syncNow();
+    return clean;
+  },
+  vault_forget: async ({ path }) => {
+    if (path === B.vault?.name) fail("Switch to another vault first");
+    await new IdbStore(path).destroy();
+    B.names = B.names.filter((n) => n !== path);
+    await meta.set("vaults", B.names);
+  },
+  vault_set_sync: () => null,
+  vault_new_window: () => fail(NOT_ON_WEB),
+
+  // — sync and account (the web version syncs through the Google access its Nib account carries)
+  sync_status: () => ({
+    clientId: "", hasSecret: false, configured: true, connected: !!B.google && !B.google.expired, connecting: false, enabled: true,
+    vaultSync: true, interval: B.interval, email: B.google?.email || "", name: B.google?.name || "", status: B.status, web: true,
+  }),
+  sync_now: () => { syncNow(); },
+  sync_set: async ({ patch } = {}) => {
+    const p = patch || {};
+    if (p.interval) { B.interval = Math.min(3600, Math.max(15, p.interval)); await meta.set("interval", B.interval); }
+    return handlers.sync_status();
+  },
+  sync_connect: () => fail("Connect Google Drive in the desktop app, then sign in to your Nib account here."),
+  sync_disconnect: () => fail(NOT_ON_WEB),
+  account_status: () => ({ signedIn: !!session.get(), email: session.get()?.email || "", enabled: true, server: location.origin }),
+  account_usage: async () => acct.usage(session.get()?.token),
+  account_logout: async () => { await signOutEverywhere(); location.reload(); },
+  account_set_enabled: () => null,
+  account_change_password: () => fail("Change your password in the desktop app."),
+  account_delete: () => fail("Delete your account in the desktop app."),
+};
+
+export async function invoke(cmd, args) {
+  const h = handlers[cmd];
+  if (!h) { console.warn("[web] command not available:", cmd); throw new Error(NOT_ON_WEB); }
+  return h(args === undefined ? {} : args);
+}
+
+export const internals = B;
