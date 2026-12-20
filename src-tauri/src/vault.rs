@@ -375,6 +375,7 @@ impl Vault {
         if crate::files::relocate(&self.root, &note.path, &target).is_err() {
             return Ok(false);
         }
+        crate::history::moved(&note.path, &target);
         note.path = target;
         let old = std::mem::replace(&mut note.title, title.clone());
         if self.find_title(&old).is_some_and(|i| i != idx) { return Ok(true); }
@@ -439,6 +440,7 @@ impl Vault {
             }
         }
         crate::files::relocate(&self.root, &note.path, &dest)?;
+        crate::history::moved(&note.path, &dest);
         note.path = dest;
         note.trashed = true;
         Ok(())
@@ -461,6 +463,7 @@ impl Vault {
         if let Some(stem) = dest.file_stem().and_then(|s| s.to_str()) {
             note.title = stem.to_string();
         }
+        crate::history::moved(&note.path, &dest);
         note.path = dest;
         note.trashed = false;
         Ok(())
@@ -515,7 +518,10 @@ impl Vault {
 
     pub fn write_body(&mut self, idx: usize, body: String) -> io::Result<()> {
         let old = std::mem::replace(&mut self.notes[idx].body, body);
-        self.save(idx).inspect_err(|_| self.notes[idx].body = old)
+        self.save(idx).inspect_err(|_| self.notes[idx].body = old)?;
+        let n = &self.notes[idx];
+        crate::history::report(crate::history::changed(&self.root, &n.path, &old, &n.body));
+        Ok(())
     }
 
     pub fn folders(&self) -> io::Result<Vec<String>> {
@@ -561,6 +567,7 @@ impl Vault {
         // Wikilinks are title-based. Preserve indices, titles and revisions.
         for n in self.notes.iter_mut().filter(|n| !n.trashed) {
             if let Ok(rest) = n.path.strip_prefix(&src) {
+                crate::history::moved(&n.path, &dst.join(rest));
                 n.path = dst.join(rest);
                 if to.is_some() {
                     n.folder = n.path.parent().unwrap().strip_prefix(&self.root).unwrap()
@@ -583,6 +590,7 @@ impl Vault {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a note with this title exists there"));
         }
         crate::files::relocate(&self.root, &self.notes[idx].path, &dest)?;
+        crate::history::moved(&self.notes[idx].path, &dest);
         self.notes[idx].path = dest;
         self.notes[idx].folder = folder.to_owned();
         Ok(())
