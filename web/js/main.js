@@ -1020,7 +1020,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-split", title: "Edit and preview", keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: "Preview", keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
     { id: "settings", title: "Settings…", keys: actionKeys("settings"), icon: "gear", run: openSettings },
-    { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "extensions"; openSettings(); } },
+    { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: "Cycle line numbers", icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
     { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
@@ -1396,7 +1396,6 @@ const CATS = [
   { id: "activity", label: STATS.title, icon: "clock" },
   { id: "backup", label: ARCHIVE.backup, icon: "folder" },
   { id: "agents", label: "Agents", icon: "bot" },
-  { id: "extensions", label: ext.TEXT.title, icon: "sparkle" },
   { id: "plugins", label: "Plugins", icon: "puzzle" },
   { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
   { id: "about", label: "About", icon: "info" },
@@ -1630,10 +1629,9 @@ function renderSettings({ animate = false } = {}) {
       sampleHost.innerHTML = noteRow(sample, true);
       sampleHost.hidden = false;
     }
-    if (PREF.cat === "extensions") html = extensionsPageHtml();
     if (PREF.cat === "plugins") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
-      pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = h; });
+      pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = extensionsPageHtml() + h; });
     }
     if (PREF.cat === "agents") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
@@ -2481,7 +2479,7 @@ function initExtensions() {
     editor?.refreshExt();
     extHost?.refresh();
     if (S.mode !== "source") previewNow();
-    if (settingsOpen() && PREF.cat === "extensions") renderSettings();
+    if (settingsOpen() && PREF.cat === "plugins") renderSettings();
   });
 }
 

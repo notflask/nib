@@ -1,5 +1,8 @@
-.cm-editor .cm-tooltip {
+/* Beats CodeMirror's built-in light tooltip theme (.cm-editor .cm-tooltip) in every app theme. */
+html body .cm-tooltip.cm-tooltip {
   background: var(--raised-glass);
+  color: var(--ink);
+  border: 0;
   animation: pop-in var(--t-fast) var(--ease);
 }
 .cm-editor .cm-completionDetail {

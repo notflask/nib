@@ -10,7 +10,7 @@ export function extensionsPageHtml() {
     <div class="s-label"><span class="s-ico" style="--hue:var(${HUES[i % HUES.length]})">${icon(x.icon, 16)}</span>
       <span class="s-text">${esc(x.name)}<span class="s-hint">${esc(x.description)}${x.size ? ` <span class="ext-size">${esc(x.size)}</span>` : ""}</span></span></div>
     <button class="switch" role="switch" data-ext-toggle="${esc(x.id)}" aria-checked="${x.enabled}" aria-label="${esc(TEXT.toggleLabel(x.name))}"></button></div>`).join("");
-  return `<div class="s-block ag-hint"><p>${esc(TEXT.intro)}</p></div>${rows}`;
+  return `<div class="s-section">${esc(TEXT.title)}</div><div class="s-block ag-hint"><p>${esc(TEXT.intro)}</p></div>${rows}`;
 }
 
 export function wireExtensionsPage(root, rerender) {

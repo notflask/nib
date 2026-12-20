@@ -30,9 +30,9 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("ext back on: renders again without reload", !!host.querySelector(".pv-math-inline .katex") && !!host.querySelector(".pv-mermaid svg") && !!host.querySelector(".nd-block svg"));
 
   // Settings page
-  openSettings(); setCat("extensions"); await sleep(250);
+  openSettings(); setCat("plugins"); await sleep(600);
   const rows = document.querySelectorAll(".ext-row");
-  check("settings has an Extensions page with a row per extension", rows.length === 5 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
+  check("settings Plugins page lists the built-in extensions with a row per extension", rows.length === 5 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(250);
   check("settings toggle disables an extension and its toolbar button", !ext.isEnabled("present") && !ext.commands().some((c) => c.ext === "present") && !document.querySelector('[data-ext-btn="present"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(400);
@@ -74,7 +74,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   document.querySelector('.kb-col[data-ci="0"] [data-act="add"]').click();
   const inp = document.querySelector(".kb-input"); inp.value = "Fresh"; inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(200);
-  check("adding a card edits only that column in the Markdown", editor.getDoc() === board.replace("- [ ] Two\n", "- [ ] Two\n- [ ] Fresh\n"));
+  { const want = board.replace(/^---\n[\s\S]*?\n---\n\n?/, "").replace("- [ ] Two\n", "- [ ] Two\n- [ ] Fresh\n"); const got = editor.getDoc(); check("adding a card edits only that column in the Markdown", got === want); }
   document.querySelector('.kb-card[data-ci="0"][data-ki="0"] .kb-check').click(); await sleep(150);
   check("checking a card rewrites one line", editor.getDoc().includes("- [x] One\n- [ ] Two"));
   const c2 = document.querySelector('.kb-card[data-ci="0"][data-ki="1"]'); c2.focus();

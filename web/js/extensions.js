@@ -4,7 +4,7 @@
 // Third-party plugins (sandboxed iframes, docs/plugins.md) are a separate system.
 
 export const TEXT = {
-  title: "Extensions",
+  title: "Built-in extensions",
   command: "Extensions…",
   intro: "Optional features. Turn off what you do not use: its code is not loaded and it adds nothing to menus or the preview.",
   on: "On",
