@@ -5,16 +5,16 @@
 .pr-root { position: relative; flex: 1; outline: none; background: var(--paper-c); color: var(--ink); }
 .pr-stage { position: absolute; inset: 0 0 3px 0; display: grid; place-items: center; overflow: hidden; }
 .pr-slides { width: 1280px; height: 720px; flex: none; transform: scale(var(--pr-scale, 1)); transform-origin: center; position: relative; }
-.pr-slide { position: absolute; inset: 0; width: 1280px; height: 720px; box-sizing: border-box; padding: 72px 96px; overflow: hidden; --preview-size: calc(30px * var(--pr-fit, 1)); font-size: calc(30px * var(--pr-fit, 1)); line-height: 1.5; max-width: none; background: var(--paper-c); }
+.pr-slide { position: absolute; inset: 0; width: 1280px; height: 720px; box-sizing: border-box; padding: 64px 88px; overflow: hidden; --preview-size: calc(46px * var(--pr-fit, 1)); font-size: calc(46px * var(--pr-fit, 1)); line-height: 1.42; max-width: none; background: var(--paper-c); }
 .pr-content { width: 100%; }
-.pr-slide h1 { font-size: 2.1em; margin: 0 0 .5em; } .pr-slide h2 { font-size: 1.6em; margin: 0 0 .5em; } .pr-slide h3 { font-size: 1.25em; }
+.pr-slide h1 { font-size: 1.9em; margin: 0 0 .45em; line-height: 1.15; } .pr-slide h2 { font-size: 1.55em; margin: 0 0 .45em; line-height: 1.2; } .pr-slide h3 { font-size: 1.2em; } .pr-slide li { margin: .2em 0; } .pr-slide p { margin: .5em 0; }
 /* Code on a slide: sized to its content (not the full slide), readable from the back of a room. */
 .pr-slide .pv-code-wrap { width: fit-content; min-width: min(46%, 520px); max-width: 100%; margin: .6em 0 .8em; font-size: 1em; }
-.pr-slide .pv-code-head { font-size: 15px; padding: 8px 16px; }
-.pr-slide .pv-code-wrap pre.pv-code { padding: 18px 26px; overflow: hidden; }
-.pr-slide .pv-code-wrap pre.pv-code code, .pr-slide pre code { font-size: .68em; line-height: 1.55; }
+.pr-slide .pv-code-head { font-size: 22px; padding: 10px 22px; }
+.pr-slide .pv-code-wrap pre.pv-code { padding: 24px 32px; overflow: hidden; }
+.pr-slide .pv-code-wrap pre.pv-code code, .pr-slide pre code { font-size: .66em; line-height: 1.5; }
 .pr-slide .pv-code-copy { display: none; }
-.pr-slide img { max-height: 480px; }
+.pr-slide img { max-height: 520px; }
 .pr-root[data-layout="center"] .pr-slide { display: grid; align-content: center; text-align: center; }
 .pr-slide.enter { animation: pr-in 260ms var(--ease); }
 .pr-slide.enter[data-dir="prev"] { animation-name: pr-in-prev; }
