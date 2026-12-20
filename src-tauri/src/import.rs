@@ -633,3 +633,144 @@ fn hex(b: &[u8]) -> String {
     }
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    const PNG: &[u8] = include_bytes!("../tests/fixtures/pic.png");
+    fn prepare(root: &Path, entries: &[(&str, &[u8])]) -> Plan {
+        let mut s = Sources::default();
+        for (name, data) in entries {
+            s.add(name.into(), *data, FILE).unwrap()
+        }
+        Plan::prepare(root.into(), "Work", s).unwrap()
+    }
+    #[test]
+    fn formats() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = prepare(
+            tmp.path(),
+            &[
+                (
+                    "sample.html",
+                    include_bytes!("../tests/fixtures/sample.html"),
+                ),
+                (
+                    "sample.enex",
+                    include_bytes!("../tests/fixtures/sample.enex"),
+                ),
+                ("pic.png", PNG),
+                (
+                    "Bear.textbundle/text.md",
+                    b"# Heading\n#tag ![](assets/p.png)",
+                ),
+                ("Bear.textbundle/assets/p.png", PNG),
+                ("Apple/Plain.txt", b"Hello"),
+            ],
+        );
+        assert_eq!(p.assets.len(), 1);
+        assert_eq!(p.notes.len(), 4);
+        assert!(!tmp.path().join("Work").exists());
+        p.write().unwrap();
+        let read = |name: &str| fs::read_to_string(tmp.path().join("Work").join(name)).unwrap();
+        let web = read("sample.md");
+        for text in [
+            "## Heading",
+            "**Bold**",
+            "*Italic*",
+            "[Link](https://example.org)",
+            "1. one",
+            "```\na < b",
+            "![image](../.attachments/",
+            "| --- | --- |",
+        ] {
+            assert!(web.contains(text), "{web}")
+        }
+        assert!(!web.contains("secret"));
+        let en = read("Trip.md");
+        for text in [
+            "travel",
+            "**Paris**",
+            "20200101T010000Z",
+            "20200102T010000Z",
+            "![resource](../.attachments/",
+        ] {
+            assert!(en.contains(text), "{en}")
+        }
+        assert!(read("Bear.md").contains("tags: [\"tag\"]"));
+        assert!(read("Bear.md").contains("../.attachments/"));
+        assert_eq!(read("Apple/Plain.md"), "Hello");
+    }
+    #[test]
+    fn kindle_repeat_and_race() {
+        let tmp = tempfile::tempdir().unwrap();
+        let run = |s: &str| prepare(tmp.path(), &[("My Clippings.txt", s.as_bytes())]);
+        let s = include_str!("../tests/fixtures/My Clippings.txt");
+        run(s).write().unwrap();
+        assert!(run(s).notes.is_empty());
+        let more = format!("{s}A Book (Author)\n- Your Highlight\n\nSecond.\n==========");
+        run(&more).write().unwrap();
+        let path = tmp.path().join("Work/A Book (Author).md");
+        let body = fs::read_to_string(&path).unwrap();
+        assert_eq!(body.matches("Read this.").count(), 1);
+        assert!(body.contains("Second."));
+        let stale = run(&more.replace("Second.", "Third."));
+        fs::write(&path, "edited").unwrap();
+        assert!(stale.write().is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), "edited");
+    }
+    #[test]
+    fn notion_links_and_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        prepare(tmp.path(), &[("Sub/Page.md", b"keep")])
+            .write()
+            .unwrap();
+        let p=prepare(tmp.path(),&[
+ ("Sub 1234567890abcdef1234567890abcdef/Page 1234567890abcdef1234567890abcdef.md",b"new"),
+ ("Index.md",b"[page](Sub%201234567890abcdef1234567890abcdef/Page%201234567890abcdef1234567890abcdef.md#top)")]);
+        assert_eq!(p.conflicts.len(), 1);
+        p.write().unwrap();
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("Work/Index.md")).unwrap(),
+            "[page](Sub/Page%202.md#top)"
+        );
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("Work/Sub/Page.md")).unwrap(),
+            "keep"
+        );
+    }
+    #[test]
+    fn archive_limits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("archive.zip");
+        for (name, bytes, ok) in [
+            ("../bad.md", vec![1], false),
+            ("/abs.md", vec![1], false),
+            ("bomb.md", vec![0; 100000], false),
+            ("Folder/Good.md", vec![65], true),
+        ] {
+            let mut z = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            z.start_file(
+                name,
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+            z.write_all(&bytes).unwrap();
+            z.finish().unwrap();
+            assert_eq!(
+                Sources::default().visit(tmp.path(), &path, true).is_ok(),
+                ok,
+                "{name}"
+            );
+        }
+        assert!(Sources::default().add("x".into(), &b"xx"[..], 1).is_err());
+        assert!(Sources {
+            entries: COUNT,
+            ..Default::default()
+        }
+        .count()
+        .is_err());
+    }
+}
