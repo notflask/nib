@@ -82,7 +82,7 @@ fn export_one(root: &Path, target: &Path, n: &Note, html: bool) -> io::Result<()
                 ext => ext,
             };
             assets.insert(
-                name,
+                name.clone(),
                 format!("data:image/{mime};base64,{}", STANDARD.encode(data)),
             );
         }

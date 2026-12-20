@@ -1,3 +1,4 @@
+mod backup;
 mod export;
 mod history;
 mod images;
@@ -365,7 +366,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            history::history, history::activity_log, export::export_notes,
+            history::history, history::activity_log, export::export_notes, backup::backup,
             images::save_image, images::read_image, images::image_cleanup,
             vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,

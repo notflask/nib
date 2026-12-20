@@ -320,6 +320,7 @@ impl Vault {
         note.revision = Sha256::digest(&data).into();
         note.modified = m;
         note.disk_mtime = m;
+        crate::backup::saved(&self.root, &note.path, &data);
         Ok(())
     }
 
