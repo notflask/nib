@@ -19,7 +19,7 @@ use tauri::{
 
 /// Logical size of the popup content (CSS px). Keep in sync with web/css/tray.css (.tray-panel).
 const PANEL_W: f64 = 244.0;
-const PANEL_H: f64 = 246.0;
+const PANEL_H: f64 = 230.0;
 /// Extra transparent margin around the panel for a CSS shadow where the OS draws none (Windows).
 #[cfg(target_os = "windows")]
 const PAD: f64 = 12.0;

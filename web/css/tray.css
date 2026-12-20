@@ -3,7 +3,7 @@
 html:has(.tray-body), .tray-body { background: transparent; overflow: hidden; user-select: none; cursor: default; font: 13px/1.3 var(--font-ui); }
 .tray-panel {
   --t-ink: #1d1d1f; --t-soft: rgba(60, 60, 67, .62); --t-faint: rgba(60, 60, 67, .5); --t-line: rgba(60, 60, 67, .2); --t-hover: rgba(60, 60, 67, .12);
-  width: 244px; height: 246px; padding: 10px 8px 6px; display: flex; flex-direction: column;
+  width: 244px; height: 230px; padding: 10px 8px 6px; display: flex; flex-direction: column;
   border-radius: 14px; overflow: hidden; color: var(--t-ink); background: transparent;
   box-shadow: inset 0 0 0 .5px var(--t-line);
 }
