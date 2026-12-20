@@ -450,7 +450,7 @@ impl Plan {
                     .unwrap_or("")
             };
             let mut media = HashMap::new();
-            let mut extras = String::new();
+
             for r in note.children().filter(|c| c.has_tag_name("resource")) {
                 let data = r
                     .children()
@@ -467,12 +467,14 @@ impl Plan {
                     if path.ends_with(".bin") { "" } else { "!" },
                     "../".repeat(dir.components().count())
                 );
-                extras.push_str(&format!("\n\n{link}"));
+
                 media.insert(hash, link);
             }
             let mut body = html(field("content"), &media)?;
-            if !field("content").contains("en-media") {
-                body.push_str(&extras)
+            for (hash, link) in media {
+                if !field("content").contains(&hash) {
+                    body.push_str(&format!("\n\n{link}"))
+                }
             }
             let tags = note
                 .children()
@@ -569,16 +571,21 @@ impl Plan {
             let dir = note.path.parent().unwrap();
             let mut out = String::new();
             let mut last = 0;
-            for c in link.captures_iter(&note.body) {
+            'links: for c in link.captures_iter(&note.body) {
                 let m = c.get(1).unwrap();
                 let (raw, anchor) = m.as_str().split_at(m.as_str().find('#').unwrap_or(m.len()));
                 let decoded = percent_encoding::percent_decode_str(raw.trim_matches(['<', '>']))
                     .decode_utf8_lossy();
+                if decoded.starts_with('/') || decoded.contains(':') {
+                    continue;
+                }
                 let mut key = src.parent().unwrap().to_owned();
                 for part in decoded.split('/') {
                     match part {
                         ".." => {
-                            key.pop();
+                            if !key.pop() {
+                                continue 'links;
+                            }
                         }
                         "." => {}
                         _ => key.push(part),
@@ -708,7 +715,13 @@ fn build_preview(
     }
     let plan = Plan::prepare(root, &folder, src)?;
     let id = getrandom::u64().map_err(|_| io::ErrorKind::Other)?;
-    let summary = serde_json::json!({"id":id.to_string(),"notes":plan.notes.len(),"updates":plan.notes.iter().filter(|n|n.previous.is_some()).count(),"assets":plan.assets.len(),"conflicts":plan.conflicts});
+    let summary = serde_json::json!({
+        "id": id.to_string(),
+        "notes": plan.notes.len(),
+        "updates": plan.notes.iter().filter(|n|n.previous.is_some()).count(),
+        "assets": plan.assets.len(),
+        "conflicts": plan.conflicts
+    });
     *PENDING.lock().unwrap() = Some((id, plan));
     Ok(Some(summary))
 }
@@ -719,9 +732,16 @@ pub async fn finish_import(
     commit: bool,
 ) -> std::result::Result<(), String> {
     let mut pending = PENDING.lock().map_err(err)?;
-    let (token, plan) = pending.take().ok_or_else(|| err(io::ErrorKind::NotFound))?;
+    require(
+        pending
+            .as_ref()
+            .is_some_and(|(token, _)| id == token.to_string()),
+    )
+    .map_err(err)?;
+    let (_, plan) = pending.take().ok_or_else(|| err(io::ErrorKind::NotFound))?;
+    drop(pending);
     with(&app, |v| {
-        require(id == token.to_string() && v.root == plan.root).map_err(err)?;
+        require(v.root == plan.root).map_err(err)?;
         if commit {
             plan.write().map_err(err)?
         }
@@ -853,6 +873,26 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         src.visit(&root, &root.join("sample.html"), true).unwrap();
         assert_eq!(src.data.len(), 2);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_and_late_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("Work");
+        let plan = prepare(tmp.path(), &[("New.md", b"incoming")]);
+        std::os::unix::fs::symlink(other.path(), &target).unwrap();
+        assert!(Sources::default()
+            .visit(tmp.path(), &target, false)
+            .is_err());
+        assert!(plan.write().is_err());
+        assert!(!other.path().join("New.md").exists());
+        let plan = prepare(other.path(), &[("New.md", b"incoming")]);
+        fs::create_dir(other.path().join("Work")).unwrap();
+        let file = other.path().join("Work/New.md");
+        fs::write(&file, b"local").unwrap();
+        assert!(plan.write().is_err());
+        assert_eq!(fs::read(file).unwrap(), b"local");
     }
     #[test]
     fn archive_limits() {

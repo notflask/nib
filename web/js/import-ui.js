@@ -85,10 +85,18 @@ export function openImport(folders, current, refresh, request = invoke) {
 
 export async function importSelftest(check) {
   const calls = [];
-  const d = openImport(["Journal"], "Journal", () => {}, async (cmd, args) => {
+  const mock = async (cmd, args) => {
     calls.push([cmd, args]);
     return { id: "1", notes: 2, assets: 1, updates: 0, conflicts: ["A → A 2"] };
-  });
+  };
+  const cancel = openImport(["Journal"], "Journal", () => {}, mock);
+  await cancel.querySelector("section button:last-child").onclick();
+  const closed = new Promise(resolve => cancel.addEventListener("close", resolve, { once: true }));
+  cancel.close();
+  await closed;
+  await check("import cancellation releases the folder preview", calls[0][1].directory && calls[1][1].commit === false);
+  calls.length = 0;
+  const d = openImport(["Journal"], "Journal", () => {}, mock);
   const primary = d.querySelector(".primary");
   await check("import opens with destination and waits for preview", d.open && primary.hidden && d.querySelector("select").value === "Journal");
   await d.querySelector("section button").onclick();
