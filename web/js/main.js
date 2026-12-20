@@ -5,6 +5,7 @@ import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
 import { platformTest } from "./platform.js";
 import { initWindowControls } from "./wincontrols.js";
+import { startConfigSync } from "./config-sync.js";
 import * as org from "./organize.js";
 import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
@@ -1522,7 +1523,7 @@ const ROWS = [
   { cat: "hotkeys", label: N("Restore defaults"), hint: N("Put every shortcut back to its original keys."), type: "hkreset" },
 
   { cat: "about", section: N("Nib") },
-  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.1" },
+  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.2" },
   { cat: "about", get label() { return OB_TEXT.settingsRowLabel; }, get hint() { return OB_TEXT.settingsRowHint; }, type: "welcome" },
 ];
 
@@ -2688,6 +2689,7 @@ async function boot() {
   if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
   initWindowControls();
+  if (!flags.selftest) startConfigSync(settings);
   setInterval(syncExternal, 1500);
   if (!flags.selftest) setTimeout(() => silentCheck(setState), 12000);
   setInterval(renderList, 60000);

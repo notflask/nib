@@ -509,7 +509,7 @@
   outline-offset: calc(-1 * var(--zone-line));
 }
 #zone-badge { position: fixed; right: auto; left: 50%; transform: translateX(-50%); z-index: 999; pointer-events: none; background: var(--raised); }
-.key-help { color: var(--ink); background: var(--raised); border: none; border-radius: var(--r-lg); padding: var(--s6); box-shadow: var(--shadow-ambient); }
+.key-help { color: var(--ink); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); border: none; border-radius: var(--r-lg); padding: var(--s6); box-shadow: var(--shadow-ambient); }
 .key-help p { white-space: pre-line; line-height: 2; margin-block: var(--s4); font-size: var(--fs-body); }
 .key-help button { margin-right: var(--s2); }
 .vim-badge.save-notice { position: fixed; bottom: var(--s12); pointer-events: none; }

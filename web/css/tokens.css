@@ -24,9 +24,9 @@
   --list-c:    #F7F5F1;      /* middle pane */
   --sidebar-c: #F4F1EC;      /* tint over the OS vibrancy material */
   /* Transparency: how much of each colour is painted. Setting "Transparency" off makes all 100%. */
-  --a-pop: 89%;
+  --a-pop: 64%;
   --raised-glass: color-mix(in srgb, var(--raised) var(--a-pop), transparent);
-  --pop-blur: blur(28px) saturate(1.5);
+  --pop-blur: blur(32px) saturate(1.7);
   --a-paper: 84%; --a-list: 53%; --a-sidebar: 30%;  /* set from Settings (glass) */
   --paper:   color-mix(in srgb, var(--paper-c) var(--a-paper), transparent);
   --list:    color-mix(in srgb, var(--list-c) var(--a-list), transparent);

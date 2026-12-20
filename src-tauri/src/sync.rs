@@ -385,8 +385,14 @@ fn md5_hex(data: &[u8]) -> String {
     format!("{:x}", md5::compute(data))
 }
 
-/// Notes and image attachments only. Everything else in the vault stays local.
+/// App settings shared between devices (written by the frontend, see web/js/config-sync.js).
+pub const CONFIG: &str = ".nib/config.json";
+
+/// Notes, image attachments and the shared settings file. Everything else in the vault stays local.
 pub fn wanted(rel: &str) -> bool {
+    if rel == CONFIG {
+        return true;
+    }
     let parts: Vec<&str> = rel.split('/').collect();
     if parts.iter().any(|p| p.is_empty() || !crate::paths::component(p) || *p == "." || *p == ".." || p.contains(['\\', ':', '\0'])) {
         return false;
@@ -413,7 +419,7 @@ fn walk_local(root: &Path, dir: &Path, rel: &str, out: &mut BTreeMap<String, Str
         let child = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            if name == ".attachments" && rel.is_empty() || !name.starts_with('.') {
+            if rel.is_empty() && (name == ".attachments" || name == ".nib") || !name.starts_with('.') {
                 walk_local(root, &path, &child, out)?;
             }
         } else if ft.is_file() && wanted(&child) && entry.metadata()?.len() <= MAX_FILE {
@@ -505,6 +511,13 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     write_local(root, path, &data).map_err(|e| format!("{path}: {e}"))?;
                     base.insert(path.clone(), Base { md5: file.md5.clone(), id: file.id.clone() });
                     rep.downloaded += 1;
+                }
+                Action::Conflict { path, file } if path == CONFIG => {
+                    // Settings: last writer wins, no conflict copy.
+                    let data = read_local(root, path).map_err(|e| format!("{path}: {e}"))?;
+                    let f = remote.update(&file.id, &data)?;
+                    base.insert(path.clone(), Base { md5: md5_hex(&data), id: f.id });
+                    rep.uploaded += 1;
                 }
                 Action::Conflict { path, file } => {
                     // Keep this side at the path, save the Drive version next to it, then upload this side.
@@ -876,6 +889,33 @@ pub fn sync_set(window: Window, patch: Patch) -> Res<()> {
     Ok(())
 }
 
+/// Shared settings file inside the vault (`.nib/config.json`). Read/write for the frontend.
+#[tauri::command]
+pub fn config_read(window: Window, app: State<crate::App>) -> Res<Option<String>> {
+    only_main(&window)?;
+    let root = app.vault.lock().map_err(|e| e.to_string())?.root.clone();
+    match read_local(&root, CONFIG) {
+        Ok(b) => Ok(String::from_utf8(b).ok()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn config_write(window: Window, app: State<crate::App>, json: String) -> Res<()> {
+    only_main(&window)?;
+    if json.len() > 1 << 20 || serde_json::from_str::<Value>(&json).is_err() {
+        return Err("Invalid settings".into());
+    }
+    let root = app.vault.lock().map_err(|e| e.to_string())?.root.clone();
+    let dir = root.join(".nib");
+    if crate::paths::linked(&dir) {
+        return Err("Invalid settings folder".into());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    write_local(&root, CONFIG, json.as_bytes()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn sync_now(window: Window) -> Res<()> {
     only_main(&window)?;
@@ -1131,6 +1171,22 @@ mod tests {
         std::fs::write(root.join("notes.txt"), "t").unwrap();
         std::fs::write(root.join("n.md"), "t").unwrap();
         assert_eq!(scan_local(&root).unwrap().keys().cloned().collect::<Vec<_>>(), ["n.md"]);
+    }
+
+    #[test]
+    fn settings_file_syncs_and_never_conflicts() {
+        let (d, mut r, mut base) = setup();
+        std::fs::create_dir_all(root(&d).join(".nib")).unwrap();
+        std::fs::write(root(&d).join(CONFIG), r#"{"updated":1}"#).unwrap();
+        assert_eq!(run_cycle(&root(&d), &mut r, &mut base, 1).unwrap().uploaded, 3);
+        assert!(r.files.contains_key(CONFIG));
+        let id = r.files[CONFIG].0.clone();
+        r.update(&id, br#"{"updated":2}"#).unwrap();
+        std::fs::write(root(&d).join(CONFIG), r#"{"updated":3}"#).unwrap();
+        let rep = run_cycle(&root(&d), &mut r, &mut base, 2).unwrap();
+        assert_eq!(rep.conflicts, 0);
+        assert_eq!(r.files[CONFIG].1, br#"{"updated":3}"#);
+        assert!(!wanted(".nib/other.json") && !wanted(".nib/sub/config.json"));
     }
 
     #[test]
