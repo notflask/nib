@@ -15,8 +15,9 @@ const HUES = [18, 38, 150, 200, 260, 320];
 const hueOf = (name) => HUES[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 3) % HUES.length];
 
 function rel(ms) {
-  const m = Math.floor((Date.now() - ms) / 60000);
-  if (m < 1) return tx("now");
+  const sec = Math.max(1, Math.floor((Date.now() - ms) / 1000));
+  if (sec < 60) return tx("{n}s", { n: sec });
+  const m = Math.floor(sec / 60);
   if (m < 60) return tx("{n}m", { n: m });
   const h = Math.floor(m / 60);
   return h < 24 ? tx("{n}h", { n: h }) : tx("{n}d", { n: Math.floor(h / 24) });

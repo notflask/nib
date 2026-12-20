@@ -123,7 +123,14 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     el.style.setProperty("--pr-fit", "1");
     while (inner.scrollHeight > el.clientHeight - 2 && s > 0.55) { s = Math.round((s - 0.05) * 100) / 100; el.style.setProperty("--pr-fit", String(s)); }
   }
-  const slideEl = (i) => { let el = cache.get(i); if (!el) { el = build(i); cache.set(i, el); } return el; };
+  // Live plots dispose themselves when their slide sits detached, so slides holding one are built on show, never prefetched.
+  const live = (i) => /^\s*(`{3,}|~{3,})\s*plot\b/m.test(slides[i] || "");
+  const slideEl = (i) => {
+    let el = cache.get(i);
+    if (el && live(i) && !el.isConnected) el = null;
+    if (!el) { el = build(i); cache.set(i, el); }
+    return el;
+  };
 
   function layoutScale() {
     const r = stage.getBoundingClientRect();
@@ -139,7 +146,7 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
       holder.replaceChildren(el);
       if (animate && !reduced() && cfg.transition !== "none") { el.classList.remove("enter"); void el.offsetWidth; el.classList.add("enter"); }
     }
-    for (const n of [i - 1, i + 1]) if (n >= 0 && n < slides.length) slideEl(n); // prefetch
+    for (const n of [i - 1, i + 1]) if (n >= 0 && n < slides.length && !live(n)) slideEl(n); // prefetch
     for (const k of [...cache.keys()]) if (Math.abs(k - i) > 3) cache.delete(k);
     count.textContent = TEXT.slideOf(i + 1, slides.length);
     bar.style.width = `${slides.length > 1 ? (i / (slides.length - 1)) * 100 : 100}%`;

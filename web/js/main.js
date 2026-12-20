@@ -1967,7 +1967,13 @@ function paintZone() {
   const host = $(zones[zone][0]);
   const typing = document.activeElement.matches("textarea,input:not([type=range]),[contenteditable=true]");
   const mode = zone === "edit" && editor.view.hasFocus && settings.get().vim ? $("vim-badge").textContent : typing ? "INPUT" : "NORMAL";
-  badge.textContent = [mode === "INPUT" || mode === "NORMAL" ? tx(mode) : mode, tx(zones[zone][1]), pending].filter(Boolean).join(" · ");
+  const label = mode === "INPUT" || mode === "NORMAL" ? tx(mode) : mode;
+  badge.dataset.mode = mode.toLowerCase();
+  badge.replaceChildren(
+    Object.assign(document.createElement("span"), { className: "zb-mode", textContent: label }),
+    Object.assign(document.createElement("span"), { className: "zb-zone", textContent: tx(zones[zone][1]) }),
+    ...(pending ? [Object.assign(document.createElement("kbd"), { className: "zb-keys", textContent: pending })] : []),
+  );
   if (typing && zone !== "edit") return;
   host?.classList.add("vim-zone");
   if (["side","cats","prefs"].includes(zone)) {
@@ -2027,6 +2033,12 @@ function wireNavigation() {
   paintZone();
 }
 
+const VIM_HELP = [
+  [N("Move"), [["j / k", N("Next / previous row")], ["g g / G", N("First / last row")], ["5 j", N("Five rows (any count)")], ["Ctrl-d / Ctrl-u", N("Half page down / up")]]],
+  [N("Panes"), [["h / l", N("Fold, or change pane")], ["Tab / Shift-Tab", N("Cycle panes")], ["Ctrl-w h/j/k/l", N("Jump to a pane")], ["Ctrl-[", N("Back to the list")]]],
+  [N("Notes"), [["Enter / o", N("Open")], ["n / N", N("New note / notebook")], ["r", N("Rename")], ["p", N("Pin")], ["m", N("Move")], ["s", N("Status")], ["t", N("Add tag")], ["d d / x", N("Trash")], ["u", N("Restore")]]],
+  [N("Find and settings"), [["/", N("Search")], ["Esc", N("Leave input")], ["g t / g T", N("Settings category")], ["Space", N("Toggle")]]],
+];
 function navigationDialog(trash = false) {
   const id = S.current;
   if (trash && (!byId(id) || byId(id).trashed)) return;
@@ -2034,18 +2046,31 @@ function navigationDialog(trash = false) {
   dialog.className = "key-help";
   const title = document.createElement("h3");
   title.textContent = trash ? tx("Move this note to Trash?") : tx("Vim navigation");
-  const body = document.createElement("p");
-  body.textContent = trash ? byId(id).title : [
-    tx("j / k    Next / previous    ·    gg / G    First / last"),
-    tx("5j    Five rows    ·    Ctrl-d / Ctrl-u    Half page"),
-    tx("h / l    Fold or change zone    ·    Tab / Shift-Tab    Cycle"),
-    tx("Enter / o    Open    ·    /    Search    ·    Esc    Leave input"),
-    tx("n / N    New note / notebook    ·    r    Rename"),
-    tx("p    Pin    ·    m    Move    ·    s    Status    ·    t    Add tag"),
-    tx("dd / x    Trash    ·    u    Restore"),
-    tx("gt / gT    Settings category    ·    Space    Toggle"),
-    tx("Ctrl-w h/j/k/l    Change zone    ·    Ctrl-[    Return to list"),
-  ].join("\n");
+  const body = document.createElement("div");
+  body.className = "kh-body";
+  if (trash) { body.className = "kh-text"; body.textContent = byId(id).title; }
+  else for (const [heading, rows] of VIM_HELP) {
+    const sec = document.createElement("section");
+    const h = document.createElement("h4");
+    h.textContent = tx(heading);
+    sec.append(h);
+    for (const [keys, what] of rows) {
+      const row = document.createElement("div");
+      row.className = "kh-row";
+      const k = document.createElement("span");
+      k.className = "kh-keys";
+      keys.split(" ").forEach((cap) => {
+        if (cap === "/" && keys !== "/") { k.append(Object.assign(document.createElement("i"), { textContent: cap === "/" ? "/" : "›" })); return; }
+        k.append(Object.assign(document.createElement("kbd"), { textContent: cap }));
+      });
+      const w = document.createElement("span");
+      w.className = "kh-what";
+      w.textContent = tx(what);
+      row.append(k, w);
+      sec.append(row);
+    }
+    body.append(sec);
+  }
   const button = document.createElement("button");
   button.className = "btn primary";
   button.textContent = trash ? tx("Move to Trash") : tx("Close");

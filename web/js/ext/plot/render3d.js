@@ -34,7 +34,7 @@ export function render(stage, o) {
   const scene = new Scene(),
     camera = new PerspectiveCamera(42, 1, 0.01, 200);
   camera.up.set(0, 0, 1);
-  camera.position.set(3.2, -4, 2.9);
+  camera.position.set(2.8, -3.5, 2.5);
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = 0.2;
   controls.maxDistance = 40;
