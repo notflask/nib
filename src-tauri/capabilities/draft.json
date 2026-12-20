@@ -1,0 +1,6 @@
+{
+  "identifier": "draft",
+  "description": "Handle close requests and destroy the draft after saving",
+  "windows": ["draft-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-set-theme", "core:window:allow-close", "core:window:allow-destroy"]
+}

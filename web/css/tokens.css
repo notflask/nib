@@ -118,10 +118,10 @@
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-pill: 999px;
 
   /* Metrics */
-  --row-h: 30px;
+  --row-h: 34px;
   --control-h: 28px;
   --toolbar-h: 52px;
-  --sidebar-w: 232px;
+  --sidebar-w: 248px;
   --list-w: 304px;
   --prose-max: 760px;
   --icon: 16px;

@@ -216,7 +216,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
     el.innerHTML = 'Just start typing, or <button type="button" class="hint-btn">Choose a template <kbd>⌘T</kbd></button>';
-    el.querySelector("button").addEventListener("mousedown", (e) => { e.preventDefault(); onTemplates?.(); });
+    el.querySelector("button").addEventListener("mousedown", (e) => { e.preventDefault(); });
+    el.querySelector("button").onclick = () => onTemplates?.();
     return el;
   };
 
@@ -320,9 +321,9 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     /** Run a Vim ex command (tests, palette). */
     ex(cmd) { const cm = getCM(view); if (cm) Vim.handleEx(cm, cmd); },
     /** Insert text at the caret (templates). */
-    insert(text) {
+    insert(text, cursor = text.length) {
       const r = view.state.selection.main;
-      view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, selection: { anchor: r.from + text.length }, scrollIntoView: true });
+      view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, selection: { anchor: r.from + cursor }, scrollIntoView: true });
       view.focus();
     },
     isEmpty: () => view.state.doc.length === 0,

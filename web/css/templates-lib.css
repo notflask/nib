@@ -1,0 +1,27 @@
+dialog.tpl {
+  margin: auto; padding: 0; width: min(810px, 92vw); max-height: 90vh;
+  background: var(--raised-glass); color: var(--ink); border: none; border-radius: var(--r-xl);
+  -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient);
+  animation: pop-in var(--t-base) var(--ease);
+}
+.tpl::backdrop { background: var(--shadow-ambient); }
+dialog.tpl-small { width: min(460px, 92vw); }
+.tpl h2, .tpl h3 { margin: 0; font-size: var(--fs-lead); overflow-wrap: anywhere; }
+.tpl h2 { padding: var(--s4) var(--s5) 0; }
+.tpl input { width: calc(100% - 2 * var(--s5)); margin: var(--s3) var(--s5); background: var(--sunken); padding: var(--s3); border-radius: var(--r-md); }
+.tpl-grid { display: grid; grid-template-columns: 35% 65%; height: min(440px, 54vh); border-top: 1px solid var(--hairline); }
+.tpl-list, .tpl-pane { overflow: auto; padding: var(--s2); }
+.tpl-pane { padding: var(--s5); border-left: 1px solid var(--hairline); }
+.tpl-pane .preview { margin-top: var(--s5); font-size: var(--fs-body); }
+.tpl-pane p, .tpl-settings p { color: var(--ink-soft); overflow-wrap: anywhere; }
+.tpl-pane strong { display: block; margin-top: var(--s5); }
+.tpl h4 { margin: var(--s3); color: var(--ink-faint); font-size: var(--fs-caption); }
+.tpl button, .tpl-settings button { padding: var(--s2) var(--s3); border-radius: var(--r-md); overflow-wrap: anywhere; }
+.tpl-list button, .tpl-settings button { display: block; width: 100%; text-align: left; }
+.tpl button:hover, .tpl-settings button:hover { background: var(--hover); }
+.tpl-list button[aria-pressed=true], button.tpl-primary { color: var(--accent); background: var(--accent-soft); font-weight: var(--fw-semibold); }
+.tpl button:disabled, .tpl-settings button:disabled { opacity: .5; }
+.tpl footer { display: flex; justify-content: flex-end; align-items: center; padding: var(--s3); gap: var(--s2); border-top: 1px solid var(--hairline); }
+.tpl footer span { flex: 1; font-size: var(--fs-caption); overflow-wrap: anywhere; }
+.tpl-settings code { display: block; line-height: 1.8; margin-bottom: var(--s4); overflow-wrap: anywhere; }
