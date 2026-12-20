@@ -1,6 +1,7 @@
 //! A vault is a folder of plain Markdown files. Folders are notebooks.
 //! Front matter (`status`, `tags`, `pinned`) is optional and preserved on save.
 
+use sha2::{Digest, Sha256};
 use std::{
     fs, io, io::Read,
     path::{Path, PathBuf},
@@ -18,6 +19,7 @@ pub struct Note {
     pub modified: SystemTime,
     /// Mtime of the file as we last read or wrote it. Differs on external change.
     disk_mtime: SystemTime,
+    revision: [u8; 32],
     pub trashed: bool,
 }
 
@@ -249,8 +251,13 @@ impl Vault {
         notebook(&self.root, &note.folder)?;
         let data = note.serialize();
         if data.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
+        if !new && !read_note(&self.root, &note.path)
+            .is_ok_and(|text| Sha256::digest(text)[..] == note.revision) {
+            return Err(io::Error::other("save conflict: disk version changed or unavailable"));
+        }
         crate::files::write(&self.root, &note.path, data.as_bytes(), new)?;
         let m = fs::metadata(&note.path).and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
+        note.revision = Sha256::digest(&data).into();
         note.modified = m;
         note.disk_mtime = m;
         Ok(())
@@ -283,6 +290,7 @@ impl Vault {
             body: body.to_owned(),
             front: String::new(),
             modified: SystemTime::now(),
+            revision: [0; 32],
             disk_mtime: SystemTime::UNIX_EPOCH,
             trashed: false,
         };
@@ -296,29 +304,43 @@ impl Vault {
     }
 
     /// Rename the file. Returns false (and changes nothing) if the name is empty or taken.
-    pub fn rename(&mut self, idx: usize, title: &str) -> bool {
+    pub fn rename(&mut self, idx: usize, title: &str) -> io::Result<bool> {
         let title = clean_title(title);
         let note = &mut self.notes[idx];
         if note.trashed || title.is_empty() || title == note.title {
-            return false;
+            return Ok(false);
         }
         let target = note.path.with_file_name(format!("{title}.md"));
         if crate::files::relocate(&self.root, &note.path, &target).is_err() {
-            return false;
+            return Ok(false);
         }
         note.path = target;
         let old = std::mem::replace(&mut note.title, title.clone());
-        if self.find_title(&old).is_some_and(|i| i != idx) { return true; }
-        // keep links alive: [[old]] becomes [[new]] everywhere
+        if self.find_title(&old).is_some_and(|i| i != idx) { return Ok(true); }
+        let mut failed = Vec::new();
         for i in 0..self.notes.len() {
-            if self.notes[i].trashed {
-                continue;
-            }
-            if let Some(b) = rewrite_links(&self.notes[i].body, &old, &title) {
-                let _ = self.write_body(i, b);
+            if self.notes[i].trashed { continue; }
+            let mut update = || -> io::Result<()> {
+                let note = &mut self.notes[i];
+                let text = read_note(&self.root, &note.path)?;
+                let (front, body) = split_front(&text);
+                if !wikilinks(&body).iter().any(|t| t.to_lowercase() == old.to_lowercase()) {
+                    return Ok(());
+                }
+                let rewritten = rewrite_links(&body, &old, &title).ok_or(io::ErrorKind::InvalidData)?;
+                note.front = front;
+                note.body = body;
+                note.revision = Sha256::digest(text).into();
+                self.write_body(i, rewritten)
+            };
+            if let Err(e) = update() {
+                failed.push(format!("{} ({e})", self.notes[i].path.display()));
             }
         }
-        true
+        if !failed.is_empty() {
+            return Err(io::Error::other(format!("Renamed, but backlink updates failed for {}", failed.join(", "))));
+        }
+        Ok(true)
     }
 
     pub fn find_title(&self, title: &str) -> Option<usize> {
@@ -398,6 +420,7 @@ impl Vault {
                         n.front = d.front;
                         n.modified = d.modified;
                         n.disk_mtime = d.disk_mtime;
+                        n.revision = d.revision;
                         changed.push(i);
                     }
                 }
@@ -473,6 +496,13 @@ impl Vault {
     }
 }
 
+fn read_note(root: &Path, path: &Path) -> io::Result<String> {
+    let mut text = String::new();
+    crate::files::read(root, path)?.take(MAX_NOTE + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
+    Ok(text)
+}
+
 fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
     let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(Result::ok).collect();
     entries.sort_by_key(|e| e.file_name());
@@ -488,9 +518,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
             let _ = walk(root, &path, out);
         } else if path.extension().is_some_and(|x| x == "md") {
             // same for a file that is not valid UTF-8 or cannot be read
-            let Ok(file) = crate::files::read(root, &path) else { continue };
-            let mut text = String::new();
-            if !matches!(file.take(MAX_NOTE + 1).read_to_string(&mut text), Ok(n) if n as u64 <= MAX_NOTE) { continue; }
+            let Ok(text) = read_note(root, &path) else { continue };
             let (front, body) = split_front(&text);
             let folder = path
                 .parent()
@@ -503,6 +531,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
                 title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                 modified: mtime,
                 disk_mtime: mtime,
+                revision: Sha256::digest(&text).into(),
                 trashed: false,
                 path,
                 body,
@@ -556,13 +585,29 @@ mod tests {
         let p = v.root.join("foo.md");
         if !p.exists() {
             fs::write(&p,"other").unwrap();
-            assert!(!v.rename(i,"foo"));
+            assert!(!v.rename(i,"foo").unwrap());
             assert_eq!(fs::read_to_string(p).unwrap(),"other");
         }
         fs::write(&v.notes[i].path,"changed").unwrap();
         v.notes[i].disk_mtime = fs::metadata(&v.notes[i].path).unwrap().modified().unwrap();
         assert!(v.rescan(None).contains(&i));
         assert_eq!(v.notes[i].body,"changed");
+    }
+
+    #[test]
+    fn stale_save_and_fresh_backlinks() {
+        let root = tmp("stale");
+        let mut v = Vault::load(&root).unwrap();
+        let a = v.create_titled("", "A").unwrap();
+        let b = v.create_titled("", "B").unwrap();
+        v.write_body(b, "[[A]] old".into()).unwrap();
+        fs::write(root.join("B.md"), "[[A]] new").unwrap();
+        v.rescan(Some(b));
+        assert!(v.set_pinned(b,true).unwrap_err().to_string().contains("conflict"));
+        v.rename(a,"C").unwrap();
+        assert_eq!(fs::read_to_string(root.join("B.md")).unwrap(), "[[C]] new");
+        fs::remove_file(root.join("B.md")).unwrap();
+        assert!(v.rename(a,"D").is_err());
     }
 
     #[test]
@@ -618,7 +663,7 @@ mod tests {
         let mut v = Vault::load(&root).unwrap();
         let (a, b) = (v.find_title("A").unwrap(), v.find_title("B").unwrap());
         assert_eq!(v.backlinks(b), [a]);
-        assert!(v.rename(b, "C"));
+        assert!(v.rename(b, "C").unwrap());
         assert_eq!(fs::read_to_string(root.join("A.md")).unwrap(), "link to [[C]]\n");
         v.trash(b).unwrap();
         assert!(!root.join("C.md").exists() && root.join(".trash/C.md").exists());
@@ -670,8 +715,8 @@ mod tests {
         let a = v.create("").unwrap();
         let b = v.create("").unwrap();
         assert_eq!((v.notes[a].title.as_str(), v.notes[b].title.as_str()), ("Untitled", "Untitled 2"));
-        assert!(!v.rename(b, "Untitled"), "name taken");
-        assert!(v.rename(b, "Plan: v1/2"));
+        assert!(!v.rename(b, "Untitled").unwrap(), "name taken");
+        assert!(v.rename(b, "Plan: v1/2").unwrap());
         assert_eq!(v.notes[b].title, "Plan- v1-2");
         assert!(root.join("Plan- v1-2.md").exists());
         fs::remove_dir_all(&root).unwrap();
@@ -693,7 +738,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let mut v = Vault::load(&dir).unwrap();
         let a = v.create_titled("", "Alpha").unwrap();
-        assert!(v.rename(a, "alpha"));
+        assert!(v.rename(a, "alpha").unwrap());
         assert_eq!(v.notes[a].title, "alpha");
         assert!(v.find_title("ALPHA").is_some());
         v.trash(a).unwrap();
