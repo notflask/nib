@@ -71,8 +71,20 @@ fn publish(
     Ok(at::renameat(from, source, to, target)?)
 }
 
-#[cfg(unix)]
 pub fn write(root: &Path, path: &Path, data: &[u8], new: bool) -> io::Result<()> {
+    write_checked(root, path, data, new, || Ok(()))
+}
+
+// Stage the full payload before checking the revision, minimizing the window
+// between checking an externally editable file and publishing its replacement.
+#[cfg(unix)]
+pub fn write_checked(
+    root: &Path,
+    path: &Path,
+    data: &[u8],
+    new: bool,
+    check: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let dir = parent(root, path, true)?;
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let mut random = [0; 16];
@@ -87,6 +99,7 @@ pub fn write(root: &Path, path: &Path, data: &[u8], new: bool) -> io::Result<()>
     .into();
     let result = f
         .write_all(data)
+        .and_then(|_| check())
         .and_then(|_| publish(&dir, tmp.as_ref(), &dir, name, new));
     if result.is_err() {
         let _ = at::unlinkat(&dir, &tmp, at::AtFlags::empty());
@@ -117,11 +130,18 @@ pub fn read(_: &Path, path: &Path) -> io::Result<fs::File> {
     fs::File::open(path)
 }
 #[cfg(not(unix))]
-pub fn write(_: &Path, path: &Path, data: &[u8], new: bool) -> io::Result<()> {
+pub fn write_checked(
+    _: &Path,
+    path: &Path,
+    data: &[u8],
+    new: bool,
+    check: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(dir)?;
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
     f.write_all(data)?;
+    check()?;
     if new {
         f.persist_noclobber(path)
     } else {
@@ -137,4 +157,17 @@ pub fn relocate(_: &Path, src: &Path, dst: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     fs::rename(src, dst)
+}
+
+#[test]
+fn conflict_discards_staged_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.md");
+    let result = write_checked(dir.path(), &path, b"stale", false, || {
+        fs::write(&path, "external")?;
+        Err(io::Error::other("conflict"))
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "external");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }

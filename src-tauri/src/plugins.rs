@@ -268,17 +268,25 @@ fn validate(id: &str, m: &mut V) -> Result<()> {
 }
 const STATE: &str = "plugins-state.json";
 fn manifest(dir: &Path, id: &str) -> Result<(V, String)> {
+    let (m, hash, _) = snapshot(dir, id)?;
+    Ok((m, hash))
+}
+fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
     valid_id(id)?;
     let bytes = read(dir, &format!("{id}/plugin.json"), MB)?;
     let mut m: V = serde_json::from_slice(&bytes).map_err(err)?;
     validate(id, &mut m)?;
-    Ok((
-        m,
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-    ))
+    let main = m["main"].as_str().map(|path| plugin_file(dir,id,path)).transpose()?;
+    let mut digest = Sha256::new();
+    digest.update(&bytes);
+    if let Some(script) = &main {
+        digest.update([0]);
+        digest.update(script.as_bytes());
+    }
+    Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
+}
+fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {
+    check(expected.is_none_or(|h| h == current), "manifest changed, review again")
 }
 fn approved(m: &V, hash: &str, s: &V, perm: &str) -> Result<()> {
     check(
@@ -313,7 +321,7 @@ pub fn plugins_list(state: State<Plugins>) -> Result<Vec<V>> {
             continue;
         }
         let id = e.file_name().to_string_lossy().into_owned();
-        let mut row = json!({"id":id,"name":id,"version":"","description":"","author":"","apiVersion":null,"main":null,"exec":null,"permissions":[],"network":[],"settings":[],"contributes":{},"dir":e.path().display().to_string(),"enabled":false,"granted":[],"needsApproval":true,"error":null});
+        let mut row = json!({"hash":null,"id":id,"name":id,"version":"","description":"","author":"","apiVersion":null,"main":null,"exec":null,"permissions":[],"network":[],"settings":[],"contributes":{},"dir":e.path().display().to_string(),"enabled":false,"granted":[],"needsApproval":true,"error":null});
         let mut current = false;
         match manifest(&dir, &id) {
             Ok((m, h)) => {
@@ -333,6 +341,7 @@ pub fn plugins_list(state: State<Plugins>) -> Result<Vec<V>> {
                     row[k] = m[k].clone();
                 }
                 let s = &states[&id];
+                row["hash"] = json!(h);
                 current = s["hash"] == h;
                 if current {
                     row["enabled"] = json!(s["enabled"] == true);
@@ -373,12 +382,12 @@ pub fn plugins_set_state(
     id: String,
     enabled: bool,
     granted: Vec<String>,
+    expected_hash: Option<String>,
 ) -> Result<()> {
     let mut procs = state.0.lock().map_err(err)?;
-    if !enabled {
-        procs.remove(&id);
-    }
     let (m, h) = manifest(&root()?, &id)?;
+    reviewed(expected_hash.as_deref(), &h)?;
+    if !enabled { procs.remove(&id); }
     for p in &granted {
         check(
             has(&m["permissions"], p),
@@ -407,9 +416,9 @@ fn plugin_file(dir: &Path, id: &str, path: &str) -> Result<String> {
 
 fn plugin_main(base: &Path, id: &str) -> Result<String> {
     let dir = directory(base, "plugins")?;
-    let (m, hash) = manifest(&dir, id)?;
+    let (m, hash, main) = snapshot(&dir, id)?;
     approved(&m, &hash, &load(base, STATE)?[id], "")?;
-    plugin_file(&dir, id, string(&m["main"])?)
+    main.ok_or_else(|| "missing main".into())
 }
 
 fn frame_request(
@@ -648,6 +657,7 @@ struct Process {
     pending: Pending,
     hash: String,
     next: u64,
+    initialized: bool,
 }
 // A grandchild can keep stdout open after the plugin exits. Observe exit
 // without reaping so Drop still owns the process group ID when it signals it.
@@ -718,6 +728,14 @@ fn required_permission(method: &str) -> Result<&'static str> {
     }
 }
 
+fn finish_init(procs: &mut HashMap<String, Process>, id: &str, identity: &Pending, ok: bool) {
+    if let Some(p) = procs.get_mut(id) {
+        if Arc::ptr_eq(&p.pending, identity) && !p.initialized {
+            if ok { p.initialized = true; } else { procs.remove(id); }
+        }
+    }
+}
+
 #[tauri::command]
 pub fn plugins_proc_start(app: AppHandle, state: State<Plugins>, id: String) -> Result<()> {
     let mut procs = state.0.lock().map_err(err)?;
@@ -743,6 +761,7 @@ pub fn plugins_proc_start(app: AppHandle, state: State<Plugins>, id: String) -> 
         pending: pending.clone(),
         hash,
         next: 0,
+        initialized: false,
     };
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
@@ -765,6 +784,16 @@ pub fn plugins_proc_start(app: AppHandle, state: State<Plugins>, id: String) -> 
             })
             .map_err(err)?;
     }
+    // Also cover a caller that never sends initialize or abandons its future.
+    let owner = app.clone();
+    let key = id.clone();
+    let identity = pending.clone();
+    std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(Duration::from_secs(35));
+        if let Ok(mut map) = owner.state::<Plugins>().0.lock() {
+            finish_init(&mut map, &key, &identity, false);
+        }
+    }).map_err(err)?;
     let mut stdin = p.child.stdin.take().ok_or("missing stdin")?;
     let stdout = p.child.stdout.take().ok_or("missing stdout")?;
     let stderr = p.child.stderr.take().ok_or("missing stderr")?;
@@ -825,7 +854,7 @@ pub fn plugins_proc_start(app: AppHandle, state: State<Plugins>, id: String) -> 
                     let _ = app.emit("plugin-proc", event);
                 } else if let Some(n) = msg["id"].as_u64() {
                     if let Some(tx) = pending.lock().ok().and_then(|mut calls| calls.remove(&n)) {
-                        let _ = tx.send(if msg["error"].is_null() {
+                        let _ = tx.send(if msg["error"].is_null() && msg.get("result").is_some() {
                             Ok(msg["result"].clone())
                         } else {
                             Err(msg["error"].to_string())
@@ -886,13 +915,19 @@ pub async fn plugins_proc_call(
         calls.insert(n, tx);
         (rx, p.pending.clone(), n)
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    let identity = pending.clone();
+    let reply = tauri::async_runtime::spawn_blocking(move || {
         let result = rx.recv_timeout(Duration::from_secs(30));
         pending.lock().map_err(err)?.remove(&n);
         result.map_err(err)?
     })
     .await
-    .map_err(err)?
+    .map_err(err)?;
+    if method == "initialize" {
+        let mut map = state.0.lock().map_err(err)?;
+        finish_init(&mut map, &id, &identity, reply.is_ok());
+    }
+    reply
 }
 #[tauri::command]
 pub fn plugins_proc_stop(state: State<Plugins>, id: String) -> Result<()> {
@@ -1098,6 +1133,18 @@ mod tests {
     }
 
     #[test]
+    fn script_change_requires_review() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        scaffold(dir,"example","Example").unwrap();
+        let (_,old) = manifest(dir,"example").unwrap();
+        fs::write(dir.join("example/main.js"),"changed").unwrap();
+        let (_,new) = manifest(dir,"example").unwrap();
+        assert_eq!(reviewed(Some(&old),&new).unwrap_err(),"manifest changed, review again");
+        reviewed(None,&new).unwrap();
+        reviewed(Some(&new),&new).unwrap();
+    }
+    #[test]
     fn scaffold_and_manifest_change() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path();
@@ -1130,6 +1177,23 @@ mod tests {
     }
     #[test]
     #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn failed_init_reaps_only_original_child() {
+        use std::os::unix::process::CommandExt;
+        let child = Command::new("/bin/sleep").arg("60").process_group(0).spawn().unwrap();
+        let pid = child.id();
+        let pending = Pending::default();
+        let mut map = HashMap::from([("test".into(), Process {
+            child, input: mpsc::sync_channel(1).0, pending: pending.clone(),
+            hash: String::new(), next: 0, initialized: false,
+        })]);
+        finish_init(&mut map,"test",&Pending::default(),false);
+        assert!(map.contains_key("test"));
+        finish_init(&mut map,"test",&pending,false);
+        assert!(map.is_empty());
+        assert!(!wait_exit(pid));
+    }
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn exit_without_pipe_eof() {
         use std::os::unix::process::CommandExt;
         let child = Command::new("/bin/sh")
@@ -1145,6 +1209,7 @@ mod tests {
             pending: Pending::default(),
             hash: String::new(),
             next: 0,
+        initialized: false,
         };
         assert!(wait_exit(pid));
         drop(p);

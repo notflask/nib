@@ -165,7 +165,7 @@ fn create(app: State<App>, folder: String, title: Option<String>) -> Result<usiz
 fn rename(app: State<App>, id: usize, title: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
-        if v.rename(id, &title) { Ok(meta(id, &v.notes[id])) } else { Err("name unavailable".into()) }
+        if v.rename(id, &title).map_err(|e| e.to_string())? { Ok(meta(id, &v.notes[id])) } else { Err("name unavailable".into()) }
     })
 }
 
