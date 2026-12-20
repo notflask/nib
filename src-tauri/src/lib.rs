@@ -1,3 +1,4 @@
+mod images;
 mod files;
 mod mcp;
 mod plugins;
@@ -362,6 +363,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            images::save_image, images::read_image, images::image_cleanup,
             vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,

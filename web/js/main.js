@@ -1,4 +1,5 @@
 import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
+import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
@@ -794,7 +795,7 @@ async function toggleTrash() {
   const m = S.current != null ? byId(S.current) : null;
   if (!m) return;
   await flush();
-  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; }
+  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; await offerCleanup(m.id); }
   await refreshAll();
   await showFirstOrEmpty();
 }
@@ -1482,6 +1483,7 @@ const ROWS = [
   { cat: "editor", key: "lineNumbers", label: "Line numbers", hint: "Relative counts the distance from the cursor line.", type: "seg", options: [["off", "Off"], ["absolute", "Absolute"], ["relative", "Relative"]] },
   { cat: "editor", key: "smoothCursor", label: "Smooth cursor", hint: "Soft blink, gliding caret and fading selections.", type: "switch" },
   { cat: "editor", key: "activeLine", label: "Highlight current line", type: "switch" },
+  { cat: "editor", key: "inlineImages", label: IMAGE_TEXT.setting, type: "switch" },
   { cat: "editor", key: "wordWrap", label: "Word wrap", type: "switch" },
   { cat: "editor", section: "Input" },
   { cat: "editor", key: "spellcheck", label: "Spell check", type: "switch" },
@@ -2513,6 +2515,7 @@ async function boot() {
     ed.addEventListener("scroll", sync(ed, pv));
     pv.addEventListener("scroll", sync(pv, ed));
   }
+  initImages(editor.view, () => byId(S.current), showMenu, () => { if (S.mode === "preview") previewNow(); });
   registerVimCommands({ get: settings.get, set: settings.set, save: flush });
   settings.subscribe((cur, changed) => {
     settings.applyCss(cur);
@@ -2577,6 +2580,7 @@ async function selftest() {
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
   await newNote();
+  { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
   await commitTitle();

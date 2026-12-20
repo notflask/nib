@@ -7,7 +7,7 @@ use std::{
 };
 
 #[cfg(unix)]
-fn parent(root: &Path, path: &Path, create: bool) -> io::Result<fs::File> {
+pub(crate) fn parent(root: &Path, path: &Path, create: bool) -> io::Result<fs::File> {
     let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
     let mut dir = at::open(root, flags, Mode::empty())?;
     let relative = path
