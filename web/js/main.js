@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 const S = {
-  fold: JSON.parse(localStorage.getItem("nav.fold") || "{}"),
+  fold: (() => { try { const v = JSON.parse(localStorage.getItem("nav.fold") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })(),
   navq: { nb: null, tag: null },
   mode: "source",
   notes: [],
@@ -639,7 +639,9 @@ const CATS = [
 ];
 const MOD = isMac ? "⌘" : "Ctrl+";
 // Editable shortcuts. "Mod" is Cmd on macOS and Ctrl elsewhere. Overrides live in localStorage.
-const HK = { custom: JSON.parse(localStorage.getItem("hotkeys.v1") || "{}"), recording: null, error: "" };
+const readJson = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+const RESERVED = new Set(["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", "Mod+Y", "Mod+Q", "Mod+W", "Mod+H", "Mod+M"]);
+const HK = { custom: Object.fromEntries(Object.entries(readJson("hotkeys.v1")).filter(([k, v]) => typeof v === "string" && /^[A-Za-z0-9+,.\\[\]\/;'`=-]+$/.test(v) && !RESERVED.has(v))), recording: null, error: "" };
 const ACTIONS = [
   { id: "palette", label: "Command palette", keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
@@ -858,6 +860,7 @@ function wireHotkeys() {
     if (e.key === "Escape") return stop();
     const combo = comboOf(e);
     if (!combo) { if (!["Meta", "Control", "Shift", "Alt"].includes(e.key)) { HK.error = "Include ⌘, ⌃ or ⌥ so it does not clash with typing."; renderSettings(); } return; }
+    if ([...RESERVED].some((r) => r.toLowerCase() === combo.toLowerCase())) { HK.error = "Reserved for copy, paste and system actions."; renderSettings(); return; }
     const clash = ACTIONS.find((x) => x.id !== HK.recording && keysOf(x).toLowerCase() === combo.toLowerCase());
     if (clash) { HK.error = `Already used by “${clash.label}”.`; renderSettings(); return; }
     if (combo.toLowerCase() === ACTIONS.find((x) => x.id === HK.recording).keys.toLowerCase()) delete HK.custom[HK.recording]; else HK.custom[HK.recording] = combo;
