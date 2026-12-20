@@ -9,6 +9,7 @@ mod images;
 mod files;
 mod github_snippet;
 mod mcp;
+mod tray;
 mod plugins;
 mod md;
 mod vault;
@@ -18,10 +19,7 @@ use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{
-    image::Image,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
-    Manager, State,
+    State,
 };
 use vault::{Note, Vault};
 
@@ -291,7 +289,7 @@ async fn pick_vault(app: State<'_, App>) -> Result<Option<String>, String> {
 /// NOTES_PALETTE, NOTES_PALETTE_Q, NOTES_SIDEBAR. Lets screenshots start in a given state.
 #[tauri::command]
 fn flags() -> std::collections::HashMap<String, String> {
-    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu", "welcome", "date", "season_prompt"]
+    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu", "welcome", "date", "season_prompt", "traypopup"]
         .iter()
         .filter_map(|k| std::env::var(format!("NOTES_{}", k.to_uppercase())).ok().map(|v| (k.to_string(), v)))
         .collect()
@@ -315,39 +313,6 @@ fn open_url(url: String) {
     let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
 }
 
-fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
-    let status_label = match mcp::running_port(app.handle()) {
-        Some(port) => format!("Nib MCP: running on 127.0.0.1:{port}"),
-        None => "Nib MCP: not running".into(),
-    };
-    let status = MenuItem::with_id(app, "mcp-status", status_label, false, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let open = MenuItem::with_id(app, "open", "Open Nib", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Nib", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status, &sep, &open, &quit])?;
-    let icon = Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
-    let builder = TrayIconBuilder::with_id("nib-tray")
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
-            }
-            "quit" => app.exit(0),
-            _ => {}
-        });
-    #[cfg(target_os = "macos")]
-    let builder = builder.icon_templated(icon);
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.icon(icon);
-    builder.build(app)?;
-    Ok(())
-}
-
 pub fn run() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
         if let Err(e) = mcp::stdio() {
@@ -369,7 +334,7 @@ pub fn run() {
         .manage(App { vault: Mutex::new(vault) })
         .setup(|app| {
             mcp::start(app.handle().clone());
-            if let Err(e) = setup_tray(app) {
+            if let Err(e) = tray::setup(app) {
                 eprintln!("tray: {e}");
             }
             Ok(())
@@ -381,7 +346,7 @@ pub fn run() {
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
-            rescan, resolve_link, pick_vault, open_url, flags, log,
+            rescan, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action,
             github_snippet::fetch_github_snippet,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,

@@ -14,6 +14,8 @@ import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createPreview } from "./preview.js";
+import { initTrayBridge } from "./tray-bridge.js";
+import { selftestTray } from "./tray-view.js";
 import { selftestPreviewPower } from "./preview-power.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
@@ -2534,6 +2536,7 @@ async function boot() {
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
   initAgents({ openNote: (id) => openNote(id), onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
+  initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
@@ -3264,6 +3267,7 @@ async function selftest() {
   closeSettings(); settings.set({ vim: false, vimNavigation: false }); await sleep(600);
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await org.selftest(check);
+  selftestTray(check);
   await templates.templateVaultSelftest(check, templateContext());
   await log("DONE");
 }

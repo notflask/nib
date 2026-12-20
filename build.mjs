@@ -6,9 +6,10 @@ const watch = process.argv.includes("--watch");
 rmSync("web/dist", { recursive: true, force: true });
 mkdirSync("web/dist", { recursive: true });
 cpSync("web/index.html", "web/dist/index.html");
+cpSync("web/tray.html", "web/dist/tray.html");
 
 const opts = {
-  entryPoints: { app: "web/js/main.js", style: "web/css/index.css" },
+  entryPoints: { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css" },
   bundle: true,
   outdir: "web/dist",
   format: "esm",
@@ -17,7 +18,7 @@ const opts = {
   target: "safari15",
   minify: !watch,
   sourcemap: watch,
-  loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" },
+  loader: { ".ttf": "file", ".woff2": "file", ".woff": "file", ".svg": "text" },
   logLevel: "info",
 };
 
@@ -27,6 +28,7 @@ if (watch) {
   // keep static files fresh too
   const { watch: fsWatch } = await import("node:fs");
   fsWatch("web/index.html", () => cpSync("web/index.html", "web/dist/index.html"));
+  fsWatch("web/tray.html", () => cpSync("web/tray.html", "web/dist/tray.html"));
   await new Promise(() => {});
 } else {
   await build(opts);
