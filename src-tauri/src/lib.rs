@@ -1,3 +1,4 @@
+mod organize;
 mod search;
 mod backup;
 mod export;
@@ -372,6 +373,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            organize::organization, organize::open_draft, organize::publish_draft,
             history::history, history::activity_log, export::export_notes, backup::backup,
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
