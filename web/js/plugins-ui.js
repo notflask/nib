@@ -53,8 +53,8 @@ export async function pluginsPageHtml() {
     }
   }
   h += `<div class="s-section">Develop</div>
-    <div class="s-row"><div class="s-label">Plugins folder<span class="s-hint s-path">${esc(S.dir)}</span></div><button class="btn quiet" data-plg-reload>Reload</button></div>
-    <div class="s-row"><div class="s-label">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></div><button class="btn primary" data-plg-new>New plugin…</button></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">Plugins folder<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>Reload</button></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("plus", 16)}</span><span class="s-text">New plugin<span class="s-hint">Creates a ready folder with a command and a setting.</span></span></div><button class="btn primary" data-plg-new>New plugin…</button></div>
     ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
     <div class="s-block"><p class="s-hint">Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: <code>docs/plugins.md</code> in the repository.</p></div>`;
   return h;

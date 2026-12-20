@@ -100,8 +100,8 @@ export async function agentsPageHtml() {
       <button class="btn ${c.installed ? "quiet" : "primary"}" data-ag-client="${esc(c.client)}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? "Remove" : "Add"}</button></div>`).join("");
   const showHint = !connected;
   return `<div class="s-section">Server</div>
-    <div class="s-row"><div class="s-label">Status<span class="s-hint">Local only. Agents authenticate with a private token.</span></div><span class="s-value ag-status">${status}</span></div>
-    <div class="s-row"><div class="s-label">Read-only<span class="s-hint">Agents can read and search, but not change notes.</span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="Read-only"></button></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("info", 16)}</span><span class="s-text">Status<span class="s-hint">Local only. Agents authenticate with a private token.</span></span></div><span class="s-value ag-status">${status}</span></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("eye", 16)}</span><span class="s-text">Read-only<span class="s-hint">Agents can read and search, but not change notes.</span></span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="Read-only"></button></div>
     <div class="s-section">Agents</div>${rows}
     ${showHint ? `<div class="s-block ag-hint"><p>Add an agent above and restart it. This hint disappears once an agent connects.</p><p>Another client? Copy the connection details:</p>
       <div class="ag-copy"><button class="btn quiet" data-ag-copy="cmd">Copy Claude Code command</button><button class="btn quiet" data-ag-copy="url">Copy URL</button><button class="btn quiet" data-ag-copy="token">Copy token</button></div></div>` : ""}
