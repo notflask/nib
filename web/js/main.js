@@ -119,17 +119,17 @@ function renderPluginSections() {
   host.dataset.sig = html; host.innerHTML = html; host.hidden = !html;
 }
 
-function renderNav() {
+function notebookTree() {
   const live = S.notes.filter((n) => !n.trashed);
-  const trash = S.notes.length - live.length;
-  let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
-  h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
-  h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
-
   const folders = new Set();
+  const counts = new Map();
   for (const n of live) {
     const parts = n.folder.split("/").filter(Boolean);
-    for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+    for (let i = 1; i <= parts.length; i++) {
+      const k = parts.slice(0, i).join("/");
+      folders.add(k);
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
   }
   const sorted = [...folders].sort((a, b) => {
     const A = a.split("/"), B = b.split("/");
@@ -139,16 +139,37 @@ function renderNav() {
     }
     return A.length - B.length;
   });
-  const folderCount = new Map();
-  for (const n of live) { const parts = n.folder.split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) { const k = parts.slice(0, i).join("/"); folderCount.set(k, (folderCount.get(k) || 0) + 1); } }
-  if (sorted.length) {
+  return sorted.map((folder) => {
+    const parts = folder.split("/");
+    return { folder, name: parts[parts.length - 1], indent: parts.length - 1, count: counts.get(folder) || 0 };
+  });
+}
+
+function vaultTags() {
+  const counts = new Map();
+  for (const n of S.notes) {
+    if (n.trashed) continue;
+    for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([tag, count]) => ({ tag, count, hue: tagHue(tag) }));
+}
+
+function renderNav() {
+  const live = S.notes.filter((n) => !n.trashed);
+  const trash = S.notes.length - live.length;
+  let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
+  h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
+  h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
+
+  const tree = notebookTree();
+  if (tree.length) {
     h += secHead("nb", "Notebooks");
     if (!S.fold.nb) {
-      for (const f of sorted) {
-        const parts = f.split("/");
-        if (!inSec("nb", parts[parts.length - 1])) continue;
-        const count = folderCount.get(f) || 0;
-        h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
+      for (const nb of tree) {
+        if (!inSec("nb", nb.name)) continue;
+        h += navRow({ key: "nb:" + nb.folder, label: nb.name, glyph: icon(notebookIcon(nb.folder) || "notebook"), count: nb.count, indent: nb.indent });
       }
     }
   }
@@ -158,14 +179,13 @@ function renderNav() {
     h += navRow({ key: "st:" + s, label: ["", "Active", "On Hold", "Completed", "Dropped"][s], glyph: statusMark(s, 16), count: live.filter((n) => n.status === s).length });
   }
 
-  const tags = new Map();
-  for (const n of live) for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
-  if (tags.size) {
+  const tags = vaultTags();
+  if (tags.length) {
     h += secHead("tag", "Tags");
     if (!S.fold.tag) {
-      for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-        if (!inSec("tag", t)) continue;
-        h += navRow({ key: "tag:" + t, label: t, glyph: `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`, count: c });
+      for (const { tag, count, hue } of tags) {
+        if (!inSec("tag", tag)) continue;
+        h += navRow({ key: "tag:" + tag, label: tag, glyph: `<span class="dot" style="--hue:var(--tag-${hue})"></span>`, count });
       }
     }
   }
@@ -304,21 +324,71 @@ function openIconPicker(anchor, folder) {
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
 }
 
-async function moveTo(folder) {
-  const m = byId(S.current);
+async function moveTo(folder, noteId = S.current) {
+  const m = byId(noteId);
   if (!m) return;
   await flush();
   try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); return; }
   await refreshAll();
-  renderMeta(byId(m.id));
+  if (S.current === m.id) renderMeta(byId(m.id));
+}
+
+async function setNoteStatus(noteId, status) {
+  const m = byId(noteId);
+  if (!m) return;
+  upsert(await api.setStatus(m.id, status));
+  if (S.current === m.id) renderMeta(byId(m.id));
+  renderNav();
+  renderList();
+}
+
+async function addTagToNote(noteId, tag) {
+  const m = byId(noteId);
+  if (!m || m.trashed) return;
+  const clean = tag.replace(/^#/, "").trim();
+  if (!clean) return;
+  try { upsert(await api.setTags(m.id, [...new Set([...m.tags, clean])])); } catch { setState("Tags not saved"); return; }
+  if (S.current === m.id) renderMeta(byId(m.id));
+  renderNav();
+  renderList();
+}
+
+async function applyFilter(q) {
+  S.query = q;
+  if (!q.trim()) {
+    S.matches = null;
+    renderList();
+    return;
+  }
+  const tagTokens = [];
+  const textQ = q.replace(/(?:^|\s)#([^\s#]+)/g, (_, t) => { tagTokens.push(t.toLowerCase()); return " "; }).trim();
+  const base = textQ ? await api.list(textQ) : S.notes;
+  if (q !== S.query) return;
+  const filtered = tagTokens.length
+    ? base.filter((n) => tagTokens.every((t) => n.tags.some((nt) => nt.toLowerCase() === t)))
+    : base;
+  S.matches = new Set(filtered.map((n) => n.id));
+  renderList();
+}
+
+function addTagToFilter(tag) {
+  const input = $("filter");
+  const token = "#" + tag;
+  const cur = input.value.trim();
+  const parts = cur ? cur.split(/\s+/) : [];
+  if (!parts.some((p) => p.toLowerCase() === token.toLowerCase())) {
+    parts.push(token);
+    input.value = parts.join(" ");
+  }
+  applyFilter(input.value);
 }
 
 function folderMenu(anchor) {
   const m = byId(S.current);
-  const set = new Set();
-  for (const n of S.notes.filter((n) => !n.trashed)) { const p = n.folder.split("/").filter(Boolean); for (let i = 1; i <= p.length; i++) set.add(p.slice(0, i).join("/")); }
-  const items = [{ label: "Notes (no notebook)", icon: icon("notes", 14), checked: m.folder === "", run: () => moveTo("") }];
-  for (const f of [...set].sort((a, b) => a.localeCompare(b))) items.push({ label: f.split("/").pop(), indent: f.split("/").length - 1, icon: icon(notebookIcon(f) || "notebook", 15), checked: m.folder === f, run: () => moveTo(f) });
+  const items = [{ label: PALETTE_TEXT.rootNotebook, icon: icon("notes", 15), checked: m.folder === "", run: () => moveTo("") }];
+  for (const nb of notebookTree()) {
+    items.push({ label: nb.name, indent: nb.indent, icon: icon(notebookIcon(nb.folder) || "notebook", 15), checked: m.folder === nb.folder, run: () => moveTo(nb.folder) });
+  }
   items.push({ sep: true }, { input: "New notebook…", onSubmit: (v) => moveTo(v) });
   showMenu(anchor, items);
 }
@@ -326,8 +396,8 @@ function folderMenu(anchor) {
 function statusMenu(anchor) {
   const m = byId(S.current);
   showMenu(anchor, STATUS_NAMES.map((label, s) => ({
-    label, icon: s ? statusMark(s, 14) : "", checked: m.status === s,
-    run: async () => { upsert(await api.setStatus(m.id, s)); renderMeta(byId(m.id)); renderNav(); renderList(); },
+    label, icon: s ? statusMark(s, 15) : "", checked: m.status === s,
+    run: () => setNoteStatus(m.id, s),
   })));
 }
 
@@ -347,8 +417,23 @@ async function openTemplates({ fresh = false } = {}) {
   const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
   // from the sidebar row: make a new note from the chosen template; from the editor: insert at the caret
   const use = fresh ? async (t) => { await newNote(); editor.insert(t.body); } : (t) => editor.insert(t.body);
-  openPalette((q) => all.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
-    .map((t) => ({ id: "t:" + t.title, title: t.title, hint: t.hint, icon: "notes", run: () => use(t) })), fresh ? "New note from template" : "Choose a template");
+  openPalette({
+    mode: "templates",
+    icon: "template",
+    placeholder: fresh ? PALETTE_TEXT.templateNewPlaceholder : PALETTE_TEXT.templateInsertPlaceholder,
+    ariaLabel: PALETTE_TEXT.groupTemplates,
+    provider: (q) => all.filter((t) => fuzzyMatch(t.title, q).ok)
+      .map((t) => ({
+        id: "t:" + t.title,
+        group: PALETTE_TEXT.groupTemplates,
+        title: t.title,
+        sub: t.hint,
+        type: PALETTE_TEXT.typeTemplate,
+        icon: "template",
+        hints: [{ label: PALETTE_TEXT.hintUseTemplate, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
+        run: () => use(t),
+      })),
+  });
 }
 
 function renderBacklinks(list) {
@@ -365,11 +450,15 @@ function showEmpty(on) {
 
 async function refreshAll() {
   S.notes = await api.list("");
-  S.matches = S.query ? new Set((await api.list(S.query)).map((n) => n.id)) : null;
   S.titles = S.notes.filter((n) => !n.trashed).map((n) => n.title).sort((a, b) => a.localeCompare(b));
   S.titleLower = new Set(S.titles.map((t) => t.toLowerCase()));
+  if (S.query.trim()) {
+    await applyFilter(S.query);
+  } else {
+    S.matches = null;
+    renderList();
+  }
   renderNav();
-  renderList();
   renderChrome();
 }
 
@@ -617,72 +706,489 @@ function toggleSidebar() {
   localStorage.setItem("sidebar", off ? "off" : "on");
 }
 
-// ── Command palette ───────────────────────────────────────
-const P = { open: false, items: [], index: 0, provider: null };
+// ── Command palette & pickers ─────────────────────────────
+// All user-visible strings kept as plain literals in one place for future i18n.
+const PALETTE_TEXT = {
+  commandAria: "Command palette",
+  commandPlaceholder: "Type a command, note, tag, or notebook…",
+  tagAria: "Search tags",
+  tagPlaceholder: "Search tags…",
+  moveAria: "Move note to notebook",
+  movePlaceholder: "Move to…",
+  notebookAria: "Search notebooks",
+  notebookPlaceholder: "Search notebooks…",
+  statusAria: "Change note status",
+  statusPlaceholder: "Change status…",
+  templateNewPlaceholder: "New note from template…",
+  templateInsertPlaceholder: "Insert template…",
+  backLabel: "Back",
+  empty: "Nothing found",
+  groupCommands: "Commands",
+  groupNotes: "Notes",
+  groupTags: "Tags",
+  groupNotebooks: "Notebooks",
+  groupStatus: "Status",
+  groupTemplates: "Templates",
+  typeCommand: "Command",
+  typeNote: "Note",
+  typeTag: "Tag",
+  typeNotebook: "Notebook",
+  typeStatus: "Status",
+  typeTemplate: "Template",
+  hintRun: "Run",
+  hintOpen: "Open",
+  hintShowTag: "Show Notes with Tag",
+  hintAddFilter: "Add to Filter",
+  hintAddTag: "Add Tag to Note",
+  hintCreateTag: "Create & Add Tag",
+  hintMove: "Move Note",
+  hintCreateMove: "Create & Move",
+  hintOpenNotebook: "Open Notebook",
+  hintSetStatus: "Set Status",
+  hintUseTemplate: "Use Template",
+  hintClose: "Close",
+  rootNotebook: "Notes (no notebook)",
+  noteCountOne: "1 note",
+  noteCountMany: "{n} notes",
+  cmdSearchTags: "Search tags…",
+  cmdMoveTo: "Move note to…",
+  cmdChangeStatus: "Change status…",
+  cmdSearchNotebooks: "Search notebooks…",
+  createNotebookPrefix: "Create notebook: ",
+  createTagPrefix: "Add new tag: ",
+  ctxMoveTo: "Move to…",
+  ctxStatus: "Status…",
+  ctxPin: "Pin note",
+  ctxUnpin: "Unpin note",
+  ctxTrash: "Move to Trash",
+  ctxRestore: "Restore from Trash",
+};
+
+const formatNoteCount = (n) => (n === 1 ? PALETTE_TEXT.noteCountOne : PALETTE_TEXT.noteCountMany.replace("{n}", String(n)));
+const MOD_KEY_CAP = isMac ? "⌘" : "Ctrl";
+
+function fuzzyMatch(text, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return { ok: true, score: 0, indices: [] };
+  const s = String(text);
+  const lower = s.toLowerCase();
+  const sub = lower.indexOf(q);
+  if (sub >= 0) {
+    const indices = [];
+    for (let i = sub; i < sub + q.length; i++) indices.push(i);
+    const boundary = sub === 0 || /[\s/_\-.]/.test(lower[sub - 1]) ? 20 : 0;
+    return { ok: true, score: 100 + boundary - sub, indices };
+  }
+  const indices = [];
+  let qi = 0;
+  for (let i = 0; i < lower.length && qi < q.length; i++) {
+    if (lower[i] === q[qi]) { indices.push(i); qi++; }
+  }
+  if (qi < q.length) return { ok: false, score: -1, indices: [] };
+  const span = indices[indices.length - 1] - indices[0] + 1;
+  return { ok: true, score: 50 - (span - q.length), indices };
+}
+
+function highlightText(text, query) {
+  const s = String(text);
+  const m = fuzzyMatch(s, query);
+  if (!m.ok || !m.indices.length) return esc(s);
+  const set = new Set(m.indices);
+  let out = "";
+  let inMark = false;
+  for (let i = 0; i < s.length; i++) {
+    const hit = set.has(i);
+    if (hit && !inMark) { out += '<mark class="p-hl">'; inMark = true; }
+    else if (!hit && inMark) { out += "</mark>"; inMark = false; }
+    out += esc(s[i]);
+  }
+  if (inMark) out += "</mark>";
+  return out;
+}
+
+const P = {
+  open: false,
+  mode: "command",
+  items: [],
+  index: 0,
+  provider: null,
+  q: "",
+  back: null,
+  fieldRing: false,
+  closeTimer: null,
+};
+
+function tagHints(canAdd) {
+  const hints = [
+    { label: PALETTE_TEXT.hintShowTag, keys: ["⏎"] },
+    { label: PALETTE_TEXT.hintAddFilter, keys: [MOD_KEY_CAP, "⏎"] },
+  ];
+  if (canAdd) hints.push({ label: PALETTE_TEXT.hintAddTag, keys: ["⇧", "⏎"] });
+  return hints;
+}
 
 function paletteItems(q) {
-  q = q.trim().toLowerCase();
+  const trimmed = q.trim();
   const cur = S.current != null ? byId(S.current) : null;
+  const canEditCur = !!cur && !cur.trashed;
+  const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+
   const cmds = [
-    { id: "new", title: "New note", hint: hotHint("new"), icon: "compose", run: newNote },
-    cur && !cur.trashed && { id: "tpl", title: "Insert template…", hint: hotHint("template"), icon: "notes", run: () => setTimeout(openTemplates) },
-    cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", hint: "Notes", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
-    cur && !cur.trashed && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", hint: "Notes", icon: "pin", run: togglePin },
-    { id: "m-edit", title: "Edit Markdown", hint: hotHint("edit"), icon: "code", run: () => setMode("source") },
-    { id: "m-split", title: "Edit and preview", hint: hotHint("split"), icon: "split", run: () => setMode("split") },
-    { id: "m-preview", title: "Preview", hint: hotHint("preview"), icon: "eye", run: () => setMode("preview") },
-    { id: "settings", title: "Settings…", hint: hotHint("settings"), icon: "gear", run: openSettings },
-    { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", hint: "Editor", icon: "edit", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
-    { id: "lnum", title: "Cycle line numbers", hint: "Editor", icon: "code", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
-    { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", hint: "Editor", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
-    { id: "sidebar", title: "Toggle sidebar", hint: hotHint("sidebar"), icon: "sidebar", run: toggleSidebar },
-    { id: "focus", title: "Focus on the editor", hint: hotHint("focus"), icon: "focusOut", run: toggleFocus },
-    { id: "vault", title: "Open vault folder…", hint: "Vault", icon: "folder", run: pickVault },
-    { id: "welcome", title: OB_TEXT.paletteEntry, hint: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
-  ].filter(Boolean).concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, hint: c.plugin, icon: "puzzle", run: c.run }))).filter((c) => !q || c.title.toLowerCase().includes(q));
+    { id: "new", title: "New note", keys: keysOf(ACTIONS.find((a) => a.id === "new")), icon: "compose", run: newNote },
+    { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: keysOf(ACTIONS.find((a) => a.id === "tags")), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
+    canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
+    canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
+    { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
+    canEditCur && { id: "tpl", title: "Insert template…", keys: keysOf(ACTIONS.find((a) => a.id === "template")), icon: "template", keepOpen: true, run: () => openTemplates() },
+    cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
+    canEditCur && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", icon: "pin", run: togglePin },
+    { id: "m-edit", title: "Edit Markdown", keys: keysOf(ACTIONS.find((a) => a.id === "edit")), icon: "code", run: () => setMode("source") },
+    { id: "m-split", title: "Edit and preview", keys: keysOf(ACTIONS.find((a) => a.id === "split")), icon: "split", run: () => setMode("split") },
+    { id: "m-preview", title: "Preview", keys: keysOf(ACTIONS.find((a) => a.id === "preview")), icon: "eye", run: () => setMode("preview") },
+    { id: "settings", title: "Settings…", keys: keysOf(ACTIONS.find((a) => a.id === "settings")), icon: "gear", run: openSettings },
+    { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
+    { id: "lnum", title: "Cycle line numbers", icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
+    { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
+    { id: "sidebar", title: "Toggle sidebar", keys: keysOf(ACTIONS.find((a) => a.id === "sidebar")), icon: "sidebar", run: toggleSidebar },
+    { id: "focus", title: "Focus on the editor", keys: keysOf(ACTIONS.find((a) => a.id === "focus")), icon: "focusOut", run: toggleFocus },
+    { id: "vault", title: "Open vault folder…", icon: "folder", run: pickVault },
+    { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
+  ].filter(Boolean)
+    .concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, sub: c.plugin, icon: "puzzle", run: c.run })))
+    .filter((c) => fuzzyMatch(c.title, trimmed).ok)
+    .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
+
   const notes = S.notes
-    .filter((n) => !n.trashed && (!q || n.title.toLowerCase().includes(q)))
+    .filter((n) => !n.trashed && fuzzyMatch(n.title, trimmed).ok)
     .sort((a, b) => b.modified - a.modified)
-    .slice(0, 40)
-    .map((n) => ({ id: "n" + n.id, title: n.title, hint: folderLabel(n.folder), icon: "notes", run: () => openNote(n.id) }));
-  return [...cmds, ...notes];
+    .slice(0, trimmed ? 25 : 12)
+    .map((n) => ({
+      id: "n" + n.id,
+      group: PALETTE_TEXT.groupNotes,
+      title: n.title,
+      sub: folderLabel(n.folder),
+      type: PALETTE_TEXT.typeNote,
+      icon: "notes",
+      hints: noteHints,
+      run: () => openNote(n.id),
+    }));
+
+  const tags = vaultTags()
+    .filter((t) => fuzzyMatch(t.tag, trimmed).ok)
+    .slice(0, trimmed ? 12 : 6)
+    .map((t) => ({
+      id: "tag:" + t.tag,
+      group: PALETTE_TEXT.groupTags,
+      title: t.tag,
+      pill: true,
+      hue: t.hue,
+      sub: formatNoteCount(t.count),
+      type: PALETTE_TEXT.typeTag,
+      icon: "hash",
+      hints: tagHints(canEditCur),
+      run: () => pickNav("tag:" + t.tag),
+      onModEnter: () => addTagToFilter(t.tag),
+      onShiftEnter: canEditCur ? () => addTagToNote(cur.id, t.tag) : null,
+    }));
+
+  const notebooks = notebookTree()
+    .filter((nb) => fuzzyMatch(nb.folder, trimmed).ok || fuzzyMatch(nb.name, trimmed).ok)
+    .slice(0, trimmed ? 12 : 6)
+    .map((nb) => ({
+      id: "nb:" + nb.folder,
+      group: PALETTE_TEXT.groupNotebooks,
+      title: nb.folder.split("/").join(" / "),
+      sub: formatNoteCount(nb.count),
+      type: PALETTE_TEXT.typeNotebook,
+      icon: notebookIcon(nb.folder) || "notebook",
+      hints: nbHints,
+      run: () => pickNav("nb:" + nb.folder),
+    }));
+
+  return [...cmds, ...notes, ...tags, ...notebooks];
+}
+
+function openTagPicker({ fromPalette = false } = {}) {
+  const cur = S.current != null ? byId(S.current) : null;
+  const canEditCur = !!cur && !cur.trashed;
+  openPalette({
+    mode: "tags",
+    icon: "hash",
+    placeholder: PALETTE_TEXT.tagPlaceholder,
+    ariaLabel: PALETTE_TEXT.tagAria,
+    back: fromPalette ? () => openPalette() : () => closePalette(),
+    provider: (q) => {
+      const trimmed = q.trim().replace(/^#/, "");
+      const all = vaultTags();
+      const rows = all
+        .filter((t) => fuzzyMatch(t.tag, trimmed).ok)
+        .map((t) => ({
+          id: "tag:" + t.tag,
+          group: PALETTE_TEXT.groupTags,
+          title: t.tag,
+          pill: true,
+          hue: t.hue,
+          sub: formatNoteCount(t.count),
+          type: PALETTE_TEXT.typeTag,
+          icon: "hash",
+          hints: tagHints(canEditCur),
+          run: () => pickNav("tag:" + t.tag),
+          onModEnter: () => addTagToFilter(t.tag),
+          onShiftEnter: canEditCur ? () => addTagToNote(cur.id, t.tag) : null,
+        }));
+      if (trimmed && canEditCur && !all.some((t) => t.tag.toLowerCase() === trimmed.toLowerCase())) {
+        rows.push({
+          id: "tag-new:" + trimmed,
+          group: PALETTE_TEXT.groupTags,
+          title: PALETTE_TEXT.createTagPrefix + trimmed,
+          type: PALETTE_TEXT.typeTag,
+          icon: "plus",
+          hints: [{ label: PALETTE_TEXT.hintCreateTag, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
+          run: () => addTagToNote(cur.id, trimmed),
+          onShiftEnter: () => addTagToNote(cur.id, trimmed),
+        });
+      }
+      return rows;
+    },
+  });
+}
+
+function openMovePicker({ noteId = S.current, fromPalette = false } = {}) {
+  const target = byId(noteId);
+  if (!target || target.trashed) return;
+  const moveHints = [{ label: PALETTE_TEXT.hintMove, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  openPalette({
+    mode: "move",
+    icon: "notebook",
+    placeholder: PALETTE_TEXT.movePlaceholder,
+    ariaLabel: PALETTE_TEXT.moveAria,
+    fieldRing: true,
+    back: fromPalette ? () => openPalette() : null,
+    provider: (q) => {
+      const trimmed = q.trim();
+      const tree = notebookTree();
+      const rows = [];
+      if (!trimmed || fuzzyMatch(PALETTE_TEXT.rootNotebook, trimmed).ok) {
+        rows.push({
+          id: "mv:",
+          group: PALETTE_TEXT.groupNotebooks,
+          title: PALETTE_TEXT.rootNotebook,
+          indent: 0,
+          icon: "notes",
+          checked: target.folder === "",
+          type: PALETTE_TEXT.typeNotebook,
+          hints: moveHints,
+          run: () => moveTo("", target.id),
+        });
+      }
+      for (const nb of tree) {
+        if (trimmed && !fuzzyMatch(nb.name, trimmed).ok && !fuzzyMatch(nb.folder, trimmed).ok) continue;
+        rows.push({
+          id: "mv:" + nb.folder,
+          group: PALETTE_TEXT.groupNotebooks,
+          title: nb.name,
+          sub: trimmed && nb.indent > 0 ? nb.folder.split("/").slice(0, -1).join(" / ") : "",
+          indent: trimmed ? 0 : nb.indent,
+          icon: notebookIcon(nb.folder) || "notebook",
+          checked: target.folder === nb.folder,
+          type: PALETTE_TEXT.typeNotebook,
+          hints: moveHints,
+          run: () => moveTo(nb.folder, target.id),
+        });
+      }
+      if (trimmed && !tree.some((nb) => nb.folder.toLowerCase() === trimmed.toLowerCase())) {
+        rows.push({
+          id: "mv-new:" + trimmed,
+          group: PALETTE_TEXT.groupNotebooks,
+          title: PALETTE_TEXT.createNotebookPrefix + trimmed,
+          icon: "plus",
+          type: PALETTE_TEXT.typeNotebook,
+          hints: [{ label: PALETTE_TEXT.hintCreateMove, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
+          run: () => moveTo(trimmed, target.id),
+        });
+      }
+      return rows;
+    },
+  });
+}
+
+function openNotebookPicker({ fromPalette = false } = {}) {
+  const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  openPalette({
+    mode: "notebooks",
+    icon: "notebook",
+    placeholder: PALETTE_TEXT.notebookPlaceholder,
+    ariaLabel: PALETTE_TEXT.notebookAria,
+    fieldRing: true,
+    back: fromPalette ? () => openPalette() : null,
+    provider: (q) => {
+      const trimmed = q.trim();
+      const rows = [];
+      for (const nb of notebookTree()) {
+        if (trimmed && !fuzzyMatch(nb.name, trimmed).ok && !fuzzyMatch(nb.folder, trimmed).ok) continue;
+        rows.push({
+          id: "nbp:" + nb.folder,
+          group: PALETTE_TEXT.groupNotebooks,
+          title: nb.name,
+          sub: formatNoteCount(nb.count),
+          indent: trimmed ? 0 : nb.indent,
+          icon: notebookIcon(nb.folder) || "notebook",
+          checked: S.nav === "nb:" + nb.folder,
+          type: PALETTE_TEXT.typeNotebook,
+          hints: nbHints,
+          run: () => pickNav("nb:" + nb.folder),
+        });
+      }
+      return rows;
+    },
+  });
+}
+
+function openStatusPicker({ noteId = S.current, fromPalette = false } = {}) {
+  const target = byId(noteId);
+  if (!target || target.trashed) return;
+  const stHints = [{ label: PALETTE_TEXT.hintSetStatus, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  openPalette({
+    mode: "status",
+    icon: "tasks",
+    placeholder: PALETTE_TEXT.statusPlaceholder,
+    ariaLabel: PALETTE_TEXT.statusAria,
+    back: fromPalette ? () => openPalette() : null,
+    provider: (q) => {
+      const trimmed = q.trim();
+      return STATUS_NAMES
+        .map((label, s) => ({ label, s }))
+        .filter(({ label }) => fuzzyMatch(label, trimmed).ok)
+        .map(({ label, s }) => ({
+          id: "st:" + s,
+          group: PALETTE_TEXT.groupStatus,
+          title: label,
+          iconHtml: s ? statusMark(s, 17) : icon("notes", 17),
+          checked: target.status === s,
+          type: PALETTE_TEXT.typeStatus,
+          hints: stHints,
+          run: () => setNoteStatus(target.id, s),
+        }));
+    },
+  });
+}
+
+function renderPaletteFooter() {
+  const foot = $("palette-foot");
+  const cur = P.items[P.index];
+  const hints = cur?.hints || [{ label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
+  foot.hidden = !hints.length;
+  foot.innerHTML = hints.map((h) => `<span class="p-hint"><span>${esc(h.label)}</span><span class="p-hint-keys">${h.keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span></span>`).join("");
 }
 
 function renderPalette() {
   const box = $("palette-list");
-  box.innerHTML = P.items.length
-    ? P.items.map((c, i) => `<button class="p-row" data-i="${i}" aria-selected="${i === P.index}">${icon(c.icon)}<span>${esc(c.title)}</span><span class="hint">${esc(c.hint)}</span></button>`).join("")
-    : `<div class="p-empty">Nothing found</div>`;
+  if (!P.items.length) {
+    box.innerHTML = `<div class="p-empty">${esc(PALETTE_TEXT.empty)}</div>`;
+    renderPaletteFooter();
+    return;
+  }
+  P.index = Math.max(0, Math.min(P.items.length - 1, P.index));
+  let lastGroup = null;
+  let html = "";
+  for (let i = 0; i < P.items.length; i++) {
+    const c = P.items[i];
+    if (c.group && c.group !== lastGroup) {
+      html += `<div class="p-group" role="presentation">${esc(c.group)}</div>`;
+      lastGroup = c.group;
+    }
+    const ico = c.iconHtml ?? icon(c.icon || "notes", 17);
+    const labelHtml = c.pill
+      ? `<span class="pill" style="--hue:var(--tag-${c.hue})">${highlightText(c.title, P.q)}</span>`
+      : `<span class="p-title">${highlightText(c.title, P.q)}</span>`;
+    const subHtml = c.sub ? `<span class="p-sub">${esc(c.sub)}</span>` : "";
+    const keysPart = c.keys ? `<span class="p-keys">${keysHtml(c.keys)}</span>` : "";
+    const checkPart = c.checked ? `<span class="p-check">${icon("check", 15)}</span>` : "";
+    const typePart = c.type ? `<span class="p-type">${esc(c.type)}</span>` : "";
+    const indentStyle = c.indent ? ` style="--indent:${c.indent}"` : "";
+    html += `<button class="p-row" role="option" data-i="${i}" aria-selected="${i === P.index}"${indentStyle}><span class="p-ico">${ico}</span><span class="p-main">${labelHtml}${subHtml}</span><span class="p-right">${keysPart}${checkPart}${typePart}</span></button>`;
+  }
+  box.innerHTML = html;
+  renderPaletteFooter();
   box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
-function openPalette(provider = paletteItems, placeholder = "Type a command or note title") {
+function openPalette(opts = {}, legacyPlaceholder) {
+  const cfg = typeof opts === "function"
+    ? { mode: "custom", provider: opts, placeholder: legacyPlaceholder || PALETTE_TEXT.commandPlaceholder }
+    : {
+        mode: opts.mode || "command",
+        provider: opts.provider || paletteItems,
+        placeholder: opts.placeholder || PALETTE_TEXT.commandPlaceholder,
+        ariaLabel: opts.ariaLabel || PALETTE_TEXT.commandAria,
+        icon: opts.icon || "search",
+        back: opts.back || null,
+        fieldRing: !!opts.fieldRing,
+      };
   closeMenu();
-  paletteFrom = document.activeElement;
+  clearTimeout(P.closeTimer);
+  P.closeTimer = null;
+  if (!P.open) paletteFrom = document.activeElement;
   P.open = true;
-  P.provider = provider;
-  $("palette").hidden = false;
-  $("palette-q").value = "";
-  $("palette-q").placeholder = placeholder;
+  P.mode = cfg.mode;
+  P.provider = cfg.provider;
+  P.back = cfg.back;
+  P.fieldRing = cfg.fieldRing;
+  P.q = "";
+  const scrim = $("palette");
+  const dlg = $("palette-dialog");
+  scrim.classList.remove("out");
+  scrim.hidden = false;
+  dlg.classList.toggle("field-ring", P.fieldRing);
+  dlg.setAttribute("aria-label", cfg.ariaLabel);
+  const backBtn = $("palette-back");
+  backBtn.hidden = !P.back;
+  backBtn.setAttribute("aria-label", PALETTE_TEXT.backLabel);
+  $("palette-icon").innerHTML = icon(cfg.icon, 20);
+  const qEl = $("palette-q");
+  qEl.value = "";
+  qEl.placeholder = cfg.placeholder;
+  qEl.setAttribute("aria-label", cfg.ariaLabel);
   P.index = 0;
-  P.items = provider("");
+  P.items = P.provider("");
   renderPalette();
-  $("palette-q").focus();
+  qEl.focus();
 }
 
 let paletteFrom = null;
-function closePalette() {
+function closePalette({ immediate = false } = {}) {
   if (!P.open) return;
   P.open = false;
-  $("palette").hidden = true;
-  if (paletteFrom?.isConnected) paletteFrom.focus?.({ preventScroll: true });
+  P.back = null;
+  const scrim = $("palette");
+  const from = paletteFrom;
   paletteFrom = null;
+  const finish = () => {
+    scrim.classList.remove("out");
+    if (!P.open) scrim.hidden = true;
+  };
+  if (immediate || document.documentElement.dataset.motion === "off") {
+    finish();
+  } else {
+    scrim.classList.add("out");
+    P.closeTimer = setTimeout(finish, 140);
+  }
+  if (from?.isConnected) from.focus?.({ preventScroll: true });
 }
 
-async function runPalette(i) {
+async function runPalette(i, action = "default") {
   const c = P.items[i];
-  closePalette();
-  if (c) await c.run();
+  if (!c) return;
+  const fn = action === "mod" ? c.onModEnter : action === "shift" ? c.onShiftEnter : c.run;
+  if (!fn) return;
+  if (c.keepOpen && action === "default") {
+    await fn();
+    return;
+  }
+  closePalette({ immediate: true });
+  await fn();
 }
 
 // ── Settings window ───────────────────────────────────────
@@ -708,7 +1214,7 @@ const ACTIONS = [
   { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: "New note", keys: "Mod+N", run: () => newNote() },
   { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
-  { id: "tags", label: "Edit tags", keys: "Mod+Shift+T", run: () => tagMenu() },
+  { id: "tags", label: "Search tags", keys: "Mod+Shift+T", always: true, run: () => (P.open && P.mode === "tags" ? closePalette() : openTagPicker()) },
   { id: "save", label: "Save now", keys: "Mod+S", run: () => flush() },
   { id: "search", label: "Search notes", keys: "Mod+F", run: () => { $("filter").focus(); $("filter").select(); } },
   { id: "edit", label: "Edit", keys: "Mod+1", run: () => setMode("source") },
@@ -1070,6 +1576,8 @@ function wire() {
     if (fold) { const id = fold.dataset.secFold; S.fold[id] = !S.fold[id]; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); renderNav(); return; }
     if (srch) {
       const id = srch.dataset.secSearch;
+      if (id === "tag") { openTagPicker(); return; }
+      if (id === "nb") { openNotebookPicker(); return; }
       S.fold[id] = false; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); S.navq[id] = S.navq[id] === null ? "" : null;
       renderNav();
       if (S.navq[id] !== null) $("nav").querySelector(`[data-sec-input="${id}"]`)?.focus();
@@ -1083,6 +1591,21 @@ function wire() {
   $("nav").addEventListener("input", (e) => { const i = e.target.closest("[data-sec-input]"); if (i) { S.navq[i.dataset.secInput] = i.value; renderNav(); } });
   $("nav").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.dataset?.secInput) { S.navq[e.target.dataset.secInput] = null; e.stopPropagation(); renderNav(); } });
   $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (b) openNote(Number(b.dataset.id)); });
+  $("rows").addEventListener("contextmenu", (e) => {
+    const b = e.target.closest(".row");
+    if (!b) return;
+    e.preventDefault();
+    const id = Number(b.dataset.id);
+    const m = byId(id);
+    if (!m) return;
+    showMenu(b, [
+      !m.trashed && { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
+      !m.trashed && { label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
+      !m.trashed && { label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
+      { sep: true },
+      { label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (S.current !== id) await openNote(id); await toggleTrash(); } },
+    ].filter(Boolean));
+  });
   $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
 
   $("btn-new").onclick = newNote;
@@ -1094,11 +1617,13 @@ function wire() {
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
-  $("btn-tags").onclick = () => tagMenu();
+  $("btn-tags").onclick = () => openTagPicker();
   $("btn-more").onclick = () => {
     const m = byId(S.current);
     showMenu($("btn-more"), [
       { label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
+      m && !m.trashed && { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
+      m && !m.trashed && { label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
       m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
       m && !m.trashed && { label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
       { sep: true },
@@ -1112,13 +1637,8 @@ function wire() {
   let ft;
   $("filter").addEventListener("input", (e) => {
     clearTimeout(ft);
-    ft = setTimeout(async () => {
-      const q = (S.query = e.target.value);
-      const found = q ? new Set((await api.list(q)).map((n) => n.id)) : null;
-      if (q !== S.query) return; // a newer keystroke is already searching
-      S.matches = found;
-      renderList();
-    }, 80);
+    const val = e.target.value;
+    ft = setTimeout(() => applyFilter(val), 80);
   });
   $("filter").addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.target.value = ""; e.target.dispatchEvent(new Event("input")); e.target.blur(); }
@@ -1159,13 +1679,50 @@ function wire() {
 
   // palette
   $("palette").addEventListener("mousedown", (e) => { if (e.target === $("palette")) closePalette(); });
-  $("palette-list").addEventListener("click", (e) => { const b = e.target.closest(".p-row"); if (b) runPalette(Number(b.dataset.i)); });
-  $("palette-q").addEventListener("input", (e) => { P.index = 0; P.items = P.provider(e.target.value); renderPalette(); });
+  $("palette-back").addEventListener("click", () => { if (P.back) P.back(); });
+  $("palette-list").addEventListener("click", (e) => {
+    const b = e.target.closest(".p-row");
+    if (!b) return;
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    runPalette(Number(b.dataset.i), mod ? "mod" : e.shiftKey ? "shift" : "default");
+  });
+  $("palette-q").addEventListener("input", (e) => {
+    P.q = e.target.value;
+    P.index = 0;
+    P.items = P.provider(P.q);
+    renderPalette();
+  });
   $("palette-q").addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") { P.index = Math.min(P.items.length - 1, P.index + 1); renderPalette(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { P.index = Math.max(0, P.index - 1); renderPalette(); e.preventDefault(); }
-    else if (e.key === "Enter") { runPalette(P.index); e.preventDefault(); }
-    else if (e.key === "Escape") { closePalette(); e.preventDefault(); e.stopPropagation(); }
+    const k = e.key;
+    const lk = k.toLowerCase();
+    const ctrlOnly = e.ctrlKey && !e.metaKey && !e.altKey;
+    const move = (next) => {
+      if (!P.items.length) return;
+      P.index = Math.max(0, Math.min(P.items.length - 1, next));
+      renderPalette();
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (k === "ArrowDown" || (ctrlOnly && (lk === "n" || lk === "j"))) { move(P.index + 1); return; }
+    if (k === "ArrowUp" || (ctrlOnly && (lk === "p" || lk === "k"))) { move(P.index - 1); return; }
+    if (k === "Home") { move(0); return; }
+    if (k === "End") { move(P.items.length - 1); return; }
+    if (k === "PageDown") { move(P.index + 8); return; }
+    if (k === "PageUp") { move(P.index - 8); return; }
+    if (k === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      runPalette(P.index, mod ? "mod" : e.shiftKey ? "shift" : "default");
+      return;
+    }
+    if (k === "Backspace" && !e.target.value && P.back) {
+      e.preventDefault();
+      e.stopPropagation();
+      P.back();
+      return;
+    }
+    if (k === "Escape") { closePalette(); e.preventDefault(); e.stopPropagation(); }
   });
 
   window.addEventListener("unhandledrejection", (e) => { e.preventDefault(); console.error(e.reason); setState("Something went wrong"); });
@@ -1340,6 +1897,7 @@ async function boot() {
   $("btn-forward").innerHTML = icon("arrowRight");
   $("empty-icon").innerHTML = icon("notes", 24);
   $("palette-icon").innerHTML = icon("search", 20);
+  $("palette-back").innerHTML = icon("arrowLeft", 18);
   $("btn-empty-new").innerHTML = icon("plus", 14) + "New note";
   const [bs, bp, bv] = $("modes").children;
   bs.innerHTML = icon("code"); bp.innerHTML = icon("split"); bv.innerHTML = icon("eye");
@@ -1401,9 +1959,15 @@ async function boot() {
   const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
   if (pick) await openNote(pick.id); else showEmpty(true);
   if (flags.nav) await pickNav(flags.nav);
-  if (flags.palette) openPalette();
+  if (flags.palette) {
+    if (flags.palette === "tags") openTagPicker();
+    else if (flags.palette === "move") openMovePicker();
+    else if (flags.palette === "notebooks") openNotebookPicker();
+    else if (flags.palette === "status") openStatusPicker();
+    else openPalette();
+  }
   if (flags.settings) { if (catOf(flags.settings)) { PREF.cat = flags.settings; } openSettings(); }
-  if (flags.palette_q) { $("palette-q").value = flags.palette_q; P.items = P.provider(flags.palette_q); renderPalette(); }
+  if (flags.palette_q && P.open) { $("palette-q").value = flags.palette_q; P.q = flags.palette_q; P.items = P.provider(flags.palette_q); renderPalette(); }
   if (flags.welcome) {
     if (flags.welcome === "tour") { onboarding.open(); onboarding.startTour(); }
     else onboarding.open({ step: Number(flags.welcome) >= 1 && Number(flags.welcome) <= 3 && flags.welcome !== "1" ? Number(flags.welcome) : 0 });
@@ -1528,11 +2092,98 @@ async function selftest() {
   }
   await openSettings();
   await sleep(250);
-  { // tag button opens a popover with an input
+  { // hash button opens shared tag search palette
+    closeSettings(); await sleep(180);
     $("btn-tags").click(); await sleep(120);
-    const ok = !!document.querySelector("#menu input");
-    check("hash button opens tag popover", ok);
-    closeMenu();
+    const ok = P.open && P.mode === "tags" && !$("palette").hidden && !!document.querySelector("#palette .p-row .pill");
+    check("hash button opens tag search palette", ok);
+    closePalette({ immediate: true });
+    await openSettings(); await sleep(200);
+  }
+  { // Raycast command palette & pickers
+    closeSettings(); await sleep(180);
+    await openNote(id); await sleep(120);
+    const pKey = (key, extra = {}) => $("palette-q").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    const pType = (val) => { $("palette-q").value = val; $("palette-q").dispatchEvent(new Event("input", { bubbles: true })); };
+
+    // 1. Command palette: groups, type labels, footer hints, keyboard nav, highlighting, Escape
+    openPalette(); await sleep(80);
+    const groups = [...document.querySelectorAll("#palette-list .p-group")].map((g) => g.textContent);
+    check("palette shows Commands, Notes, Tags, Notebooks groups",
+      ["Commands", "Notes", "Tags", "Notebooks"].every((g) => groups.includes(g)) &&
+      !!document.querySelector("#palette-list .p-type") &&
+      !!document.querySelector("#palette-foot .p-hint kbd"));
+    const total = P.items.length;
+    pKey("ArrowDown"); check("palette ArrowDown moves selection", P.index === 1);
+    pKey("n", { ctrlKey: true }); check("palette Ctrl-N moves down", P.index === 2);
+    pKey("j", { ctrlKey: true }); check("palette Ctrl-J moves down", P.index === 3);
+    pKey("p", { ctrlKey: true }); check("palette Ctrl-P moves up", P.index === 2);
+    pKey("k", { ctrlKey: true }); check("palette Ctrl-K moves up", P.index === 1);
+    pKey("End"); check("palette End jumps to last item", P.index === total - 1);
+    pKey("Home"); check("palette Home jumps to first item", P.index === 0);
+    pKey("PageDown"); check("palette PageDown jumps down", P.index === Math.min(total - 1, 8));
+    pKey("PageUp"); check("palette PageUp jumps up", P.index === 0);
+    pType("des"); await sleep(40);
+    check("palette highlights matched letters", !!document.querySelector("#palette-list mark.p-hl"));
+    pKey("Escape"); await sleep(200);
+    check("palette Escape closes", !P.open && $("palette").hidden);
+
+    // 2. Tag search: sidebar icon, ⌘⇧T, pills, footer hints, Shift+Enter, Mod+Enter, Enter
+    document.querySelector('[data-sec-search="tag"]')?.click(); await sleep(80);
+    const tagHintsTxt = $("palette-foot").textContent;
+    check("sidebar tag search opens tag picker with pills & hints",
+      P.open && P.mode === "tags" && !$("palette-back").hidden &&
+      !!document.querySelector("#palette-list .p-row .pill") &&
+      tagHintsTxt.includes("Show Notes with Tag") &&
+      tagHintsTxt.includes("Add to Filter") &&
+      tagHintsTxt.includes("Add Tag to Note"));
+    pType("gamma-test"); await sleep(40);
+    pKey("Enter", { shiftKey: true }); await sleep(200);
+    check("tag search Shift+Enter adds tag to current note", byId(id).tags.includes("gamma-test"));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "T", metaKey: isMac, ctrlKey: !isMac, shiftKey: true, bubbles: true, cancelable: true }));
+    await sleep(80);
+    check("Cmd+Shift+T opens tag search", P.open && P.mode === "tags");
+    pType("gamma-test"); await sleep(40);
+    pKey("Enter", { metaKey: isMac, ctrlKey: !isMac }); await sleep(150);
+    check("tag search Mod+Enter adds tag to filter", $("filter").value.includes("#gamma-test") && visible().some((n) => n.id === id));
+    $("filter").value = ""; await applyFilter("");
+    openTagPicker(); await sleep(60);
+    pType("gamma-test"); await sleep(40);
+    pKey("Enter"); await sleep(150);
+    check("tag search Enter shows notes with tag", S.nav === "tag:gamma-test");
+    await pickNav("all");
+
+    // 3. Move to... notebook picker from note context menu: tree indent, highlight, move
+    const noteRow = document.querySelector(`.row[data-id="${id}"]`);
+    noteRow?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await sleep(60);
+    [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.includes("Move to"))?.click();
+    await sleep(80);
+    const hasIndent = [...document.querySelectorAll("#palette-list .p-row")].some((r) => Number(r.style.getPropertyValue("--indent")) >= 1);
+    check("Move to picker opens from note context menu with notebook tree",
+      P.open && P.mode === "move" && $("palette-dialog").classList.contains("field-ring") && hasIndent);
+    pType("des"); await sleep(40);
+    check("Move to picker filters and highlights matched letters", !!document.querySelector("#palette-list mark.p-hl") && P.items.some((it) => it.title === "Design"));
+    pKey("Enter"); await sleep(350);
+    check("Move to picker Enter moves note to nested notebook", byId(id).folder === "Engineering/Design");
+
+    // 4. Notebook search from sidebar icon
+    document.querySelector('[data-sec-search="nb"]')?.click(); await sleep(80);
+    check("sidebar notebook search opens notebook picker", P.open && P.mode === "notebooks");
+    pType("Journal"); await sleep(40);
+    pKey("Enter"); await sleep(150);
+    check("notebook search Enter opens notebook", S.nav === "nb:Journal");
+    await pickNav("all");
+
+    // 5. Status picker
+    await openNote(id); await sleep(80);
+    openStatusPicker({ noteId: id }); await sleep(60);
+    check("status picker opens with statuses", P.open && P.mode === "status" && P.items.length === 5);
+    pType("Active"); await sleep(40);
+    pKey("Enter"); await sleep(200);
+    check("status picker Enter updates note status", byId(id).status === 1);
+
+    await openSettings(); await sleep(200);
   }
   { // selection layer shares the line's box: left edges align
     editor.setDoc("Selection check line\nsecond line"); editor.focus(); editor.view.dispatch({ selection: { anchor: 0, head: editor.view.state.doc.line(1).to } }); await sleep(250);
