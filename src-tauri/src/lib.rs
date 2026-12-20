@@ -2,6 +2,7 @@ mod search;
 mod backup;
 mod export;
 mod history;
+mod import;
 mod images;
 mod files;
 mod github_snippet;
@@ -372,6 +373,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             history::history, history::activity_log, export::export_notes, backup::backup,
+            import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,

@@ -2,6 +2,7 @@ import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, 
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
+import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
@@ -198,6 +199,7 @@ function createItems(anchor, folder) {
 function manageItems(anchor, folder) {
   return [
     ...createItems(anchor, folder),
+    { label: IMPORT_TEXT.command, icon: icon("folder"), run: () => openImport(S.folders, folder, () => syncExternal(true)) },
     { sep: true },
     { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
     bookItem(folder),
@@ -983,6 +985,7 @@ function paletteItems(q, notesOnly = false) {
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
     { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
+    { id: "import", title: IMPORT_TEXT.command, icon: "folder", run: () => openImport(S.folders, S.nav.startsWith("nb:") ? S.nav.slice(3) : "", () => syncExternal(true)) },
     canEditCur && { id: "tpl", title: "Insert template…", keys: actionKeys("template"), icon: "template", keepOpen: true, run: () => openTemplates() },
     cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
     canEditCur && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", icon: "pin", run: togglePin },
@@ -2555,6 +2558,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
   await newNote();

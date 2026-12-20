@@ -40,7 +40,7 @@ fn sniff(b: &[u8]) -> Option<&'static str> {
         && (rest.contains("</svg>") || rest.trim_end().ends_with("/>")))
     .then_some("svg")
 }
-fn name(b: &[u8]) -> Option<String> {
+pub(crate) fn name(b: &[u8]) -> Option<String> {
     if b.len() > MAX {
         return None;
     }

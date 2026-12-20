@@ -30,6 +30,13 @@ hmac = "0.13"
 similar = "2"
 pulldown-cmark = "0.13"
 base64 = "0.22"
+scraper = "0.27"
+roxmltree = "0.21.3"
+percent-encoding = "2.3.2"
+md5 = "0.8.1"
+time = { version = "0.3", features = ["parsing", "macros"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+ego-tree = "0.11"
 
 [profile.release]
 lto = "thin"
