@@ -268,17 +268,25 @@ fn validate(id: &str, m: &mut V) -> Result<()> {
 }
 const STATE: &str = "plugins-state.json";
 fn manifest(dir: &Path, id: &str) -> Result<(V, String)> {
+    let (m, hash, _) = snapshot(dir, id)?;
+    Ok((m, hash))
+}
+fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
     valid_id(id)?;
     let bytes = read(dir, &format!("{id}/plugin.json"), MB)?;
     let mut m: V = serde_json::from_slice(&bytes).map_err(err)?;
     validate(id, &mut m)?;
-    Ok((
-        m,
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect(),
-    ))
+    let main = m["main"].as_str().map(|path| plugin_file(dir,id,path)).transpose()?;
+    let mut digest = Sha256::new();
+    digest.update(&bytes);
+    if let Some(script) = &main {
+        digest.update([0]);
+        digest.update(script.as_bytes());
+    }
+    Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
+}
+fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {
+    check(expected.is_none_or(|h| h == current), "manifest changed, review again")
 }
 fn approved(m: &V, hash: &str, s: &V, perm: &str) -> Result<()> {
     check(
@@ -313,7 +321,7 @@ pub fn plugins_list(state: State<Plugins>) -> Result<Vec<V>> {
             continue;
         }
         let id = e.file_name().to_string_lossy().into_owned();
-        let mut row = json!({"id":id,"name":id,"version":"","description":"","author":"","apiVersion":null,"main":null,"exec":null,"permissions":[],"network":[],"settings":[],"contributes":{},"dir":e.path().display().to_string(),"enabled":false,"granted":[],"needsApproval":true,"error":null});
+        let mut row = json!({"hash":null,"id":id,"name":id,"version":"","description":"","author":"","apiVersion":null,"main":null,"exec":null,"permissions":[],"network":[],"settings":[],"contributes":{},"dir":e.path().display().to_string(),"enabled":false,"granted":[],"needsApproval":true,"error":null});
         let mut current = false;
         match manifest(&dir, &id) {
             Ok((m, h)) => {
@@ -333,6 +341,7 @@ pub fn plugins_list(state: State<Plugins>) -> Result<Vec<V>> {
                     row[k] = m[k].clone();
                 }
                 let s = &states[&id];
+                row["hash"] = json!(h);
                 current = s["hash"] == h;
                 if current {
                     row["enabled"] = json!(s["enabled"] == true);
@@ -373,12 +382,12 @@ pub fn plugins_set_state(
     id: String,
     enabled: bool,
     granted: Vec<String>,
+    expected_hash: Option<String>,
 ) -> Result<()> {
     let mut procs = state.0.lock().map_err(err)?;
-    if !enabled {
-        procs.remove(&id);
-    }
     let (m, h) = manifest(&root()?, &id)?;
+    reviewed(expected_hash.as_deref(), &h)?;
+    if !enabled { procs.remove(&id); }
     for p in &granted {
         check(
             has(&m["permissions"], p),
@@ -407,9 +416,9 @@ fn plugin_file(dir: &Path, id: &str, path: &str) -> Result<String> {
 
 fn plugin_main(base: &Path, id: &str) -> Result<String> {
     let dir = directory(base, "plugins")?;
-    let (m, hash) = manifest(&dir, id)?;
+    let (m, hash, main) = snapshot(&dir, id)?;
     approved(&m, &hash, &load(base, STATE)?[id], "")?;
-    plugin_file(&dir, id, string(&m["main"])?)
+    main.ok_or_else(|| "missing main".into())
 }
 
 fn frame_request(
@@ -1097,6 +1106,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn script_change_requires_review() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        scaffold(dir,"example","Example").unwrap();
+        let (_,old) = manifest(dir,"example").unwrap();
+        fs::write(dir.join("example/main.js"),"changed").unwrap();
+        let (_,new) = manifest(dir,"example").unwrap();
+        assert_eq!(reviewed(Some(&old),&new).unwrap_err(),"manifest changed, review again");
+        reviewed(None,&new).unwrap();
+        reviewed(Some(&new),&new).unwrap();
+    }
     #[test]
     fn scaffold_and_manifest_change() {
         let d = tempfile::tempdir().unwrap();
