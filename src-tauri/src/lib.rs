@@ -19,6 +19,7 @@ mod plugins;
 mod md;
 mod vault;
 mod links;
+mod sync;
 
 use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
 
@@ -349,6 +350,8 @@ pub fn run() {
         std::process::exit(1);
     });
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .register_uri_scheme_protocol("plugin", |_, request| {
             plugins::protocol_response(&request)
         })
@@ -356,6 +359,7 @@ pub fn run() {
         .manage(App { vault: Mutex::new(vault) })
         .setup(|app| {
             mcp::start(app.handle().clone());
+            sync::start(app.handle().clone());
             if let Err(e) = tray::setup(app) {
                 eprintln!("tray: {e}");
             }
@@ -368,7 +372,7 @@ pub fn run() {
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
-            rescan, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
+            rescan, sync::sync_status, sync::sync_set, sync::sync_now, sync::sync_connect, sync::sync_disconnect, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
             github_snippet::fetch_github_snippet,
             agent_activity::template_body,
             note_links::take_note_link,

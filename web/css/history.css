@@ -32,3 +32,20 @@
 .rev-bars button:hover, .rev-bars button:focus-visible { outline: 1px solid var(--focus-ring); }
 .rev-bars i { width: 100%; background: var(--accent); border-radius: var(--r-sm); min-height: 3px; }
 .rev-bars.tasks i { background: var(--tag-1); }
+
+/* Account & Sync settings page */
+.sync-page { padding: var(--s2) 0; }
+.sync-hero h3 { font-size: var(--fs-label); margin: 0 0 var(--s2); }
+.sync-hero p, .sync-page > p { color: var(--ink-soft); line-height: 1.55; margin: 0 0 var(--s3); max-width: 520px; }
+.sync-fine { font-size: var(--fs-caption); color: var(--ink-faint) !important; }
+.sync-note { margin: 0 0 var(--s3); }
+.sync-wait { color: var(--ink-soft); font-size: var(--fs-body); }
+.sync-account { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); border-radius: var(--r-lg, 14px); background: var(--sunken); box-shadow: 0 0 0 1px var(--hairline); margin-bottom: var(--s4); }
+.sync-avatar { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: var(--fw-medium); font-size: var(--fs-label); background: var(--accent); color: var(--ink-on-accent); }
+.sync-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sync-who strong { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-status, .sync-detail { font-size: var(--fs-caption); color: var(--ink-faint); overflow-wrap: anywhere; }
+.sync-controls { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.sync-field { width: 260px; }
+.sync-now:disabled { opacity: .5; }
+.sync-page .btn:disabled, .upd-page .btn:disabled { opacity: .45; pointer-events: none; }

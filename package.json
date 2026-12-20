@@ -1,6 +1,6 @@
 {
   "name": "notes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,6 +27,8 @@
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/language-data": "^6.5.2",
     "@replit/codemirror-vim": "^6.4.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "katex": "^0.19.1",
     "marked": "^18.4.2",
     "mermaid": "^13.0.0"

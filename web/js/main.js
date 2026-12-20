@@ -8,6 +8,8 @@ import * as org from "./organize.js";
 import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
+import { syncPage, TEXT as SYNC } from "./sync-ui.js";
+import { updatesPage, silentCheck } from "./updater-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
@@ -1394,6 +1396,7 @@ const CATS = [
   { id: "files", label: N("Files"), icon: "folder" },
   { id: "activity", get label() { return STATS.title; }, icon: "clock" },
   { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder" },
+  { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
   { id: "agents", label: N("Agents"), icon: "bot" },
   { id: "plugins", label: N("Plugins"), icon: "puzzle" },
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
@@ -1518,7 +1521,7 @@ const ROWS = [
   { cat: "hotkeys", label: N("Restore defaults"), hint: N("Put every shortcut back to its original keys."), type: "hkreset" },
 
   { cat: "about", section: N("Nib") },
-  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.1.0" },
+  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.0" },
   { cat: "about", get label() { return OB_TEXT.settingsRowLabel; }, get hint() { return OB_TEXT.settingsRowHint; }, type: "welcome" },
 ];
 
@@ -1652,6 +1655,8 @@ function renderSettings({ animate = false } = {}) {
   if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
+  if (!q && PREF.cat === "sync") syncPage(body);
+  if (!q && PREF.cat === "about") updatesPage(body);
   body.classList.remove("enter");
   if (animate) { void body.offsetWidth; body.classList.add("enter"); }
   body.scrollTop = animate ? 0 : keep;
@@ -2682,6 +2687,7 @@ async function boot() {
   if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
   setInterval(syncExternal, 1500);
+  if (!flags.selftest) setTimeout(() => silentCheck(setState), 12000);
   setInterval(renderList, 60000);
 }
 
