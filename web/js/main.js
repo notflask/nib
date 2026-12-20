@@ -1,4 +1,4 @@
-import { powerActions, powerTests } from "./editor-power.js";
+import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
@@ -2192,6 +2192,7 @@ async function selftest() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
   powerTests(check);
+  await powerViewTests(check, createEditor, settings.get());
   await newNote();
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";

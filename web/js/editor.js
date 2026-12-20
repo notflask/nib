@@ -256,7 +256,6 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     spellSlot.of(spellAttrs(cfg.spellcheck)),
     autocompletion({ override: [wikiComplete, powerComplete], activateOnTypingDelay: 60, interactionDelay: 0, icons: false, activateOnTyping: true }),
     keymap.of([
-
       indentWithTab,
       ...defaultKeymap,
       ...historyKeymap,
