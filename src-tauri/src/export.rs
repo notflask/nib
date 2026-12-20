@@ -44,13 +44,12 @@ fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
                 let name = dest_url.rsplit_once(".attachments/").map_or("", |(_, n)| n);
                 *dest_url = assets.get(name).cloned().unwrap_or_default().into();
             }
-            Event::Start(Tag::Link { dest_url, .. }) => {
+            Event::Start(Tag::Link { dest_url, .. })
                 if !["https://", "http://", "mailto:", "#"]
                     .iter()
-                    .any(|prefix| dest_url.starts_with(prefix))
-                {
-                    *dest_url = "#".into()
-                }
+                    .any(|prefix| dest_url.starts_with(prefix)) =>
+            {
+                *dest_url = "#".into()
             }
             _ => (),
         }

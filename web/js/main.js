@@ -1,3 +1,5 @@
+import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
+import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
@@ -192,6 +194,7 @@ function manageItems(anchor, folder) {
     ...createItems(anchor, folder),
     { sep: true },
     { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
+    bookItem(folder),
     { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ folder }) },
     { label: "Delete notebook…", icon: icon("trash"), run: () => showMenu(anchor, [
       { head: folderLabel(folder) },
@@ -1003,6 +1006,7 @@ function paletteItems(q, notesOnly = false) {
 
   const commands = [
     { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
+    ...archiveCommands(cur, S.folders),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
@@ -1380,6 +1384,8 @@ const CATS = [
   { id: "editor", label: "Editor", icon: "edit" },
   ...EXTRA_CATS,
   { id: "files", label: "Files", icon: "folder" },
+  { id: "activity", label: STATS.title, icon: "clock" },
+  { id: "backup", label: ARCHIVE.backup, icon: "folder" },
   { id: "agents", label: "Agents", icon: "bot" },
   { id: "plugins", label: "Plugins", icon: "puzzle" },
   { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
@@ -1624,6 +1630,8 @@ function renderSettings({ animate = false } = {}) {
   }
   $("pref-title").textContent = title;
   body.innerHTML = html;
+  if (!q && PREF.cat === "activity") statsPage(body, S.notes);
+  if (!q && PREF.cat === "backup") backupPage(body);
   body.classList.remove("enter");
   if (animate) { void body.offsetWidth; body.classList.add("enter"); }
   body.scrollTop = animate ? 0 : keep;
@@ -2159,6 +2167,7 @@ function wire() {
     const m = byId(id);
     if (!m) return;
     showMenu(b, [
+      ...noteItems(m),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
       !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
@@ -2182,6 +2191,7 @@ function wire() {
     const m = byId(S.current);
     showMenu($("btn-more"), [
       { shortcut: "palette", label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
+      ...noteItems(m),
       m && !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
       m && !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
       m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
@@ -2533,6 +2543,7 @@ async function boot() {
   wireSettings();
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
+  initHistory(flush, () => S.dirty, () => syncExternal(true));
   initAgents({ openNote: (id) => openNote(id), onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
@@ -2580,6 +2591,7 @@ async function selftest() {
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
   await newNote();
+  statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
