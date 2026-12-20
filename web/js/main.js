@@ -483,7 +483,7 @@ async function go(delta) {
   if (p < 0 || p >= S.history.length) return;
   const prev = S.hpos; S.hpos = p;
   await openNote(S.history[p], { push: false }).catch(() => setState("Note unavailable"));
-  if (S.current !== S.history[p]) S.hpos = prev;
+  if (S.current !== S.history[p] && S.hpos === p) S.hpos = prev;
 }
 
 async function pickNav(key) {
@@ -1147,10 +1147,13 @@ async function syncExternal(force = false) {
   if (!force && (P.open || document.hidden)) return;
   syncing = true;
   try {
+    let f = force;
     do {
       syncAgain = false;
+      const run = f;
       // run inside the save chain so it cannot interleave with an autosave
-      await (S.saving = S.saving.then(() => syncExternal1(force).catch((e) => console.error(e))));
+      await (S.saving = S.saving.then(() => syncExternal1(run).catch((e) => console.error(e))));
+      f = true; // a retry only exists because a forced run arrived meanwhile
     } while (syncAgain);
   } finally { syncing = false; }
 }

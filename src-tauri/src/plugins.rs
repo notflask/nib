@@ -290,12 +290,35 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             let rel = arg.strip_prefix("./").unwrap_or(arg);
             if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") || rel.contains('\\') { continue; }
             let path = dir.join(id).join(rel);
-            if !path.exists() { continue; } // not a file of this plugin (e.g. an interpreter flag)
-            if path.is_dir() { continue; }
-            let bytes = read(dir, &format!("{id}/{rel}"), MB * 2).map_err(|e| format!("cannot read {rel}: {e}"))?;
-            digest.update([1]);
-            digest.update(rel.as_bytes());
-            digest.update(&bytes);
+            let meta = match path.symlink_metadata() {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // not a file of this plugin (e.g. an interpreter flag)
+                Err(e) => return Err(format!("cannot inspect {rel}: {e}")),
+            };
+            check(!meta.file_type().is_symlink(), "unsafe exec path")?;
+            // a directory entry point (python3 ./app runs app/__main__.py) is hashed as a whole
+            let mut files = vec![rel.to_string()];
+            if meta.is_dir() {
+                files.clear();
+                let mut stack = vec![rel.to_string()];
+                while let Some(d) = stack.pop() {
+                    for entry in fs::read_dir(dir.join(id).join(&d)).map_err(err)? {
+                        let entry = entry.map_err(err)?;
+                        let name = format!("{d}/{}", entry.file_name().to_string_lossy());
+                        let t = entry.file_type().map_err(err)?;
+                        check(!t.is_symlink(), "unsafe exec path")?;
+                        if t.is_dir() { stack.push(name); } else { files.push(name); }
+                        check(files.len() + stack.len() <= 500, "exec folder too large")?;
+                    }
+                }
+                files.sort();
+            }
+            for f in files {
+                let bytes = read(dir, &format!("{id}/{f}"), MB * 2).map_err(|e| format!("cannot read {f}: {e}"))?;
+                digest.update([1]);
+                digest.update(f.as_bytes());
+                digest.update(&bytes);
+            }
         }
     }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
@@ -974,6 +997,23 @@ mod tests {
         fs::write(p.join("main.py"), "print(1)").unwrap();
         let first = snapshot(d.path(), "proc").unwrap().1;
         fs::write(p.join("main.py"), "print(2)").unwrap();
+        assert_ne!(first, snapshot(d.path(), "proc").unwrap().1);
+    }
+
+    #[test]
+    fn exec_directory_entry_point_is_hashed() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("proc");
+        fs::create_dir_all(p.join("app")).unwrap();
+        let mut m = example();
+        m["id"] = json!("proc");
+        m.as_object_mut().unwrap().remove("main");
+        m["exec"] = json!(["python3", "./app"]);
+        m["permissions"] = json!(["process"]);
+        fs::write(p.join("plugin.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+        fs::write(p.join("app/__main__.py"), "print(1)").unwrap();
+        let first = snapshot(d.path(), "proc").unwrap().1;
+        fs::write(p.join("app/__main__.py"), "print(2)").unwrap();
         assert_ne!(first, snapshot(d.path(), "proc").unwrap().1);
     }
 
