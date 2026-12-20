@@ -1,0 +1,32 @@
+{
+  "name": "notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "node build.mjs",
+    "watch:web": "node build.mjs --watch",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/markdown": "^1.8.3",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/language-data": "^6.5.2",
+    "@replit/codemirror-vim": "^6.4.0",
+    "marked": "^18.4.2"
+  }
+}

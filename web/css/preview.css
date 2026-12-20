@@ -1,0 +1,48 @@
+/* Layout per mode ------------------------------------------------ */
+.column[data-mode="preview"] .editor-host { display: none; }
+.column[data-mode="source"] .preview { display: none; }
+.column[data-mode="split"] { max-width: none; }
+.column[data-mode="split"] .body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s12); align-items: start; }
+.column[data-mode="split"] .preview { padding-top: var(--s3); border-left: 1px solid var(--hairline); padding-left: var(--s8); }
+.column[data-mode="split"] #title, .column[data-mode="split"] #meta { max-width: calc(var(--prose-max)); }
+
+/* Rendered Markdown ---------------------------------------------- */
+.preview { font-family: var(--preview-font, var(--font-ui)); font-size: var(--preview-size, 17px); font-weight: var(--preview-weight, 400); line-height: var(--preview-lh, 1.7); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.preview > :first-child { margin-top: 0; }
+.preview h1, .preview h2, .preview h3, .preview h4, .preview h5, .preview h6 { font-family: var(--preview-head-font, var(--font-serif)); font-weight: var(--fw-semibold); line-height: 1.25; letter-spacing: -0.01em; margin: 1.6em 0 0.5em; color: var(--ink); }
+.preview h1 { font-size: 2em; }
+.preview h2 { font-size: 1.55em; }
+.preview h3 { font-size: 1.27em; }
+.preview h4, .preview h5, .preview h6 { font-size: 1.05em; }
+.preview p { margin: 0.75em 0; }
+.preview a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; text-decoration-thickness: 1px; cursor: pointer; }
+.preview a:hover { text-decoration-color: var(--accent); }
+.preview a.missing { text-decoration-style: dashed; opacity: 0.8; }
+.preview strong { font-weight: var(--fw-semibold); }
+.preview ul, .preview ol { margin: 0.7em 0; padding-left: 1.5em; }
+.preview li { margin: 0.25em 0; padding-left: 0.2em; }
+.preview li::marker { color: var(--ink-faint); }
+.preview li.task { list-style: none; margin-left: -1.5em; }
+.preview li.task input { appearance: none; width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: -2px; border-radius: var(--r-xs); border: 1.5px solid var(--hairline-strong); }
+.preview li.task input:checked { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--paper-c); }
+.preview blockquote { margin: 1em 0; padding: 0 0 0 var(--s4); border-left: 2px solid var(--hairline-strong); color: var(--ink-soft); }
+.preview hr { border: 0; height: 1px; background: var(--hairline); margin: 2em 0; }
+.preview code, .preview pre { font-weight: var(--code-weight, 400); }
+.preview code { font-family: var(--font-mono); font-size: 0.85em; background: var(--sunken); color: var(--syntax-code); padding: 1px 5px; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--hairline); }
+.preview pre.pv-code { margin: 1em 0; padding: var(--s4); background: var(--sunken); border-radius: var(--r-md); overflow-x: auto; }
+.preview pre.pv-code code { background: none; box-shadow: none; padding: 0; font-size: 0.88em; line-height: 1.6; color: var(--code-fg); white-space: pre; }
+.preview table { border-collapse: collapse; margin: 1em 0; font-size: 0.94em; }
+.preview th, .preview td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--hairline); }
+.preview th { font-weight: var(--fw-semibold); color: var(--ink-soft); border-bottom-color: var(--hairline-strong); }
+.preview img { max-width: 100%; border-radius: var(--r-md); }
+
+/* Split: editor and preview scroll independently (synced by ratio) */
+.scroller:has(.column[data-mode="split"]) { overflow: hidden; }
+.column[data-mode="split"] { height: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
+.column[data-mode="split"] #title, .column[data-mode="split"] #meta { flex: none; }
+.column[data-mode="split"] .body { flex: 1; min-height: 0; }
+.column[data-mode="split"] .editor-host, .column[data-mode="split"] .preview { height: 100%; min-height: 0; overflow-y: auto; }
+.column[data-mode="split"] .editor-host { overflow: hidden; }
+.column[data-mode="split"] .editor-host .cm-editor { height: 100%; }
+.column[data-mode="split"] .backlinks { display: none; }
+.column[data-mode="split"] .preview { padding-bottom: 40vh; }

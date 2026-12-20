@@ -1,0 +1,56 @@
+// One icon language: 24-unit grid, round caps and joins, optical weight 1.5.
+// Every glyph is an authored SVG path; colour comes from `currentColor`.
+const P = {
+  notes: "M7 3.5h7l4.5 4.5v11A1.5 1.5 0 0 1 17 20.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z M14 3.5V8h4.5 M8.8 12.5h6.4 M8.8 16h4.2",
+  notebook: "M5.5 5A1.5 1.5 0 0 1 7 3.5h11.5v17H7A1.5 1.5 0 0 1 5.5 19z M5.5 19A1.5 1.5 0 0 1 7 17.5h11.5 M9.5 8h5",
+  search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z M15.5 15.5L20 20",
+  compose: "M11.5 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19h11a1.5 1.5 0 0 0 1.5-1.5V12.5 M17.2 4.3l2.5 2.5-8 8-3.2.7.7-3.2z",
+  plus: "M12 5v14 M5 12h14",
+  sidebar: "M5 5.5h14A1.5 1.5 0 0 1 20.5 7v10a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 17V7A1.5 1.5 0 0 1 5 5.5z M9.5 5.5v13",
+  edit: "M15.5 5l3.5 3.5L8.5 19H5v-3.5z M13.5 7l3.5 3.5",
+  focusIn: "M5 19l5.5-5.5 M10.5 17.5v-4h-4 M19 5l-5.5 5.5 M13.5 6.5v4h4",
+  focusOut: "M13.5 10.5L19 5 M14.5 5H19v4.5 M10.5 13.5L5 19 M9.5 19H5v-4.5",
+  hash: "M9.5 4.5l-2 15 M16.5 4.5l-2 15 M4.5 9h15.5 M4 15h15.5",
+  more: "M12 5.5h.01 M12 12h.01 M12 18.5h.01",
+  type: "M5 7V5.5h14V7 M12 5.5V19 M9 19h6",
+  info: "M12 21a9 9 0 100-18 9 9 0 000 18z M12 11v5.5 M12 7.5h.01",
+  keyboard: "M3.5 7.5a2 2 0 012-2h13a2 2 0 012 2v9a2 2 0 01-2 2h-13a2 2 0 01-2-2z M7 10h.01 M10.5 10h.01 M14 10h.01 M17 10h.01 M8 14h8",
+  palette: "M12 3.5a8.5 8.5 0 100 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.5-1-2.6 0-.9.7-1.6 1.7-1.6h2A3.5 3.5 0 0020.5 11 8.5 8.5 0 0012 3.5z M7.5 11h.01 M10 7.5h.01 M14.5 7.5h.01",
+  split: "M4.5 6.5a1.5 1.5 0 011.5-1.5h12a1.5 1.5 0 011.5 1.5v11a1.5 1.5 0 01-1.5 1.5H6a1.5 1.5 0 01-1.5-1.5z M12 5v14",
+  eye: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z M12 14.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
+  code: "M8.5 7.5L4 12l4.5 4.5 M15.5 7.5L20 12l-4.5 4.5 M13.5 5.5l-3 13",
+  arrowLeft: "M19 12H5.5 M11 6.5L5.5 12l5.5 5.5",
+  arrowRight: "M5 12h13.5 M13 6.5l5.5 5.5-5.5 5.5",
+  pin: "M9 4.5h6l-1 5.2 3 3.3H7l3-3.3z M12 13v7",
+  check: "M5.5 12.5l4.2 4.2 8.8-9.4",
+  folder: "M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
+  trash: "M4.5 7h15 M9.5 7V4.8h5V7 M6.8 7l.8 12.2h8.8L17.2 7 M10 11v5 M14 11v5",
+  link: "M10.2 13.8a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1 M13.8 10.2a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1",
+  moon: "M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z",
+  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 3.5v2 M12 18.5v2 M3.5 12h2 M18.5 12h2 M6 6l1.4 1.4 M16.6 16.6L18 18 M6 18l1.4-1.4 M16.6 7.4L18 6",
+  close: "M6.5 6.5l11 11 M17.5 6.5l-11 11",
+  sliders: "M4 8h8 M16 8h4 M4 16h4 M12 16h8 M14 5.5v5 M10 13.5v5",
+  chevronDown: "M6.5 9.5l5.5 5.5 5.5-5.5",
+  restore: "M5 9a7.5 7.5 0 1 1-.5 6 M5 4.5V9h4.5",
+};
+
+/** Inline SVG string. `size` in px. */
+import { glyphPath } from "./glyphs.js";
+
+export function icon(name, size = 16) {
+  const w = name === "more" ? 3.4 : size <= 16 ? 1.4 : 1.5;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] ?? glyphPath(name) ?? ""}"/></svg>`;
+}
+
+/** Status mark: 1 active · 2 on hold · 3 completed · 4 dropped. Colour from --st. */
+export function statusMark(s, size = 14) {
+  const body = {
+    1: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+    2: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.6 12h6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    3: '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M7.8 12.4l2.9 2.9 5.5-6" fill="none" stroke="var(--paper)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+    4: '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M9 9l6 6M15 9l-6 6" fill="none" stroke="var(--paper)" stroke-width="2" stroke-linecap="round"/>',
+  }[s] ?? "";
+  return `<svg class="st" style="--st:var(--status-${s})" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+}
+
+export const STATUS_NAMES = ["No status", "Active", "On hold", "Completed", "Dropped"];

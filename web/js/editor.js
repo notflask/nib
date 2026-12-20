@@ -1,0 +1,365 @@
+// Markdown editor: CodeMirror 6 with a "live preview" layer.
+// Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
+// and reappear when you move into them, so the source never lies.
+import { Compartment, EditorSelection, EditorState, StateEffect } from "@codemirror/state";
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { HighlightStyle, LanguageDescription, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { languages } from "@codemirror/language-data";
+import { Vim, getCM, vim } from "@replit/codemirror-vim";
+import { autocompletion } from "@codemirror/autocomplete";
+import { GFM } from "@lezer/markdown";
+import { highlightTree, tags as t } from "@lezer/highlight";
+
+// ── Code highlighting: tokens map to --code-* variables, so a code theme is just a variable set ──
+const codeStyle = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword, t.operatorKeyword, t.modifier, t.self], color: "var(--code-keyword)" },
+  { tag: [t.string, t.regexp, t.special(t.string), t.character, t.docString], color: "var(--code-string)" },
+  { tag: [t.number, t.bool, t.null, t.atom, t.unit, t.color], color: "var(--code-number)" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--code-comment)", fontStyle: "italic" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--code-fn)" },
+  { tag: [t.typeName, t.className, t.namespace, t.tagName, t.standard(t.variableName)], color: "var(--code-type)" },
+  { tag: [t.propertyName, t.attributeName, t.labelName], color: "var(--code-prop)" },
+  { tag: [t.operator, t.punctuation, t.bracket, t.separator], color: "var(--code-op)" },
+  { tag: [t.invalid], color: "var(--status-4)" },
+]);
+
+// ── Unlabelled code fences: guess the language from the content, then highlight with the same theme ──
+const LANG_RULES = [
+  ["json", (x) => /^\s*[\[{]/.test(x) && /"\s*:\s*|^\s*\[/.test(x) && (() => { try { JSON.parse(x); return true; } catch { return false; } })()],
+  ["html", (x) => /^\s*<(!doctype|html|div|span|p|a|ul|section|head|body|script|style)\b/i.test(x)],
+  ["rust", (x) => /\bfn\s+\w+\s*[(<]|\blet\s+mut\b|\bimpl\b|\buse\s+\w+::|\bpub\s+(fn|struct|enum)\b|println!\(/.test(x)],
+  ["go", (x) => /^package\s+\w+|\bfunc\s+(\(\w+\s+\*?\w+\)\s*)?\w+\(|\w+\s*:=\s/m.test(x)],
+  ["python", (x) => /^\s*def\s+\w+\(|^\s*(import\s+\w+|from\s+[\w.]+\s+import)|\bprint\(|^\s*class\s+\w+(\(.*\))?:\s*$|\bself\./m.test(x)],
+  ["lua", (x) => /\blocal\s+\w+\s*=|\bfunction\s*[\w.:]*\(.*\)\s*$|\bvim\.\w+|\bend\s*$/m.test(x) && !/[;{]\s*$/m.test(x)],
+  ["typescript", (x) => /\binterface\s+\w+|:\s*(string|number|boolean|void)\b|\btype\s+\w+\s*=|\bas\s+const\b/.test(x) && /\b(const|let|function|=>|import|export)\b/.test(x)],
+  ["javascript", (x) => /\b(const|let|var)\s+\w+\s*=|=>|\bfunction\b|console\.\w+\(|\bimport\s+.*\bfrom\b|\brequire\(|module\.exports/.test(x)],
+  ["sql", (x) => /\b(select\b[\s\S]*\bfrom|insert\s+into|create\s+table|update\s+\w+\s+set|delete\s+from)\b/i.test(x)],
+  ["css", (x) => /(^|\})\s*[.#]?[\w-][\w\s.#>:,-]*\{[^}]*:[^}]*;?[^}]*\}/.test(x)],
+  ["shell", (x) => /^\s*(\$\s|#!\/bin\/(ba|z)?sh|sudo\s|apt(-get)?\s|brew\s|npm\s|npx\s|cargo\s|git\s|cd\s|ls\b|curl\s|export\s+\w+=|echo\s|mkdir\s|chmod\s)/m.test(x)],
+  ["toml", (x) => /^\s*\[[\w.-]+\]\s*$/m.test(x) && /^\s*[\w-]+\s*=\s*\S/m.test(x)],
+  ["yaml", (x) => (x.match(/^\s*[\w-]+:(\s.+)?$/gm) || []).length >= 2 && !/[{};]\s*$/m.test(x)],
+  ["c", (x) => /#include\s*[<"]|\bint\s+main\s*\(/.test(x)],
+];
+
+export function guessLanguage(text) {
+  if (!text.trim()) return null;
+  for (const [name, test] of LANG_RULES) if (test(text)) return name;
+  return null;
+}
+
+/** Highlight `text` as `lang` (or a guess) into `el`, using the same --code-* theme. Resolves when done. */
+export async function highlightInto(el, text, lang) {
+  const name = (lang || guessLanguage(text) || "").toLowerCase();
+  if (!name) return;
+  const d = LanguageDescription.matchLanguageName(languages, name, true);
+  if (!d) return;
+  let sup = grammars.get(d.name);
+  if (!sup || sup === "loading") { sup = await d.load(); grammars.set(d.name, sup); }
+  const tree = sup.language.parser.parse(text);
+  el.textContent = "";
+  let pos = 0;
+  highlightTree(tree, codeStyle, (a, b, cls) => {
+    if (a > pos) el.append(text.slice(pos, a));
+    const sp = document.createElement("span");
+    sp.className = cls; sp.textContent = text.slice(a, b);
+    el.append(sp); pos = b;
+  });
+  if (pos < text.length) el.append(text.slice(pos));
+}
+
+const codeRefresh = StateEffect.define();
+const grammars = new Map(); // name -> LanguageSupport | "loading" | null
+
+function autoCode() {
+  return ViewPlugin.fromClass(
+    class {
+      constructor(view) { this.view = view; this.deco = this.build(view); }
+      update(u) {
+        if (u.docChanged || u.viewportChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(codeRefresh)))) this.deco = this.build(u.view);
+      }
+      build(view) {
+        const out = [];
+        const { state } = view;
+        for (const { from, to } of view.visibleRanges) {
+          syntaxTree(state).iterate({
+            from, to,
+            enter: (node) => {
+              if (node.name !== "FencedCode") return;
+              if (node.node.getChild("CodeInfo")) return false;
+              const body = node.node.getChild("CodeText");
+              if (!body) return false;
+              const text = state.sliceDoc(body.from, body.to);
+              if (text.length > 20000) return false;
+              const name = guessLanguage(text);
+              if (!name) return false;
+              const g = grammars.get(name);
+              if (g === undefined) {
+                grammars.set(name, "loading");
+                const d = LanguageDescription.matchLanguageName(languages, name, true);
+                if (!d) { grammars.set(name, null); return false; }
+                d.load().then((sup) => { grammars.set(name, sup); this.view.dispatch({ effects: codeRefresh.of(null) }); }).catch(() => grammars.set(name, null));
+                return false;
+              }
+              if (!g || g === "loading") return false;
+              highlightTree(g.language.parser.parse(text), codeStyle, (a, b, cls) => out.push(Decoration.mark({ class: cls }).range(body.from + a, body.from + b)));
+              return false;
+            },
+          });
+        }
+        return Decoration.set(out, true);
+      }
+    },
+    { decorations: (v) => v.deco },
+  );
+}
+
+// ── Inline code as a pill, backticks stay visible but dim ──
+function inlineCodePills() {
+  const build = (view) => {
+    const out = [];
+    for (const { from, to } of view.visibleRanges) {
+      syntaxTree(view.state).iterate({
+        from, to,
+        enter: (n) => {
+          if (n.name !== "InlineCode") return;
+          out.push(Decoration.mark({ class: "cm-icode" }).range(n.from, n.to));
+        },
+      });
+      // wrapped list lines hang under the item text, not under the dash
+      const doc = view.state.doc;
+      for (let i = doc.lineAt(from).number; i <= doc.lineAt(to).number; i++) {
+        const l = doc.line(i);
+        const m = /^(\s*)([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/.exec(l.text);
+        if (m) out.push(Decoration.line({ attributes: { style: `padding-left: calc(var(--s4) + ${m[0].length}ch) !important; text-indent: -${m[0].length}ch` } }).range(l.from));
+      }
+    }
+    return Decoration.set(out, true);
+  };
+  return ViewPlugin.fromClass(class {
+    constructor(view) { this.deco = build(view); }
+    update(u) { if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) this.deco = build(u.view); }
+  }, { decorations: (v) => v.deco });
+}
+
+// ── Line numbers: absolute, or relative to the caret line (current line keeps its real number) ──
+class Num extends GutterMarker {
+  constructor(text, active, level = 0) { super(); this.text = text; this.active = active; this.level = level; this.elementClass = level ? "cm-g-h" + Math.min(level, 4) : ""; }
+  eq(o) { return o.text === this.text && o.active === this.active && o.level === this.level; }
+  toDOM() {
+    const s = document.createElement("span");
+    s.className = this.active ? "cm-num active" : "cm-num";
+    s.textContent = this.text;
+    return s;
+  }
+}
+
+function numbers(kind) {
+  if (kind === "off") return [];
+  return gutter({
+    class: "cm-numbers",
+    lineMarker(view, line) {
+      const l = view.state.doc.lineAt(line.from);
+      const n = l.number;
+      const cur = view.state.doc.lineAt(view.state.selection.main.head).number;
+      const h = /^(#{1,6})\s/.exec(l.text);
+      return new Num(kind === "relative" && n !== cur ? String(Math.abs(n - cur)) : String(n), n === cur, h ? h[1].length : 0);
+    },
+    lineMarkerChange: (u) => u.selectionSet || u.docChanged || u.viewportChanged,
+    initialSpacer: () => new Num("000", false),
+  });
+}
+
+// ── Source mode: plain Markdown, coloured ─────────────────
+const sourceStyle = HighlightStyle.define([
+  { tag: t.heading, color: "var(--syntax-heading)", fontWeight: "600" },
+  { tag: t.strong, fontWeight: "600", color: "var(--syntax-strong)" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strikethrough, textDecoration: "line-through" },
+  { tag: t.link, color: "var(--accent)" },
+  { tag: t.url, color: "var(--accent)" },
+  { tag: t.monospace, color: "var(--syntax-code)" },
+  { tag: t.quote, color: "var(--ink-soft)" },
+  { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: "var(--syntax-marker)" },
+]);
+
+// ── Keys ──────────────────────────────────────────────────
+function wrap(m) {
+  return (view) => {
+    const { state } = view;
+    const spec = state.changeByRange((r) => {
+      const before = state.sliceDoc(r.from - m.length, r.from);
+      const after = state.sliceDoc(r.to, r.to + m.length);
+      if (before === m && after === m) {
+        return {
+          changes: [{ from: r.from - m.length, to: r.from }, { from: r.to, to: r.to + m.length }],
+          range: EditorSelection.range(r.from - m.length, r.to - m.length),
+        };
+      }
+      return {
+        changes: [{ from: r.from, insert: m }, { from: r.to, insert: m }],
+        range: EditorSelection.range(r.from + m.length, r.to + m.length),
+      };
+    });
+    view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input" }));
+    return true;
+  };
+}
+
+// ── Public API ────────────────────────────────────────────
+export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, hasNote, onVimMode, onTemplates, settings }) {
+  const numSlot = new Compartment();
+  const wrapSlot = new Compartment();
+  const vimSlot = new Compartment();
+  const lineSlot = new Compartment();
+  const spellSlot = new Compartment();
+  let cfg = settings;
+
+  const modeExt = () => [syntaxHighlighting(sourceStyle), inlineCodePills(), EditorView.editorAttributes.of({ class: "cm-source" })];
+  const codeExt = [syntaxHighlighting(codeStyle), autoCode()];
+  const spellAttrs = (on) => EditorView.contentAttributes.of({ spellcheck: on ? "true" : "false", autocorrect: "off", autocapitalize: "off" });
+  const hint = () => {
+    const el = document.createElement("span");
+    el.className = "cm-empty-hint";
+    el.innerHTML = 'Just start typing, or <button type="button" class="hint-btn">Choose a template <kbd>⌘T</kbd></button>';
+    el.querySelector("button").addEventListener("mousedown", (e) => { e.preventDefault(); onTemplates?.(); });
+    return el;
+  };
+
+  const wikiComplete = (ctx) => {
+    const m = ctx.matchBefore(/\[\[[^\[\]\n]*$/);
+    if (!m) return null;
+    return {
+      from: m.from + 2,
+      filter: true,
+      options: titles().map((label) => ({
+        label,
+        apply: (view, _c, from, to) => {
+          const after = view.state.sliceDoc(to, to + 2);
+          view.dispatch({ changes: { from, to, insert: label + (after === "]]" ? "" : "]]") }, selection: { anchor: from + label.length + 2 } });
+        },
+      })),
+    };
+  };
+
+  const extensions = () => [
+    history(),
+    drawSelection(),
+    // restart the cursor blink whenever the caret moves or text changes, so it stays solid while you type
+    ViewPlugin.fromClass(class {
+      constructor(v) { this.flip = false; this.v = v; }
+      update(u) { if (u.selectionSet || u.docChanged) { this.flip = !this.flip; this.v.dom.dataset.kick = this.flip ? "b" : "a"; } }
+    }),
+    vimSlot.of(cfg.vim ? vim() : []),
+    numSlot.of(numbers(cfg.lineNumbers)),
+    wrapSlot.of(cfg.wordWrap ? EditorView.lineWrapping : []),
+    markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages }),
+    codeExt,
+    placeholder(hint),
+    lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
+    spellSlot.of(spellAttrs(cfg.spellcheck)),
+    autocompletion({ override: [wikiComplete], icons: false, activateOnTyping: true }),
+    keymap.of([
+      { key: "Mod-b", run: wrap("**") },
+      { key: "Mod-i", run: wrap("*") },
+      indentWithTab,
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
+    modeExt(),
+    EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
+    EditorView.domEventHandlers({
+      mousedown(e) {
+        if (!(e.metaKey || e.ctrlKey)) return false;
+        const el = e.target.closest?.(".cm-wikilink, .cm-link");
+        if (!el) return false;
+        e.preventDefault();
+        if (el.dataset.wiki) onOpenWiki(el.dataset.wiki);
+        else if (el.dataset.url) onOpenUrl(el.dataset.url);
+        return true;
+      },
+    }),
+  ];
+
+  parent.classList.toggle("numbered", cfg.lineNumbers !== "off");
+    const view = new EditorView({ parent, state: EditorState.create({ doc: "", extensions: extensions() }) });
+
+  // Vim reports its mode through the CM5-style adapter; re-attach whenever it is recreated.
+  let vimCm = null;
+  const attachVim = () => {
+    if (!cfg.vim) { vimCm = null; onVimMode?.(null); return; }
+    const cm = getCM(view);
+    if (!cm || cm === vimCm) return;
+    vimCm = cm;
+    cm.on("vim-mode-change", (e) => onVimMode?.(e.mode));
+    onVimMode?.("normal");
+  };
+
+  return {
+    view,
+    setDoc(text) {
+      vimCm = null;
+      view.setState(EditorState.create({ doc: text, extensions: extensions() }));
+      attachVim();
+    },
+    /** Apply changed settings live: no reload, no lost caret or undo history. */
+    configure(next) {
+      const prev = cfg;
+      cfg = next;
+      parent.classList.toggle("numbered", next.lineNumbers !== "off");
+      const effects = [];
+      if (prev.lineNumbers !== next.lineNumbers) effects.push(numSlot.reconfigure(numbers(next.lineNumbers)));
+      if (prev.wordWrap !== next.wordWrap) effects.push(wrapSlot.reconfigure(next.wordWrap ? EditorView.lineWrapping : []));
+      if (prev.vim !== next.vim) effects.push(vimSlot.reconfigure(next.vim ? vim() : []));
+      if (prev.activeLine !== next.activeLine) effects.push(lineSlot.reconfigure(next.activeLine ? highlightActiveLine() : []));
+      if (prev.spellcheck !== next.spellcheck) effects.push(spellSlot.reconfigure(spellAttrs(next.spellcheck)));
+      if (effects.length) view.dispatch({ effects });
+      if (prev.vim !== next.vim) { vimCm = null; attachVim(); }
+      view.requestMeasure();
+    },
+    /** Replace text without losing caret or undo history (external change). */
+    patchDoc(text) {
+      const cur = view.state.doc.toString();
+      if (cur === text) return;
+      const sel = view.state.selection.main;
+      view.dispatch({ changes: { from: 0, to: cur.length, insert: text }, selection: { anchor: Math.min(sel.anchor, text.length) }, annotations: [] });
+    },
+    /** Run a Vim ex command (tests, palette). */
+    ex(cmd) { const cm = getCM(view); if (cm) Vim.handleEx(cm, cmd); },
+    /** Insert text at the caret (templates). */
+    insert(text) {
+      const r = view.state.selection.main;
+      view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, selection: { anchor: r.from + text.length }, scrollIntoView: true });
+      view.focus();
+    },
+    isEmpty: () => view.state.doc.length === 0,
+    getDoc: () => view.state.doc.toString(),
+    focus: () => view.focus(),
+    focusStart() { view.focus(); view.dispatch({ selection: { anchor: 0 } }); },
+  };
+}
+
+/**
+ * Vim `:` commands that change the editor. Everything else in Vim is stock.
+ * `api` = { get, set, save }: settings getter/setter and a save callback.
+ */
+export function registerVimCommands(api) {
+  const bool = (name, aliases, read, write) =>
+    Vim.defineOption(name, read(), "boolean", aliases, (v) => {
+      if (v === undefined) return read();
+      write(!!v);
+    });
+  bool("number", ["nu"], () => api.get().lineNumbers !== "off", (v) => {
+    if (!v) api.set({ lineNumbers: "off" });
+    else if (api.get().lineNumbers === "off") api.set({ lineNumbers: "absolute" });
+  });
+  bool("relativenumber", ["rnu"], () => api.get().lineNumbers === "relative", (v) => {
+    if (v) api.set({ lineNumbers: "relative" });
+    else if (api.get().lineNumbers === "relative") api.set({ lineNumbers: "absolute" });
+  });
+  bool("wrap", [], () => api.get().wordWrap, (v) => api.set({ wordWrap: v }));
+  Vim.defineEx("write", "w", () => api.save());
+  Vim.defineEx("wq", "wq", () => api.save());
+  Vim.defineEx("x", "x", () => api.save());
+}

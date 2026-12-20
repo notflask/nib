@@ -1,0 +1,298 @@
+mod md;
+mod vault;
+
+use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
+
+use serde::Serialize;
+use tauri::State;
+use vault::{Note, Vault};
+
+struct App {
+    vault: Mutex<Vault>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NoteMeta {
+    id: usize,
+    title: String,
+    folder: String,
+    excerpt: String,
+    modified: i64,
+    status: i32,
+    pinned: bool,
+    tags: Vec<String>,
+    trashed: bool,
+}
+
+#[derive(Serialize)]
+struct Link {
+    id: usize,
+    title: String,
+}
+
+#[derive(Serialize)]
+struct Opened {
+    meta: NoteMeta,
+    body: String,
+    backlinks: Vec<Link>,
+}
+
+fn meta(id: usize, n: &Note) -> NoteMeta {
+    NoteMeta {
+        id,
+        title: n.title.clone(),
+        folder: n.folder.clone(),
+        excerpt: md::excerpt(&n.body),
+        modified: n.modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
+        status: n.status(),
+        pinned: n.pinned(),
+        tags: n.tags(),
+        trashed: n.trashed,
+    }
+}
+
+fn config_file() -> Option<PathBuf> {
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("notes-app").join("vault"))
+}
+
+fn remembered_vault() -> Option<PathBuf> {
+    let t = std::fs::read_to_string(config_file()?).ok()?;
+    let p = PathBuf::from(t.trim());
+    p.is_dir().then_some(p)
+}
+
+fn remember_vault(p: &std::path::Path) {
+    if let Some(f) = config_file() {
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(f, p.to_string_lossy().as_bytes());
+    }
+}
+
+fn default_vault() -> PathBuf {
+    if let Some(p) = std::env::var_os("NOTES_VAULT") {
+        return PathBuf::from(p);
+    }
+    if let Some(p) = remembered_vault() {
+        return p;
+    }
+    #[cfg(debug_assertions)]
+    {
+        let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("vault");
+        if sample.is_dir() {
+            return sample;
+        }
+    }
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|h| PathBuf::from(h).join("Notes"))
+        .unwrap_or_else(|| PathBuf::from("Notes"))
+}
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+fn with<T>(app: &State<App>, f: impl FnOnce(&mut Vault) -> Result<T, String>) -> Result<T, String> {
+    let mut v = app.vault.lock().map_err(err)?;
+    f(&mut v)
+}
+
+fn check(v: &Vault, id: usize) -> Result<(), String> {
+    if id < v.notes.len() { Ok(()) } else { Err("unknown note".into()) }
+}
+
+#[tauri::command]
+fn vault_path(app: State<App>) -> Result<String, String> {
+    with(&app, |v| Ok(v.root.to_string_lossy().to_string()))
+}
+
+/// All notes, newest first is the caller's job. `query` filters by title and text.
+#[tauri::command]
+fn list(app: State<App>, query: String) -> Result<Vec<NoteMeta>, String> {
+    let q = query.trim().to_lowercase();
+    with(&app, |v| {
+        Ok(v.notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| q.is_empty() || n.title.to_lowercase().contains(&q) || n.body.to_lowercase().contains(&q))
+            .map(|(i, n)| meta(i, n))
+            .collect())
+    })
+}
+
+#[tauri::command]
+fn read(app: State<App>, id: usize) -> Result<Opened, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        let backlinks = v
+            .backlinks(id)
+            .into_iter()
+            .map(|i| Link { id: i, title: v.notes[i].title.clone() })
+            .collect();
+        Ok(Opened { meta: meta(id, &v.notes[id]), body: v.notes[id].body.clone(), backlinks })
+    })
+}
+
+/// Save a note body. Does nothing (and keeps the mtime) when the text is unchanged.
+#[tauri::command]
+fn write(app: State<App>, id: usize, body: String) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        if v.notes[id].body != body {
+            v.notes[id].body = body;
+            v.save(id).map_err(err)?;
+        }
+        Ok(meta(id, &v.notes[id]))
+    })
+}
+
+#[tauri::command]
+fn create(app: State<App>, folder: String, title: Option<String>) -> Result<usize, String> {
+    with(&app, |v| match title {
+        Some(t) => v.create_titled(&folder, &t),
+        None => v.create(&folder),
+    }
+    .map_err(err))
+}
+
+#[tauri::command]
+fn rename(app: State<App>, id: usize, title: String) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        if v.rename(id, &title) { Ok(meta(id, &v.notes[id])) } else { Err("name unavailable".into()) }
+    })
+}
+
+#[tauri::command]
+fn set_status(app: State<App>, id: usize, status: i32) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.set_status(id, status).map_err(err)?;
+        Ok(meta(id, &v.notes[id]))
+    })
+}
+
+#[tauri::command]
+fn move_note(app: State<App>, id: usize, folder: String) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.move_to(id, &folder).map_err(err)?;
+        Ok(meta(id, &v.notes[id]))
+    })
+}
+
+#[tauri::command]
+fn set_pinned(app: State<App>, id: usize, pinned: bool) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.set_pinned(id, pinned).map_err(err)?;
+        Ok(meta(id, &v.notes[id]))
+    })
+}
+
+#[tauri::command]
+fn set_tags(app: State<App>, id: usize, tags: Vec<String>) -> Result<NoteMeta, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.set_tags(id, &tags).map_err(err)?;
+        Ok(meta(id, &v.notes[id]))
+    })
+}
+
+#[tauri::command]
+fn trash(app: State<App>, id: usize) -> Result<(), String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.trash(id).map_err(err)
+    })
+}
+
+#[tauri::command]
+fn restore(app: State<App>, id: usize) -> Result<(), String> {
+    with(&app, |v| {
+        check(v, id)?;
+        v.restore(id).map_err(err)
+    })
+}
+
+/// Pick up changes made outside the app. `protect` is the note with unsaved edits.
+#[tauri::command]
+fn rescan(app: State<App>, protect: Option<usize>) -> Result<Vec<usize>, String> {
+    with(&app, |v| Ok(v.rescan(protect)))
+}
+
+/// Id of the note titled `title`; creates it next to `from` if missing.
+#[tauri::command]
+fn resolve_link(app: State<App>, title: String, from: Option<usize>) -> Result<usize, String> {
+    with(&app, |v| {
+        if let Some(i) = v.find_title(&title) {
+            return Ok(i);
+        }
+        let folder = from.and_then(|f| v.notes.get(f)).map(|n| n.folder.clone()).unwrap_or_default();
+        v.create_titled(&folder, &title).map_err(err)
+    })
+}
+
+/// Ask for a folder and switch to it. None when cancelled.
+#[tauri::command]
+async fn pick_vault(app: State<'_, App>) -> Result<Option<String>, String> {
+    let Some(dir) = rfd::AsyncFileDialog::new().set_title("Open vault folder").pick_folder().await else {
+        return Ok(None);
+    };
+    let path = dir.path().to_path_buf();
+    let loaded = Vault::load(&path).map_err(err)?;
+    remember_vault(&path);
+    *app.vault.lock().map_err(err)? = loaded;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// Dev/test switches from the environment: NOTES_THEME, NOTES_MODE, NOTES_SELECT, NOTES_NAV,
+/// NOTES_PALETTE, NOTES_PALETTE_Q, NOTES_SIDEBAR. Lets screenshots start in a given state.
+#[tauri::command]
+fn flags() -> std::collections::HashMap<String, String> {
+    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker"]
+        .iter()
+        .filter_map(|k| std::env::var(format!("NOTES_{}", k.to_uppercase())).ok().map(|v| (k.to_string(), v)))
+        .collect()
+}
+
+#[tauri::command]
+fn log(msg: String) {
+    eprintln!("[ui] {msg}");
+}
+
+#[tauri::command]
+fn open_url(url: String) {
+    if !(url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:")) || url.chars().any(|c| c.is_control() || c == ' ') {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn(); // no shell: `&` in a URL cannot run commands
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+}
+
+pub fn run() {
+    let root = default_vault();
+    let vault = Vault::load(&root).unwrap_or_else(|e| {
+        eprintln!("cannot open vault {}: {e}", root.display());
+        std::process::exit(1);
+    });
+    tauri::Builder::default()
+        .manage(App { vault: Mutex::new(vault) })
+        .invoke_handler(tauri::generate_handler![
+            vault_path, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
+            rescan, resolve_link, pick_vault, open_url, flags, log
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

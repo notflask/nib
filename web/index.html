@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notes</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="titlebar" data-tauri-drag-region>
+        <button class="icon-btn" id="btn-sidebar" aria-label="Hide sidebar"></button>
+      </div>
+      <nav class="nav" id="nav" aria-label="Notebooks"></nav>
+      <footer class="side-foot">
+        <span id="save-state" class="save-state">Saved</span>
+        <div class="bar-group">
+          <button class="icon-btn" id="btn-settings" aria-label="Settings"></button>
+        </div>
+      </footer>
+    </aside>
+
+    <section class="list" aria-label="Notes">
+      <header class="toolbar" data-tauri-drag-region>
+        <button class="icon-btn reopen" id="btn-sidebar-open" aria-label="Show sidebar"></button>
+        <button class="icon-btn" id="btn-new" aria-label="New note"></button>
+      </header>
+      <h2 id="list-title" class="list-title">All Notes</h2>
+      <label class="filter">
+        <span id="filter-icon"></span>
+        <input id="filter" type="text" placeholder="Filter" spellcheck="false" autocomplete="off">
+      </label>
+      <div class="rows" id="rows"></div>
+    </section>
+
+    <main class="pane">
+      <header class="toolbar pane-bar" data-tauri-drag-region>
+        <div class="bar-group">
+          <button class="icon-btn" id="btn-focus" aria-label="Focus on the editor"></button>
+          <button class="icon-btn" id="btn-back" aria-label="Back"></button>
+          <button class="icon-btn" id="btn-forward" aria-label="Forward"></button>
+        </div>
+        <div class="segmented" id="modes" role="tablist">
+          <button role="tab" data-mode="source" aria-label="Edit Markdown"></button>
+          <button role="tab" data-mode="split" aria-label="Edit and preview"></button>
+          <button role="tab" data-mode="preview" aria-label="Preview"></button>
+        </div>
+        <div class="bar-group">
+          <button class="icon-btn" id="btn-pin" aria-label="Pin note"></button>
+          <button class="icon-btn" id="btn-tags" aria-label="Add a tag"></button>
+          <button class="icon-btn" id="btn-more" aria-label="More"></button>
+        </div>
+      </header>
+
+      <div class="scroller" id="scroller">
+        <div class="column" id="column">
+          <input id="title" class="title" type="text" placeholder="Untitled" spellcheck="false" autocomplete="off">
+          <div class="meta" id="meta"></div>
+          <div class="body" id="body">
+            <div id="editor" class="editor-host"></div>
+            <article id="preview" class="preview"></article>
+          </div>
+          <div id="backlinks" class="backlinks"></div>
+        </div>
+      </div>
+
+      <div class="vim-badge" id="vim-badge" hidden></div>
+
+      <div class="empty" id="empty" hidden>
+        <div id="empty-icon"></div>
+        <p>No note selected</p>
+        <button class="btn primary" id="btn-empty-new"></button>
+      </div>
+    </main>
+  </div>
+
+  <div class="scrim" id="palette" hidden>
+    <div class="palette" role="dialog" aria-label="Command palette">
+      <div class="palette-input">
+        <span id="palette-icon"></span>
+        <input id="palette-q" type="text" placeholder="Type a command or note title" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="palette-list" id="palette-list"></div>
+    </div>
+  </div>
+
+  <div class="scrim" id="settings" hidden>
+    <div class="sheet pref" role="dialog" aria-label="Settings" aria-modal="true">
+      <aside class="pref-nav">
+        <label class="pref-search"><span id="pref-search-icon"></span><input id="pref-search" type="text" placeholder="Search settings…" spellcheck="false" autocomplete="off"></label>
+        <nav class="pref-cats" id="pref-cats" role="tablist" aria-orientation="vertical"></nav>
+      </aside>
+      <section class="pref-main">
+        <header class="pref-head"><h2 id="pref-title"></h2><button class="icon-btn" id="settings-close" aria-label="Close settings"></button></header>
+        <div class="pref-body" id="settings-body"></div>
+      </section>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

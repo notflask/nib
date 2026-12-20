@@ -1,0 +1,1240 @@
+import { api } from "./api.js";
+import { icon, statusMark, STATUS_NAMES } from "./icons.js";
+import { createEditor, registerVimCommands } from "./editor.js";
+import { createPreview } from "./preview.js";
+import * as settings from "./settings.js";
+import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
+import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon } from "./glyphs.js";
+import { THEMES, themeVars, applyTheme } from "./themes.js";
+import { invoke } from "@tauri-apps/api/core";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const S = {
+  mode: "source",
+  notes: [],
+  matches: null,
+  nav: "all",
+  query: "",
+  current: null,
+  dirty: false,
+  patching: false,
+  history: [],
+  hpos: -1,
+  saving: Promise.resolve(),
+  timer: null,
+  titleLower: new Set(),
+  titles: [],
+  theme: "light",
+};
+
+// ── Helpers ───────────────────────────────────────────────
+const byId = (id) => S.notes.find((n) => n.id === id);
+const upsert = (m) => {
+  const i = S.notes.findIndex((n) => n.id === m.id);
+  if (i >= 0) S.notes[i] = m; else S.notes.push(m);
+};
+const tagHue = (tag) => [...tag].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 5;
+
+function relTime(ms) {
+  const d = Date.now() - ms;
+  const m = Math.floor(d / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const days = Math.floor(h / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return new Date(ms).toLocaleDateString("en-GB", { weekday: "short" });
+  return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+function inNav(n, nav) {
+  if (nav === "trash") return n.trashed;
+  if (n.trashed) return false;
+  if (nav === "all") return true;
+  if (nav === "pinned") return n.pinned;
+  if (nav.startsWith("nb:")) { const p = nav.slice(3); return n.folder === p || n.folder.startsWith(p + "/"); }
+  if (nav.startsWith("st:")) return n.status === Number(nav.slice(3));
+  if (nav.startsWith("tag:")) return n.tags.includes(nav.slice(4));
+  return true;
+}
+
+function visible() {
+  return S.notes
+    .filter((n) => inNav(n, S.nav) && (!S.matches || S.matches.has(n.id)))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified);
+}
+
+const folderLabel = (f) => (f ? f.split("/").join(" / ") : "Notes");
+
+function setState(text) { $("save-state").textContent = text; }
+
+// ── Appearance ────────────────────────────────────────────
+const scheme = matchMedia("(prefers-color-scheme: dark)");
+const isMac = /Mac/i.test(navigator.platform);
+
+function applyAppearance() {
+  const cfg = settings.get();
+  const themed = applyTheme(cfg.theme);
+  const a = themed ? "dark" : cfg.appearance;
+  const t = a === "auto" ? (scheme.matches ? "dark" : "light") : a;
+  S.theme = t;
+  document.documentElement.dataset.theme = t;
+  api.setTheme(a === "auto" ? null : a);
+}
+
+// ── Sidebar ───────────────────────────────────────────────
+function navRow({ key, label, glyph, count, indent = 0 }) {
+  return `<button class="nav-row" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="padding-left:${8 + indent * 16}px">
+    <span class="glyph">${glyph}</span><span class="label">${esc(label)}</span><span class="count">${count}</span></button>`;
+}
+
+function renderNav() {
+  const live = S.notes.filter((n) => !n.trashed);
+  const trash = S.notes.length - live.length;
+  let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
+  h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
+
+  const folders = new Set();
+  for (const n of live) {
+    const parts = n.folder.split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join("/"));
+  }
+  const sorted = [...folders].sort((a, b) => {
+    const A = a.split("/"), B = b.split("/");
+    for (let i = 0; i < Math.min(A.length, B.length); i++) {
+      const c = A[i].localeCompare(B[i], undefined, { sensitivity: "base" });
+      if (c) return c;
+    }
+    return A.length - B.length;
+  });
+  if (sorted.length) {
+    h += `<div class="section">Notebooks</div>`;
+    for (const f of sorted) {
+      const parts = f.split("/");
+      const count = live.filter((n) => n.folder === f || n.folder.startsWith(f + "/")).length;
+      h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
+    }
+  }
+
+  h += `<div class="section">Status</div>`;
+  for (let s = 1; s <= 4; s++) {
+    h += navRow({ key: "st:" + s, label: ["", "Active", "On Hold", "Completed", "Dropped"][s], glyph: statusMark(s, 16), count: live.filter((n) => n.status === s).length });
+  }
+
+  const tags = new Map();
+  for (const n of live) for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
+  if (tags.size) {
+    h += `<div class="section">Tags</div>`;
+    for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      h += navRow({ key: "tag:" + t, label: t, glyph: `<span class="dot" style="background:var(--tag-${tagHue(t)})"></span>`, count: c });
+    }
+  }
+  h += `<div class="section"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
+  $("nav").innerHTML = h;
+}
+
+// ── Note list ─────────────────────────────────────────────
+function listTitle() {
+  const n = S.nav;
+  if (n.startsWith("nb:")) return n.split("/").pop().replace(/^nb:/, "");
+  if (n.startsWith("st:")) return STATUS_NAMES[Number(n.slice(3))];
+  if (n.startsWith("tag:")) return "#" + n.slice(4);
+  return { all: "All Notes", pinned: "Pinned", trash: "Trash" }[n] ?? "Notes";
+}
+
+function renderList() {
+  $("list-title").textContent = listTitle();
+  const rows = visible();
+  const box = $("rows");
+  const top = box.scrollTop;
+  box.innerHTML = rows.length
+    ? rows.map((n) => `<button class="row" data-id="${n.id}" aria-selected="${n.id === S.current}">
+        <div class="row-top"><span>${esc(folderLabel(n.folder))}</span><span>${relTime(n.modified)}</span></div>
+        <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${n.status ? statusMark(n.status, 14) : ""}<span class="t">${esc(n.title)}</span></div>
+        <div class="row-excerpt">${esc(n.excerpt)}</div></button>`).join("")
+    : `<div class="rows-empty">${S.query ? "No notes match" : S.nav === "trash" ? "Trash is empty" : "No notes here"}</div>`;
+  box.scrollTop = top;
+}
+
+function renderChrome() {
+  const m = S.current != null ? byId(S.current) : null;
+  $("btn-pin").classList.toggle("on", !!m?.pinned);
+  $("btn-pin").innerHTML = icon("pin");
+  $("btn-pin").disabled = !m || m.trashed;
+  $("btn-tags").innerHTML = icon("hash");
+  $("btn-tags").disabled = !m || m.trashed;
+  $("btn-more").innerHTML = icon("more");
+  $("btn-back").disabled = S.hpos <= 0;
+  $("btn-forward").disabled = S.hpos >= S.history.length - 1;
+}
+
+function renderMeta(m) {
+  const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
+  $("meta").innerHTML = `
+    <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
+    <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
+    ${tags}
+    <label class="tag-add" id="tag-add"><input id="tag-input" placeholder="Add tag" spellcheck="false" autocomplete="off"></label>`;
+}
+
+// ── Popover menu ──────────────────────────────────────────
+let menuOff = null;
+function closeMenu() {
+  document.getElementById("menu")?.remove();
+  menuOff?.();
+  menuOff = null;
+}
+
+/** items: { label, icon?, checked?, run } | { sep: true } | { input: placeholder, onSubmit(value) } */
+function showMenu(anchor, items, opts = {}) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.id = "menu";
+  m.innerHTML = items.map((it, i) => it.sep ? `<div class="menu-sep"></div>`
+    : it.head ? `<div class="menu-head">${esc(it.head)}</div>`
+    : it.input ? `<div class="menu-input"><input data-i="${i}" placeholder="${esc(it.input)}" spellcheck="false" autocomplete="off"></div>`
+    : `<button class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
+  if (opts.width) m.style.minWidth = opts.width + "px";
+  document.body.appendChild(m);
+  m.querySelector(".checked")?.scrollIntoView({ block: "center" });
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(12, Math.min(opts.align === "right" ? r.right - m.offsetWidth : r.left, innerWidth - m.offsetWidth - 12)) + "px";
+  m.style.top = (r.bottom + 4 + m.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - 4 - m.offsetHeight) : r.bottom + 4) + "px";
+  m.addEventListener("click", (e) => { const b = e.target.closest(".menu-item"); if (b) { const it = items[b.dataset.i]; closeMenu(); it.run(); } });
+  m.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
+    if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
+  });
+  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  setTimeout(() => document.addEventListener("mousedown", outside, true));
+  menuOff = () => document.removeEventListener("mousedown", outside, true);
+  m.querySelector("input")?.focus();
+}
+
+/** Popover with all notebook icons, grouped. Picking one stores it for the notebook. */
+function openIconPicker(anchor, folder) {
+  closeMenu();
+  const cur = notebookIcon(folder);
+  const m = document.createElement("div");
+  m.className = "menu icon-picker";
+  m.id = "menu";
+  m.innerHTML = GLYPH_GROUPS.map((g) => `<div class="menu-head">${esc(g)}</div><div class="ip-grid">${GLYPHS.filter((x) => x.group === g).map((x) => `<button class="ip-btn" data-id="${x.id}" aria-pressed="${x.id === cur}" aria-label="${x.id.slice(3)}">${icon(x.id, 22)}</button>`).join("")}</div>`).join("")
+    + `<div class="menu-sep"></div><button class="menu-item ip-reset" data-id=""><span class="m-icon">${icon("notebook", 17)}</span><span class="m-label">Default icon</span></button>`;
+  document.body.appendChild(m);
+  m.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(12, Math.min(r.left, innerWidth - m.offsetWidth - 12)) + "px";
+  m.style.top = Math.max(12, Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 12)) + "px";
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]");
+    if (!b) return;
+    setNotebookIcon(folder, b.dataset.id || null);
+    closeMenu();
+    renderNav();
+    const cm = byId(S.current);
+    if (cm) renderMeta(cm);
+  });
+  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  setTimeout(() => document.addEventListener("mousedown", outside, true));
+  menuOff = () => document.removeEventListener("mousedown", outside, true);
+}
+
+async function moveTo(folder) {
+  const m = byId(S.current);
+  if (!m) return;
+  await flush();
+  try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); return; }
+  await refreshAll();
+  renderMeta(byId(m.id));
+}
+
+function folderMenu(anchor) {
+  const m = byId(S.current);
+  const set = new Set();
+  for (const n of S.notes.filter((n) => !n.trashed)) { const p = n.folder.split("/").filter(Boolean); for (let i = 1; i <= p.length; i++) set.add(p.slice(0, i).join("/")); }
+  const items = [{ label: "Notes (no notebook)", icon: icon("notes", 14), checked: m.folder === "", run: () => moveTo("") }];
+  for (const f of [...set].sort((a, b) => a.localeCompare(b))) items.push({ label: f.split("/").pop(), indent: f.split("/").length - 1, icon: icon(notebookIcon(f) || "notebook", 15), checked: m.folder === f, run: () => moveTo(f) });
+  items.push({ sep: true }, { input: "New notebook…", onSubmit: (v) => moveTo(v) });
+  showMenu(anchor, items);
+}
+
+function statusMenu(anchor) {
+  const m = byId(S.current);
+  showMenu(anchor, STATUS_NAMES.map((label, s) => ({
+    label, icon: s ? statusMark(s, 14) : "", checked: m.status === s,
+    run: async () => { upsert(await api.setStatus(m.id, s)); renderMeta(byId(m.id)); renderNav(); renderList(); },
+  })));
+}
+
+// ── Templates ─────────────────────────────────────────────
+const TEMPLATES = [
+  { title: "Meeting notes", body: "## Agenda\n\n- \n\n## Notes\n\n\n## Action items\n\n- [ ] \n" },
+  { title: "Daily note", body: "## Today\n\n- [ ] \n\n## Log\n\n" },
+  { title: "Project spec", body: "## Goal\n\n\n## Non-goals\n\n\n## Approach\n\n\n## Open questions\n\n- \n" },
+  { title: "Bug report", body: "## Summary\n\n\n## Steps to reproduce\n\n1. \n\n## Expected\n\n\n## Actual\n\n" },
+  { title: "Code snippet", body: "```\n\n```\n" },
+];
+
+async function openTemplates() {
+  if (S.current == null) return;
+  const mine = S.notes.filter((n) => !n.trashed && n.folder === "Templates");
+  const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: (await api.read(n.id)).body })));
+  const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
+  openPalette((q) => all.filter((t) => !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
+    .map((t) => ({ id: "t:" + t.title, title: t.title, hint: t.hint, icon: "notes", run: () => editor.insert(t.body) })), "Choose a template");
+}
+
+function renderBacklinks(list) {
+  $("backlinks").innerHTML = list.length
+    ? `<h3>Linked from</h3>` + list.map((l) => `<button class="backlink" data-open="${l.id}">${icon("link", 14)}<span>${esc(l.title)}</span></button>`).join("")
+    : "";
+}
+
+function showEmpty(on) {
+  $("empty").hidden = !on;
+  $("scroller").hidden = on;
+  $("modes").style.visibility = on ? "hidden" : "";
+}
+
+async function refreshAll() {
+  S.notes = await api.list("");
+  S.matches = S.query ? new Set((await api.list(S.query)).map((n) => n.id)) : null;
+  S.titles = S.notes.filter((n) => !n.trashed).map((n) => n.title).sort((a, b) => a.localeCompare(b));
+  S.titleLower = new Set(S.titles.map((t) => t.toLowerCase()));
+  renderNav();
+  renderList();
+  renderChrome();
+}
+
+// ── Open / save ───────────────────────────────────────────
+let editor;
+let preview;
+const previewNow = () => preview.set(editor.getDoc(), true);
+
+async function openNote(id, { push = true } = {}) {
+  await flush();
+  const o = await api.read(id);
+  S.current = id;
+  S.dirty = false;
+  $("title").value = o.meta.title;
+  upsert(o.meta);
+  editor.setDoc(o.body);
+  { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
+  if (S.mode !== "source") previewNow();
+  renderMeta(o.meta);
+  renderBacklinks(o.backlinks);
+  showEmpty(false);
+  if (push) {
+    S.history = S.history.slice(0, S.hpos + 1);
+    if (S.history[S.history.length - 1] !== id) S.history.push(id);
+    S.hpos = S.history.length - 1;
+  }
+  renderList();
+  renderChrome();
+  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  $("scroller").scrollTop = 0;
+}
+
+function flush() {
+  clearTimeout(S.timer);
+  S.saving = S.saving.then(async () => {
+    if (!S.dirty || S.current == null) return;
+    const id = S.current;
+    const body = editor.getDoc();
+    S.dirty = false;
+    try {
+      upsert(await api.write(id, body));
+      setState("Saved");
+      renderList();
+    } catch (e) {
+      S.dirty = true;
+      setState("Save failed");
+      console.error(e);
+    }
+  });
+  return S.saving;
+}
+
+function onEdit() {
+  if (S.patching) return;
+  if (S.mode === "split") preview.set(editor.getDoc());
+  S.dirty = true;
+  setState("Editing");
+  clearTimeout(S.timer);
+  S.timer = setTimeout(flush, 700);
+}
+
+async function showFirstOrEmpty() {
+  const first = visible()[0];
+  if (first) await openNote(first.id, { push: false });
+  else { S.current = null; showEmpty(true); renderList(); renderChrome(); }
+}
+
+async function go(delta) {
+  const p = S.hpos + delta;
+  if (p < 0 || p >= S.history.length) return;
+  S.hpos = p;
+  await openNote(S.history[p], { push: false });
+}
+
+async function pickNav(key) {
+  await flush();
+  S.nav = key;
+  renderNav();
+  renderList();
+  const keep = S.current != null && visible().some((n) => n.id === S.current);
+  if (!keep) await showFirstOrEmpty();
+}
+
+async function newNote() {
+  await flush();
+  const folder = S.nav.startsWith("nb:") ? S.nav.slice(3) : "";
+  const id = await api.create(folder, null);
+  if (!S.nav.startsWith("nb:")) S.nav = "all";
+  S.query = "";
+  $("filter").value = "";
+  await refreshAll();
+  await openNote(id);
+  $("title").focus();
+  $("title").select();
+}
+
+async function commitTitle() {
+  const m = S.current != null ? byId(S.current) : null;
+  if (!m) return;
+  const v = $("title").value.trim();
+  if (v === m.title) return;
+  if (!v) { $("title").value = m.title; return; }
+  await flush();
+  try {
+    upsert(await api.rename(m.id, v));
+  } catch {
+    $("title").value = m.title;
+    setState("Name unavailable");
+  }
+  await refreshAll();
+  const o = await api.read(m.id);
+  $("title").value = o.meta.title;
+  renderMeta(o.meta);
+  renderBacklinks(o.backlinks);
+}
+
+async function toggleTrash() {
+  const m = S.current != null ? byId(S.current) : null;
+  if (!m) return;
+  await flush();
+  if (m.trashed) await api.restore(m.id); else await api.trash(m.id);
+  await refreshAll();
+  await showFirstOrEmpty();
+}
+
+async function togglePin() {
+  const m = S.current != null ? byId(S.current) : null;
+  if (!m || m.trashed) return;
+  upsert(await api.setPinned(m.id, !m.pinned));
+  renderNav(); renderList(); renderChrome();
+}
+
+async function openWiki(title) {
+  await flush();
+  const id = await api.resolveLink(title, S.current);
+  S.query = ""; $("filter").value = "";
+  await refreshAll();
+  const m = byId(id);
+  S.nav = m?.trashed ? "trash" : "all";
+  await openNote(id);
+}
+
+function setMode(m) {
+  S.mode = m;
+  $("column").dataset.mode = m;
+  if (m !== "source") previewNow();
+  else editor.focus();
+  for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
+  editor.focus();
+}
+
+async function pickVault() {
+  await flush();
+  const p = await api.pickVault();
+  if (!p) return;
+  S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.hpos = -1;
+  await refreshAll();
+  await showFirstOrEmpty();
+}
+
+function toggleFocus() {
+  const on = $("app").classList.toggle("focus");
+  $("btn-focus").innerHTML = icon(on ? "focusIn" : "focusOut");
+  $("btn-focus").setAttribute("aria-label", on ? "Show sidebar and list" : "Focus on the editor");
+  requestAnimationFrame(() => editor?.view.requestMeasure());
+}
+
+function toggleSidebar() {
+  const off = $("app").classList.toggle("no-sidebar");
+  $("btn-sidebar").innerHTML = icon("sidebar");
+  localStorage.setItem("sidebar", off ? "off" : "on");
+}
+
+// ── Command palette ───────────────────────────────────────
+const P = { open: false, items: [], index: 0, provider: null };
+
+function paletteItems(q) {
+  q = q.trim().toLowerCase();
+  const cur = S.current != null ? byId(S.current) : null;
+  const cmds = [
+    { id: "new", title: "New note", hint: "⌘N", icon: "compose", run: newNote },
+    cur && !cur.trashed && { id: "tpl", title: "Insert template…", hint: "⌘T", icon: "notes", run: () => setTimeout(openTemplates) },
+    cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", hint: "Notes", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
+    cur && !cur.trashed && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", hint: "Notes", icon: "pin", run: togglePin },
+    { id: "m-edit", title: "Edit Markdown", hint: "⌘1", icon: "code", run: () => setMode("source") },
+    { id: "m-split", title: "Edit and preview", hint: "⌘2", icon: "split", run: () => setMode("split") },
+    { id: "m-preview", title: "Preview", hint: "⌘3", icon: "eye", run: () => setMode("preview") },
+    { id: "settings", title: "Settings…", hint: isMac ? "⌘," : "Ctrl+,", icon: "sliders", run: openSettings },
+    { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", hint: "Editor", icon: "edit", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
+    { id: "lnum", title: "Cycle line numbers", hint: "Editor", icon: "code", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
+    { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", hint: "Editor", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
+    { id: "sidebar", title: "Toggle sidebar", hint: "⌘\\", icon: "sidebar", run: toggleSidebar },
+    { id: "focus", title: "Focus on the editor", hint: "⌘.", icon: "focusOut", run: toggleFocus },
+    { id: "vault", title: "Open vault folder…", hint: "Vault", icon: "folder", run: pickVault },
+  ].filter(Boolean).filter((c) => !q || c.title.toLowerCase().includes(q));
+  const notes = S.notes
+    .filter((n) => !n.trashed && (!q || n.title.toLowerCase().includes(q)))
+    .sort((a, b) => b.modified - a.modified)
+    .slice(0, 40)
+    .map((n) => ({ id: "n" + n.id, title: n.title, hint: folderLabel(n.folder), icon: "notes", run: () => openNote(n.id) }));
+  return [...cmds, ...notes];
+}
+
+function renderPalette() {
+  const box = $("palette-list");
+  box.innerHTML = P.items.length
+    ? P.items.map((c, i) => `<button class="p-row" data-i="${i}" aria-selected="${i === P.index}">${icon(c.icon)}<span>${esc(c.title)}</span><span class="hint">${esc(c.hint)}</span></button>`).join("")
+    : `<div class="p-empty">Nothing found</div>`;
+  box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+function openPalette(provider = paletteItems, placeholder = "Type a command or note title") {
+  P.open = true;
+  P.provider = provider;
+  $("palette").hidden = false;
+  $("palette-q").value = "";
+  $("palette-q").placeholder = placeholder;
+  P.index = 0;
+  P.items = provider("");
+  renderPalette();
+  $("palette-q").focus();
+}
+
+function closePalette() {
+  if (!P.open) return;
+  P.open = false;
+  $("palette").hidden = true;
+}
+
+async function runPalette(i) {
+  const c = P.items[i];
+  closePalette();
+  if (c) await c.run();
+}
+
+// ── Settings window ───────────────────────────────────────
+const CATS = [
+  { id: "general", label: "General", icon: "sliders" },
+  { id: "themes", label: "Themes", icon: "palette" },
+  { id: "fonts", label: "Fonts", icon: "type" },
+  { id: "editor", label: "Editor", icon: "edit" },
+  { id: "files", label: "Files", icon: "folder" },
+  { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
+  { id: "about", label: "About", icon: "info" },
+];
+const MOD = isMac ? "⌘" : "Ctrl+";
+const HOTKEYS = [
+  ["Command palette", MOD + "K"], ["New note", MOD + "N"], ["Insert template", MOD + "T"], ["Save now", MOD + "S"],
+  ["Filter notes", MOD + "F"], ["Edit", MOD + "1"], ["Edit and preview", MOD + "2"], ["Preview", MOD + "3"],
+  ["Hide sidebar", MOD + "\\"], ["Focus on the editor", MOD + "."], ["Settings", MOD + ","],
+  ["Bold", MOD + "B"], ["Italic", MOD + "I"], ["Open link under cursor", MOD + "click"],
+];
+const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, f.group]).concat([["custom", "Other…", "", "Custom"]]);
+const font = (cat, key, label, hint, extra = {}) => [
+  { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
+  { cat, key: key.replace("Font", "Custom"), label: "Font name", hint: "Any font installed on this computer.", type: "input", placeholder: "JetBrains Mono", when: (c) => c[key] === "custom", sub: true },
+];
+const weight = (cat, key) => ({ cat, key, label: "Weight", type: "dd", num: true, options: WEIGHTS.map(([w, l]) => [w, l]) });
+const ROWS = [
+  { cat: "general", section: "Writing" },
+  { cat: "general", key: "defaultMode", label: "Open notes in", hint: "The view a note starts in.", type: "seg", options: [["source", "Edit"], ["split", "Split"], ["preview", "Preview"]] },
+  { cat: "general", section: "Interface" },
+  { cat: "general", key: "transparency", label: "Transparency", hint: "See the desktop through the window, like native macOS apps.", type: "switch" },
+  { cat: "general", key: "glass", label: "See-through amount", type: "slide", min: 10, max: 85, step: 5, fmt: (v) => v + " %", when: (c) => c.transparency, sub: true },
+  { cat: "general", key: "animations", label: "Animations", hint: "Motion in menus, panels and switches.", type: "switch" },
+  { cat: "general", label: "Reset all settings", hint: "Back to the defaults. Notes are not touched.", type: "reset" },
+
+  { cat: "themes", key: "theme", label: "Theme", type: "themes" },
+  { cat: "themes", key: "appearance", label: "Appearance", hint: "System follows macOS.", type: "seg", options: [["auto", "System"], ["light", "Light"], ["dark", "Dark"]], when: (c) => c.theme === "default" },
+  { cat: "themes", key: "codeTheme", label: "Code colours", hint: "Syntax colours in code blocks.", type: "seg", options: Object.entries(CODE_THEMES), when: (c) => c.theme === "default" },
+
+  { cat: "fonts", type: "sample", label: "Sample" },
+  { cat: "fonts", section: "Interface" },
+  ...font("fonts", "uiFont", "Font", "Menus, lists and this window."),
+  { cat: "fonts", section: "Editor" },
+  ...font("fonts", "editorFont", "Font"),
+  { cat: "fonts", key: "fontSize", label: "Size", type: "slide", min: 11, max: 28, step: 1, fmt: (v) => v + " px" },
+  weight("fonts", "editorWeight"),
+  { cat: "fonts", key: "lineHeight", label: "Line height", type: "slide", min: 1.2, max: 2.4, step: 0.05, fmt: (v) => v.toFixed(2) },
+  { cat: "fonts", section: "Code" },
+  ...font("fonts", "codeFont", "Font", "Code blocks, inline code and line numbers."),
+  weight("fonts", "codeWeight"),
+  { cat: "fonts", key: "ligatures", label: "Ligatures", hint: "Join characters like -> => != when the font supports it.", type: "switch" },
+  { cat: "fonts", section: "Preview" },
+  ...font("fonts", "previewFont", "Font", "Body text of the rendered note."),
+  ...font("fonts", "previewHeadFont", "Heading font"),
+  { cat: "fonts", key: "previewSize", label: "Size", type: "slide", min: 12, max: 28, step: 1, fmt: (v) => v + " px" },
+  weight("fonts", "previewWeight"),
+  { cat: "fonts", key: "previewLineHeight", label: "Line height", type: "slide", min: 1.2, max: 2.4, step: 0.05, fmt: (v) => v.toFixed(2) },
+
+  { cat: "editor", section: "Display" },
+  { cat: "editor", key: "lineNumbers", label: "Line numbers", hint: "Relative counts the distance from the cursor line.", type: "seg", options: [["off", "Off"], ["absolute", "Absolute"], ["relative", "Relative"]] },
+  { cat: "editor", key: "smoothCursor", label: "Smooth cursor", hint: "Soft blink, gliding caret and fading selections.", type: "switch" },
+  { cat: "editor", key: "activeLine", label: "Highlight current line", type: "switch" },
+  { cat: "editor", key: "wordWrap", label: "Word wrap", type: "switch" },
+  { cat: "editor", section: "Input" },
+  { cat: "editor", key: "spellcheck", label: "Spell check", type: "switch" },
+  { cat: "editor", key: "vim", label: "Vim keys", hint: "Motions and : commands (:w, :set nu, :set rnu, :set wrap).", type: "switch" },
+
+  { cat: "files", section: "Vault" },
+  { cat: "files", label: "Vault folder", type: "vault" },
+
+  { cat: "hotkeys", section: "Shortcuts" },
+  ...HOTKEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
+
+  { cat: "about", section: "Notes" },
+  { cat: "about", label: "Version", hint: "Local-first Markdown notes. Your files stay plain .md.", type: "text", text: "0.1.0" },
+];
+
+const PREF = { cat: CATS.some((c) => c.id === localStorage.getItem("pref.cat")) ? localStorage.getItem("pref.cat") : "general", q: "", vault: "" };
+const catOf = (id) => CATS.find((c) => c.id === id);
+
+function controlFor(r, cur) {
+  const v = cur[r.key];
+  if (r.type === "seg") return `<div class="segmented text">${r.options.map(([k, l]) => `<button data-set="${r.key}" data-v="${k}" aria-selected="${v === k}">${l}</button>`).join("")}</div>`;
+  if (r.type === "dd") {
+    const o = r.options.find(([k]) => String(k) === String(v)) || r.options[0];
+    return `<button class="dd" data-dd="${r.key}" aria-haspopup="listbox" aria-label="${r.label}" style="${o[2] ? `font-family:${o[2].replace(/"/g, "&quot;")}` : ""}"><span>${esc(o[1])}</span>${icon("chevronDown", 14)}</button>`;
+  }
+  if (r.type === "themes") return `<div class="theme-grid" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([k, t]) => {
+    const tv = themeVars(k);
+    const st = tv ? Object.entries(tv).map(([n, x]) => `${n}:${x}`).join(";") + `;--paper:${tv["--paper-c"]}` : "";
+    return `<button class="theme-card" role="radio" data-set="theme" data-v="${k}" aria-checked="${v === k}"><span class="tc-view" style="${st}"><span class="tc-h"># Notes</span><span class="tc-t">Plain text, <b>bold</b></span><span class="tc-c">\`code\`</span><span class="tc-dot"></span></span><span class="tc-name">${t.label}${v === k ? icon("check", 16) : ""}</span></button>`;
+  }).join("")}</div>`;
+  if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
+  if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># Morning notes</b></div><div>- ship the settings window</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>Morning notes</h3><p>Ship the settings window, then call <code>a != b</code> done.</p></div></div>`;
+  if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
+  if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
+  if (r.type === "reset") return `<button class="btn quiet" id="s-reset">Reset…</button>`;
+  if (r.type === "vault") return `<button class="btn quiet" id="s-vault">Change folder…</button>`;
+  if (r.type === "keys") return `<span class="keys">${r.keys.split(/(?<=[⌘⇧⌥⌃])|\+/).filter(Boolean).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
+  if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
+  return "";
+}
+
+function rowHtml(r, cur) {
+  if (r.section) return `<div class="s-section">${r.section}</div>`;
+  const hint = r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
+  if (r.type === "sample") return `<div class="s-block">${controlFor(r, cur)}</div>`;
+  if (r.type === "themes") return `<div class="s-block">${controlFor(r, cur)}</div>`;
+  const stack = r.sub ? " sub" : "";
+  return `<div class="s-row${stack}"><div class="s-label">${r.label}${hint}</div>${controlFor(r, cur)}</div>`;
+}
+
+function renderCats() {
+  const searching = PREF.q.trim() !== "";
+  $("pref-cats").innerHTML = CATS.map((c) => `<button class="pref-cat" role="tab" data-cat="${c.id}" aria-selected="${!searching && c.id === PREF.cat}">${icon(c.icon, 22)}<span>${c.label}</span></button>`).join("");
+}
+
+function renderSettings({ animate = false } = {}) {
+  const cur = settings.get();
+  const body = $("settings-body");
+  const keep = body.scrollTop;
+  const q = PREF.q.trim().toLowerCase();
+  let html = "", title = "";
+  if (q) {
+    title = "Search";
+    const hits = ROWS.filter((r) => !r.section && r.type !== "sample" && (!r.when || r.when(cur)) && `${r.label} ${r.hint || ""} ${r.keys || ""} ${r.text || ""}`.toLowerCase().includes(q));
+    html = hits.length
+      ? CATS.map((c) => {
+          const rows = hits.filter((r) => r.cat === c.id);
+          return rows.length ? `<div class="s-section">${c.label}</div>` + rows.map((r) => rowHtml(r, cur)).join("") : "";
+        }).join("")
+      : `<div class="s-empty">Nothing matches “${esc(PREF.q.trim())}”.</div>`;
+  } else {
+    title = catOf(PREF.cat).label;
+    html = ROWS.filter((r) => r.cat === PREF.cat && (!r.when || r.when(cur))).map((r) => rowHtml(r, cur)).join("");
+  }
+  $("pref-title").textContent = title;
+  body.innerHTML = html;
+  body.classList.remove("enter");
+  if (animate) { void body.offsetWidth; body.classList.add("enter"); }
+  body.scrollTop = animate ? 0 : keep;
+  renderCats();
+}
+
+function setCat(id) {
+  PREF.cat = id; PREF.q = ""; $("pref-search").value = "";
+  localStorage.setItem("pref.cat", id);
+  renderSettings({ animate: true });
+}
+
+let settingsFrom = null;
+async function openSettings() {
+  closePalette();
+  closeMenu();
+  settingsFrom = document.activeElement;
+  PREF.q = ""; $("pref-search").value = "";
+  PREF.vault = PREF.vault || (await api.vaultPath().catch(() => ""));
+  renderSettings();
+  const el = $("settings");
+  el.classList.remove("out");
+  el.hidden = false;
+}
+function closeSettings() {
+  const el = $("settings");
+  if (el.hidden || el.classList.contains("out")) return;
+  const done = () => { el.hidden = true; el.classList.remove("out"); (settingsFrom && document.contains(settingsFrom) ? settingsFrom : editor?.view?.contentDOM)?.focus?.(); };
+  if (document.documentElement.dataset.motion === "off") return done();
+  el.classList.add("out");
+  setTimeout(done, 130);
+}
+const settingsOpen = () => !$("settings").hidden && !$("settings").classList.contains("out");
+
+function wireSettings() {
+  $("settings-close").innerHTML = icon("close");
+  $("pref-search-icon").innerHTML = icon("search", 16);
+  $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
+  $("settings-close").onclick = closeSettings;
+  $("pref-cats").addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (b) setCat(b.dataset.cat); });
+  $("pref-cats").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const i = CATS.findIndex((c) => c.id === PREF.cat) + (e.key === "ArrowDown" ? 1 : -1);
+    const c = CATS[(i + CATS.length) % CATS.length];
+    setCat(c.id);
+    $("pref-cats").querySelector(`[data-cat="${c.id}"]`)?.focus();
+  });
+  $("pref-search").addEventListener("input", (e) => { PREF.q = e.target.value; renderSettings({ animate: false }); });
+  $("pref-search").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && PREF.q) { e.stopPropagation(); PREF.q = ""; e.target.value = ""; renderSettings({ animate: true }); }
+    if (e.key === "ArrowDown") { e.preventDefault(); $("pref-cats").querySelector("[aria-selected=true], .pref-cat")?.focus(); }
+  });
+  const body = $("settings-body");
+  let armed = 0;
+  body.addEventListener("input", (e) => {
+    const tx = e.target.closest("[data-text]");
+    if (tx) { PREF.sliding = true; settings.set({ [tx.dataset.text]: tx.value }); PREF.sliding = false; return; }
+    const sl = e.target.closest("[data-slide]");
+    if (!sl) return;
+    const row = ROWS.find((r) => r.key === sl.dataset.slide);
+    const v = Number(sl.value);
+    PREF.sliding = true;
+    settings.set({ [row.key]: v });
+    PREF.sliding = false;
+    sl.style.setProperty("--p", ((v - row.min) / (row.max - row.min)) * 100 + "%");
+    sl.parentElement.querySelector("output").textContent = row.fmt(settings.get()[row.key]);
+  });
+  body.addEventListener("click", (e) => {
+    const dd = e.target.closest("[data-dd]");
+    if (dd) {
+      const row = ROWS.find((r) => r.key === dd.dataset.dd);
+      const cur = settings.get()[row.key];
+      const groups = [];
+      for (const o of row.options) { if (o[3] && !groups.includes(o[3])) { groups.push(o[3]); } }
+      const items = [];
+      for (const o of row.options) {
+        if (o[3] && !items.some((i) => i.head === o[3])) items.push({ head: o[3] });
+        items.push({ label: o[1], font: o[2] || "", checked: String(o[0]) === String(cur), run: () => settings.set({ [row.key]: row.num ? Number(o[0]) : o[0] }) });
+      }
+      showMenu(dd, items, { width: Math.max(220, dd.offsetWidth) });
+      return;
+    }
+    const seg = e.target.closest("[data-set]");
+    const tog = e.target.closest("[data-toggle]");
+    if (seg) settings.set({ [seg.dataset.set]: seg.dataset.v });
+    else if (tog) settings.set({ [tog.dataset.toggle]: !settings.get()[tog.dataset.toggle] });
+    else if (e.target.id === "s-vault") { closeSettings(); pickVault(); }
+    else if (e.target.id === "s-reset") {
+      const b = e.target;
+      if (armed) { clearTimeout(armed); armed = 0; settings.reset(); return; }
+      b.textContent = "Click again to reset"; b.classList.add("danger");
+      armed = setTimeout(() => { armed = 0; b.textContent = "Reset…"; b.classList.remove("danger"); }, 2500);
+    }
+  });
+}
+
+function showVimMode(mode) {
+  const b = $("vim-badge");
+  b.hidden = !mode;
+  if (mode) { b.dataset.mode = mode; b.textContent = mode.toUpperCase(); }
+}
+
+// ── Wiring ────────────────────────────────────────────────
+function wire() {
+  $("nav").addEventListener("contextmenu", (e) => {
+    const b = e.target.closest("[data-nav^='nb:']");
+    if (!b) return;
+    e.preventDefault();
+    const f = b.dataset.nav.slice(3);
+    showMenu(b, [
+      { label: "Change icon…", icon: icon("sparkles", 16), run: () => openIconPicker(b, f) },
+      notebookIcon(f) && { label: "Default icon", icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
+    ].filter(Boolean));
+  });
+  $("nav").addEventListener("click", (e) => { const b = e.target.closest("[data-nav]"); if (b) pickNav(b.dataset.nav); });
+  $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (b) openNote(Number(b.dataset.id)); });
+  $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
+
+  $("btn-new").onclick = newNote;
+  $("btn-empty-new").onclick = newNote;
+  $("btn-sidebar").onclick = toggleSidebar;
+  $("btn-sidebar-open").onclick = toggleSidebar;
+  $("btn-focus").onclick = toggleFocus;
+  $("btn-settings").onclick = openSettings;
+  $("btn-back").onclick = () => go(-1);
+  $("btn-forward").onclick = () => go(1);
+  $("btn-pin").onclick = togglePin;
+  $("btn-tags").onclick = () => { $("tag-input")?.focus(); };
+  $("btn-more").onclick = () => {
+    const m = byId(S.current);
+    showMenu($("btn-more"), [
+      { label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
+      m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
+      m && !m.trashed && { label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
+      { sep: true },
+      { label: "Settings…", icon: icon("sliders", 15), run: openSettings },
+      m && { sep: true },
+      m && { label: m.trashed ? "Restore from Trash" : "Move to Trash", icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
+    ].filter(Boolean), { align: "right" });
+  };
+  $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) setMode(b.dataset.mode); });
+
+  let ft;
+  $("filter").addEventListener("input", (e) => {
+    clearTimeout(ft);
+    ft = setTimeout(async () => {
+      S.query = e.target.value;
+      S.matches = S.query ? new Set((await api.list(S.query)).map((n) => n.id)) : null;
+      renderList();
+    }, 80);
+  });
+  $("filter").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.target.value = ""; e.target.dispatchEvent(new Event("input")); e.target.blur(); }
+    if (e.key === "Enter") { const f = visible()[0]; if (f) { openNote(f.id); editor.focus(); } }
+  });
+
+  const title = $("title");
+  title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commitTitle().then(() => editor.focusStart()); } if (e.key === "Escape") { const m = byId(S.current); if (m) title.value = m.title; title.blur(); } });
+  title.addEventListener("blur", commitTitle);
+
+  $("meta").addEventListener("click", async (e) => {
+    const m = byId(S.current);
+    if (!m) return;
+    if (e.target.closest("#status-btn")) {
+      statusMenu(e.target.closest("#status-btn"));
+    } else if (e.target.closest("#folder-btn")) {
+      folderMenu(e.target.closest("#folder-btn"));
+    } else if (e.target.closest("[data-untag]")) {
+      const t = e.target.closest("[data-untag]").dataset.untag;
+      upsert(await api.setTags(m.id, m.tags.filter((x) => x !== t)));
+      renderMeta(byId(m.id)); renderNav(); renderList();
+    } else if (e.target.closest("[data-tag]")) {
+      pickNav("tag:" + e.target.closest("[data-tag]").dataset.tag);
+    }
+  });
+  $("meta").addEventListener("keydown", async (e) => {
+    if (e.target.id !== "tag-input") return;
+    const m = byId(S.current);
+    if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
+    if (e.key === "Enter" && m) {
+      const add = e.target.value.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean);
+      if (!add.length) return;
+      upsert(await api.setTags(m.id, [...new Set([...m.tags, ...add])]));
+      renderMeta(byId(m.id)); renderNav(); renderList();
+      $("tag-input").focus();
+    }
+  });
+
+  // palette
+  $("palette").addEventListener("mousedown", (e) => { if (e.target === $("palette")) closePalette(); });
+  $("palette-list").addEventListener("click", (e) => { const b = e.target.closest(".p-row"); if (b) runPalette(Number(b.dataset.i)); });
+  $("palette-q").addEventListener("input", (e) => { P.index = 0; P.items = P.provider(e.target.value); renderPalette(); });
+  $("palette-q").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { P.index = Math.min(P.items.length - 1, P.index + 1); renderPalette(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { P.index = Math.max(0, P.index - 1); renderPalette(); e.preventDefault(); }
+    else if (e.key === "Enter") { runPalette(P.index); e.preventDefault(); }
+    else if (e.key === "Escape") { closePalette(); e.preventDefault(); }
+  });
+
+  // global keys
+  window.addEventListener("keydown", (e) => {
+    if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); e.preventDefault(); return; }
+    if (e.key === "Escape" && settingsOpen()) { closeSettings(); e.preventDefault(); return; }
+    if (mod && !e.altKey) {
+      const k = e.key.toLowerCase();
+      const hit = (fn) => { e.preventDefault(); e.stopPropagation(); fn(); };
+      if (k === "k" || k === "p") return hit(() => (P.open ? closePalette() : openPalette()));
+      if (k === ",") return hit(() => (settingsOpen() ? closeSettings() : openSettings()));
+      if (P.open || settingsOpen()) return;
+      if (k === "n") return hit(newNote);
+      if (k === "t") return hit(openTemplates);
+      if (k === "s") return hit(flush);
+      if (k === "f") return hit(() => { $("filter").focus(); $("filter").select(); });
+      if (k === "1") return hit(() => setMode("source"));
+      if (k === "2") return hit(() => setMode("split"));
+      if (k === "3") return hit(() => setMode("preview"));
+      if (k === "\\") return hit(toggleSidebar);
+      if (k === ".") return hit(toggleFocus);
+      if (k === "[") return hit(() => go(-1));
+      if (k === "]") return hit(() => go(1));
+      if (k === "backspace" && e.shiftKey) return hit(toggleTrash);
+    }
+    if (e.key === "Escape" && document.getElementById("menu")) { closeMenu(); return; }
+    if (e.key === "Escape" && P.open) { closePalette(); return; }
+    // list navigation when nothing is being typed
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !e.target.closest?.("input, .cm-editor")) {
+      const v = visible();
+      const i = v.findIndex((n) => n.id === S.current);
+      const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+      if (n) { e.preventDefault(); openNote(n.id); }
+    }
+  }, true);
+  window.addEventListener("keyup", (e) => { if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.remove("mod"); });
+  window.addEventListener("blur", () => { document.body.classList.remove("mod"); flush(); });
+}
+
+// ── Boot ──────────────────────────────────────────────────
+async function boot() {
+  const flags = await invoke("flags").catch(() => ({}));
+  if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
+  if (flags.codetheme) settings.set({ codeTheme: flags.codetheme });
+  try { if (flags.set) settings.set(JSON.parse(flags.set)); } catch {}
+  settings.applyCss();
+  scheme.addEventListener("change", applyAppearance);
+  applyAppearance();
+
+  $("btn-sidebar").innerHTML = icon("sidebar");
+  $("btn-sidebar-open").innerHTML = icon("sidebar");
+  $("btn-settings").innerHTML = icon("sliders");
+  $("btn-new").innerHTML = icon("compose");
+  $("filter-icon").innerHTML = icon("search", 14);
+  $("btn-focus").innerHTML = icon("focusOut");
+  $("btn-back").innerHTML = icon("arrowLeft");
+  $("btn-forward").innerHTML = icon("arrowRight");
+  $("empty-icon").innerHTML = icon("notes", 24);
+  $("palette-icon").innerHTML = icon("search", 20);
+  $("btn-empty-new").innerHTML = icon("plus", 14) + "New note";
+  const [bs, bp, bv] = $("modes").children;
+  bs.innerHTML = icon("code"); bp.innerHTML = icon("split"); bv.innerHTML = icon("eye");
+  if ((flags.sidebar || localStorage.getItem("sidebar")) === "off") $("app").classList.add("no-sidebar");
+
+  preview = createPreview($("preview"), {
+    onOpenWiki: openWiki,
+    onOpenUrl: (u) => api.openUrl(u),
+    hasNote: (t) => S.titleLower.has(t.toLowerCase()),
+  });
+  editor = createEditor($("editor"), {
+    onChange: onEdit,
+    onOpenWiki: openWiki,
+    onOpenUrl: (u) => api.openUrl(u),
+    titles: () => S.titles,
+    hasNote: (t) => S.titleLower.has(t.toLowerCase()),
+    onVimMode: showVimMode,
+    onTemplates: openTemplates,
+    settings: settings.get(),
+  });
+  // split: keep both panes at the same relative scroll position
+  {
+    const ed = editor.view.scrollDOM, pv = $("preview");
+    let lock = 0;
+    const sync = (from, to) => () => {
+      if (S.mode !== "split" || lock) return;
+      const max = from.scrollHeight - from.clientHeight;
+      lock = 1;
+      to.scrollTop = max > 0 ? (from.scrollTop / max) * (to.scrollHeight - to.clientHeight) : 0;
+      requestAnimationFrame(() => (lock = 0));
+    };
+    ed.addEventListener("scroll", sync(ed, pv));
+    pv.addEventListener("scroll", sync(pv, ed));
+  }
+  registerVimCommands({ get: settings.get, set: settings.set, save: flush });
+  settings.subscribe((cur, changed) => {
+    settings.applyCss(cur);
+    if ("appearance" in changed || "theme" in changed) applyAppearance();
+    editor.configure(cur);
+    if (settingsOpen() && !PREF.sliding) renderSettings();
+  });
+  wire();
+  wireSettings();
+  const paneBox = document.querySelector(".pane");
+  const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
+  new ResizeObserver(trackPane).observe(paneBox);
+  trackPane();
+  setMode(flags.mode || settings.get().defaultMode);
+  if (flags.focus) toggleFocus();
+  if (flags.picker) setTimeout(() => { const b = document.querySelector("[data-nav^='nb:']"); if (b) openIconPicker(b, b.dataset.nav.slice(3)); }, 900);
+  document.activeElement?.blur?.();
+
+  await refreshAll();
+  const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
+  if (pick) await openNote(pick.id); else showEmpty(true);
+  if (flags.nav) await pickNav(flags.nav);
+  if (flags.palette) openPalette();
+  if (flags.settings) { if (catOf(flags.settings)) { PREF.cat = flags.settings; } openSettings(); }
+  if (flags.palette_q) { $("palette-q").value = flags.palette_q; P.items = P.provider(flags.palette_q); renderPalette(); }
+
+  if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
+
+  setInterval(async () => {
+    if (P.open) return;
+    const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
+    if (!changed.length) return;
+    await refreshAll();
+    const cur = S.current != null ? byId(S.current) : null;
+    if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
+    else if (cur && changed.includes(cur.id) && !S.dirty) {
+      const o = await api.read(cur.id);
+      S.patching = true; editor.patchDoc(o.body); S.patching = false;
+      if (S.mode !== "source") previewNow();
+      renderMeta(o.meta); renderBacklinks(o.backlinks);
+    }
+  }, 1500);
+  setInterval(renderList, 60000);
+}
+
+// Dev only: NOTES_SELFTEST=1 drives the real UI and reports to stderr.
+async function selftest() {
+  const log = (m) => invoke("log", { msg: m });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  await newNote();
+  check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
+  $("title").value = "Self test";
+  await commitTitle();
+  check("rename", byId(S.current)?.title === "Self test");
+  // edge cases: taken name keeps the old title, odd characters become safe
+  const selfId = S.current;
+  $("title").value = "Editor showcase";
+  await commitTitle();
+  check("rename to a taken title is refused", byId(selfId)?.title === "Self test" && $("title").value === "Self test");
+  $("title").value = "a/b: c?";
+  await commitTitle();
+  check("odd characters in a title are made safe", byId(selfId)?.title === "a-b- c-");
+  $("title").value = "Self test";
+  await commitTitle();
+  const text = "## Hello\n\nSome **bold** and *italic* with `code`.\n\n- [ ] one\n- [x] two\n- plain with [[Quick capture]] link\n\n> quoted\n";
+  editor.view.dispatch({ changes: { from: 0, insert: text } });
+  await sleep(1000);
+  const o = await api.read(S.current);
+  check("autosave wrote body", o.body === text);
+  check("state saved", $("save-state").textContent === "Saved");
+  const qc = S.notes.find((n) => n.title === "Quick capture");
+  const back = await api.read(qc.id);
+  check("backlink appears on target", back.backlinks.some((b) => b.title === "Self test"));
+  await api.setTags(S.current, ["alpha", "beta"]);
+  await api.setStatus(S.current, 2);
+  await refreshAll();
+  check("tags + status stored", byId(S.current).tags.join() === "alpha,beta" && byId(S.current).status === 2);
+  S.query = "bold"; S.matches = new Set((await api.list("bold")).map((n) => n.id));
+  check("filter finds body text", S.matches.has(S.current));
+  S.query = ""; S.matches = null;
+  const id = S.current;
+  await toggleTrash();
+  check("trash hides note", !visible().some((n) => n.id === id) && byId(id).trashed);
+  await pickNav("trash");
+  check("trash view lists it", visible().some((n) => n.id === id));
+  await openNote(id);
+  await toggleTrash();
+  await pickNav("all");
+  check("after trashing, a live note is selected", S.current == null || !byId(S.current)?.trashed);
+  check("restore brings it back", !byId(id).trashed);
+  await openNote(id);
+  // notebook icon picker
+  const nbRow = document.querySelector("[data-nav^='nb:']");
+  nbRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  await sleep(60);
+  [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.includes("Change icon")).click();
+  await sleep(60);
+  check("icon picker has 80+ icons", document.querySelectorAll("#menu .ip-btn").length >= 80);
+  const pick = document.querySelector('#menu .ip-btn[data-id="nb-rocket"]');
+  pick.click();
+  await sleep(80);
+  check("notebook icon applied in sidebar", notebookIcon(nbRow.dataset.nav.slice(3)) === "nb-rocket" && document.querySelector("[data-nav^='nb:'] svg path").getAttribute("d").startsWith("M5 19c.5-3"));
+  setNotebookIcon(nbRow.dataset.nav.slice(3), null); renderNav();
+
+  // status + notebook menus (mouse paths)
+  $("status-btn").click();
+  await sleep(100);
+  check("status menu opens", !!document.getElementById("menu"));
+  [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.includes("Completed"))?.click();
+  await sleep(300);
+  check("status menu sets Completed", byId(id).status === 3);
+  $("folder-btn").click();
+  await sleep(100);
+  const target = [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.trim() === "Engineering");
+  check("notebook menu lists notebooks", !!target);
+  target?.click();
+  await sleep(500);
+  check("notebook menu moves note", byId(id).folder === "Engineering");
+  $("btn-more").click();
+  await sleep(100);
+  check("more menu opens", !!document.querySelector("#menu .menu-item"));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(100);
+  check("escape closes menu", !document.getElementById("menu"));
+  if ($("app").classList.contains("no-sidebar")) { $("btn-sidebar-open").click(); await sleep(350); }
+  $("btn-sidebar").click();
+  await sleep(350);
+  check("sidebar hidden, reopen button visible", $("app").classList.contains("no-sidebar") && getComputedStyle($("btn-sidebar-open")).display !== "none");
+  $("btn-sidebar-open").click();
+  await sleep(350);
+  check("reopen brings sidebar back", !$("app").classList.contains("no-sidebar"));
+  await openNote(id);
+
+  // settings window
+  await openSettings();
+  await sleep(250);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 7);
+  document.querySelector('[data-cat="fonts"]').click();
+  await sleep(100);
+  check("category switch shows Fonts rows", $("pref-title").textContent === "Fonts" && !!document.querySelector('[data-slide="fontSize"]'));
+  const sl = document.querySelector('[data-slide="fontSize"]');
+  sl.value = "19"; sl.dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(100);
+  check("slider applies live", settings.get().fontSize === 19 && getComputedStyle(document.documentElement).getPropertyValue("--editor-size").trim() === "19px");
+  settings.set({ fontSize: 16 });
+  document.querySelector('[data-cat="fonts"]').click();
+  await sleep(100);
+  check("fonts category has dropdowns + sample", document.querySelectorAll(".dd").length >= 8 && !!document.querySelector(".font-sample"));
+  document.querySelector('[data-dd="editorFont"]').click();
+  await sleep(80);
+  check("font dropdown lists families with groups", document.querySelectorAll("#menu .menu-item").length >= 15 && document.querySelectorAll("#menu .menu-head").length >= 4);
+  [...document.querySelectorAll("#menu .menu-item")].find((b) => b.textContent.includes("Menlo")).click();
+  await sleep(80);
+  check("dropdown choice applies", settings.get().editorFont === "menlo" && getComputedStyle(document.documentElement).getPropertyValue("--editor-font").includes("Menlo") && !document.getElementById("menu"));
+  settings.set({ codeFont: "courier", ligatures: false, previewFont: "georgia", previewSize: 20, uiFont: "system", editorWeight: 500, previewWeight: 300 });
+  await sleep(50);
+  const rs = getComputedStyle(document.documentElement);
+  check("font settings reach css vars", rs.getPropertyValue("--font-mono").includes("Courier") && rs.getPropertyValue("--ligatures").trim() === "none" && rs.getPropertyValue("--preview-size").trim() === "20px" && rs.getPropertyValue("--preview-font").includes("Georgia") && !rs.getPropertyValue("--font-ui").includes("Geist") && rs.getPropertyValue("--editor-weight").trim() === "500" && rs.getPropertyValue("--preview-weight").trim() === "300");
+  settings.set({ editorFont: "custom", editorCustom: "JetBrains Mono!<>" });
+  await sleep(50);
+  check("custom font sanitised, input row appears", settings.get().editorCustom === "JetBrains Mono" && getComputedStyle(document.documentElement).getPropertyValue("--editor-font").startsWith('"JetBrains Mono"') && !!document.querySelector('[data-text="editorCustom"]'));
+  settings.set({ editorFont: "geistmono", editorCustom: "", codeFont: "geistmono", ligatures: true, previewFont: "geist", previewSize: 17, uiFont: "geist", editorWeight: 400, previewWeight: 400 });
+  document.querySelector('[data-cat="themes"]').click();
+  await sleep(100);
+  check("themes: 6 cards", document.querySelectorAll(".theme-card").length === 6);
+  document.querySelector('.theme-card[data-v="gruvbox"]').click();
+  await sleep(100);
+  check("theme applies palette + forces dark", document.documentElement.dataset.palette === "gruvbox" && document.documentElement.dataset.theme === "dark" && getComputedStyle(document.documentElement).getPropertyValue("--paper-c").trim() === "#282828" && !document.querySelector('[data-set="appearance"]'));
+  settings.set({ theme: "default" });
+  await sleep(50);
+  check("default theme restores tokens", document.documentElement.style.getPropertyValue("--paper-c") === "" && !!document.querySelector('[data-set="appearance"]'));
+  $("pref-search").value = "vim"; $("pref-search").dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(100);
+  check("search finds Vim keys only", document.querySelectorAll("#settings-body .s-row").length >= 1 && !!document.querySelector('[data-toggle="vim"]') && !document.querySelector('[data-slide="fontSize"]'));
+  $("pref-search").value = "zzzz"; $("pref-search").dispatchEvent(new Event("input", { bubbles: true }));
+  await sleep(50);
+  check("search shows empty state", !!document.querySelector(".s-empty"));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(300);
+  check("escape closes settings", $("settings").hidden);
+  settings.set({ transparency: false });
+  check("transparency off makes panes opaque", document.documentElement.dataset.glass === "off" && getComputedStyle(document.documentElement).getPropertyValue("--a-sidebar").trim() === "100%");
+  settings.set({ transparency: true });
+  check("transparency on by default", document.documentElement.dataset.glass === "on" && DEFAULTS.transparency === true);
+  settings.set({ animations: false });
+  check("animations off flag", document.documentElement.dataset.motion === "off");
+  settings.set({ animations: true });
+
+  // settings: line numbers, wrap, vim, code highlighting
+  const doc0 = editor.getDoc();
+  const block = "\n```rust\nfn main() { let x = 42; // hi\n}\n```\n";
+  editor.view.dispatch({ changes: { from: doc0.length, insert: block } });
+  settings.set({ lineNumbers: "relative" });
+  const line3 = editor.view.state.doc.line(3).from;
+  editor.view.dispatch({ selection: { anchor: line3 } });
+  await sleep(300);
+  const nums = [...document.querySelectorAll(".cm-numbers .cm-gutterElement:not([style*=\"hidden\"]) .cm-num")].map((n) => n.textContent);
+  check("relative numbers (3 current, neighbours 1/2)", nums[2] === "3" && nums[0] === "2" && nums[1] === "1");
+  settings.set({ lineNumbers: "absolute" });
+  await sleep(150);
+  check("absolute numbers", [...document.querySelectorAll(".cm-numbers .cm-gutterElement:not([style*=\"hidden\"]) .cm-num")].slice(0, 3).map((n) => n.textContent).join() === "1,2,3");
+  settings.set({ wordWrap: false });
+  await sleep(100);
+  check("wrap off", !document.querySelector(".cm-lineWrapping"));
+  settings.set({ wordWrap: true });
+  await sleep(100);
+  check("wrap on", !!document.querySelector(".cm-lineWrapping"));
+  await sleep(700);
+  const colours = new Set([...document.querySelectorAll(".cm-line span")].map((e) => getComputedStyle(e).color));
+  check("rust block highlighted (" + colours.size + " colours)", colours.size >= 3);
+  editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: "\n# Heading\n\nSee [[Quick capture]] and **bold**.\n" } });
+  setMode("preview");
+  await sleep(800);
+  const pv = $("preview");
+  check("preview hides editor", getComputedStyle($("editor")).display === "none" && getComputedStyle(pv).display !== "none");
+  check("preview renders heading + code", !!pv.querySelector("h1") && !!pv.querySelector("pre.pv-code code"));
+  check("preview highlights rust", new Set([...pv.querySelectorAll("pre.pv-code span")].map((e) => getComputedStyle(e).color)).size >= 3);
+  setMode("split");
+  await sleep(300);
+  check("split shows both", getComputedStyle($("editor")).display !== "none" && getComputedStyle(pv).display !== "none");
+  setMode("source");
+  settings.set({ lineHeight: 2.0, fontSize: 18 });
+  await sleep(150);
+  check("line height + size via css vars", getComputedStyle(document.documentElement).getPropertyValue("--editor-lh").trim() === "2" && getComputedStyle(document.querySelector(".cm-content")).fontSize === "18px");
+  settings.set({ vim: true });
+  await sleep(300);
+  check("vim badge NORMAL", !$("vim-badge").hidden && $("vim-badge").textContent === "NORMAL");
+  editor.ex("set nonumber");
+  check(":set nonumber", settings.get().lineNumbers === "off");
+  editor.ex("set rnu");
+  check(":set rnu", settings.get().lineNumbers === "relative");
+  editor.ex("set nowrap");
+  check(":set nowrap", settings.get().wordWrap === false);
+  settings.reset();
+  await sleep(200);
+  editor.focus();
+  await sleep(100);
+  editor.view.dispatch({ selection: { anchor: 1 } });
+  await sleep(250);
+  const x0 = document.querySelector(".cm-cursor").getBoundingClientRect().left;
+  editor.view.dispatch({ selection: { anchor: 6 } });
+  await sleep(35);
+  const xMid = document.querySelector(".cm-cursor").getBoundingClientRect().left;
+  await sleep(300);
+  const x1 = document.querySelector(".cm-cursor").getBoundingClientRect().left;
+  check("caret moves with an animation (mid " + Math.round(xMid - x0) + " of " + Math.round(x1 - x0) + " px)", xMid > x0 + 0.5 && xMid < x1 - 0.5);
+  settings.set({ vim: true });
+  await sleep(200);
+  editor.focus();
+  editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ":", shiftKey: true, bubbles: true }));
+  await sleep(300);
+  const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
+  settings.set({ smoothCursor: true });
+  await sleep(50);
+  const cur = document.querySelector(".cm-cursor");
+  const cs = cur && getComputedStyle(cur);
+  check("caret glides and breathes", !!cs && cs.transitionProperty.includes("left") && cs.animationName.startsWith("cur-") && document.documentElement.dataset.smooth === "on");
+  check("vim panel inside pane", !!vp && vp.getBoundingClientRect().left >= pb.left && vp.getBoundingClientRect().right <= pb.right + 1);
+  settings.set({ vim: false });
+  check("reset restores defaults", settings.get().vim === false && $("vim-badge").hidden);
+  editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
+  await sleep(900);
+  await log("DONE");
+}
+
+boot().catch((e) => { console.error(e); document.body.insertAdjacentHTML("beforeend", `<pre style="padding:24px;user-select:text">${esc(e?.stack || e)}</pre>`); });

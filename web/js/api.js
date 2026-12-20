@@ -1,0 +1,22 @@
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export const api = {
+  vaultPath: () => invoke("vault_path"),
+  list: (query = "") => invoke("list", { query }),
+  read: (id) => invoke("read", { id }),
+  write: (id, body) => invoke("write", { id, body }),
+  create: (folder, title = null) => invoke("create", { folder, title }),
+  rename: (id, title) => invoke("rename", { id, title }),
+  setStatus: (id, status) => invoke("set_status", { id, status }),
+  moveNote: (id, folder) => invoke("move_note", { id, folder }),
+  setPinned: (id, pinned) => invoke("set_pinned", { id, pinned }),
+  setTags: (id, tags) => invoke("set_tags", { id, tags }),
+  trash: (id) => invoke("trash", { id }),
+  restore: (id) => invoke("restore", { id }),
+  rescan: (protect = null) => invoke("rescan", { protect }),
+  resolveLink: (title, from = null) => invoke("resolve_link", { title, from }),
+  pickVault: () => invoke("pick_vault"),
+  openUrl: (url) => invoke("open_url", { url }),
+  setTheme: (theme) => getCurrentWindow().setTheme(theme).catch(() => {}),
+};

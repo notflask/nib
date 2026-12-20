@@ -1,0 +1,213 @@
+/* ─────────────────────────────────────────────────────────────
+   Design tokens. Single source of truth.
+   Components never hard-code colour, size, radius or timing:
+   they read the variables in this file. Change a value here and
+   the whole app follows.
+   ───────────────────────────────────────────────────────────── */
+
+@font-face { font-family: "Geist"; font-weight: 400; src: url("../fonts/Geist-Regular.ttf"); }
+@font-face { font-family: "Geist"; font-weight: 500; src: url("../fonts/Geist-Medium.ttf"); }
+@font-face { font-family: "Geist"; font-weight: 600; src: url("../fonts/Geist-SemiBold.ttf"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; src: url("../fonts/GeistMono-Regular.ttf"); }
+@font-face { font-family: "Geist Mono"; font-weight: 500; src: url("../fonts/GeistMono-Medium.ttf"); }
+@font-face { font-family: "Newsreader"; font-weight: 400; font-style: normal; src: url("../fonts/Newsreader16pt-Regular.ttf"); }
+@font-face { font-family: "Newsreader"; font-weight: 500; font-style: normal; src: url("../fonts/Newsreader16pt-Medium.ttf"); }
+@font-face { font-family: "Newsreader"; font-weight: 600; font-style: normal; src: url("../fonts/Newsreader16pt-SemiBold.ttf"); }
+@font-face { font-family: "Newsreader"; font-weight: 400; font-style: italic; src: url("../fonts/Newsreader16pt-Italic.ttf"); }
+
+/* Palette: warm paper neutrals, one vermilion accent ("shu", the colour of a hanko seal). */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --paper-c:   #FDFCFA;      /* writing surface */
+  --list-c:    #F7F5F1;      /* middle pane */
+  --sidebar-c: #F4F1EC;      /* tint over the OS vibrancy material */
+  /* Transparency: how much of each colour is painted. Setting "Transparency" off makes all 100%. */
+  --a-pop: 78%;
+  --raised-glass: color-mix(in srgb, var(--raised) var(--a-pop), transparent);
+  --pop-blur: blur(28px) saturate(1.5);
+  --a-paper: 60%; --a-list: 60%; --a-sidebar: 45%;  /* set from Settings (glass) */
+  --paper:   color-mix(in srgb, var(--paper-c) var(--a-paper), transparent);
+  --list:    color-mix(in srgb, var(--list-c) var(--a-list), transparent);
+  --sidebar: color-mix(in srgb, var(--sidebar-c) var(--a-sidebar), transparent);
+  --raised:  #FFFFFF;        /* floating surfaces (palette, menus) */
+  --sunken:  #3A302414;      /* inset fields, code blocks */
+
+  /* Ink */
+  --ink:        #1D1B18;
+  --ink-soft:   #5E594F;
+  --ink-faint:  #787268;
+  --ink-ghost:  #B9B3A8;
+  --ink-on-accent: #FFFFFF;
+
+  /* Lines & fills */
+  --hairline:        #1D1B1812;
+  --hairline-strong: #1D1B1824;
+  --hover:    #1D1B180B;
+  --pressed:  #1D1B1815;
+  --selected: #1D1B1810;
+
+  /* Accent */
+  --accent:       #D6451F;
+  --accent-hover: #C23B18;
+  --accent-soft:  #D6451F1A;
+  --accent-line:  #D6451F55;
+  --focus-ring:   #D6451F80;
+
+  /* Status (note workflow) */
+  --status-1: #4F72D8;   /* active */
+  --status-2: #C48A1B;   /* on hold */
+  --status-3: #2E9E63;   /* completed */
+  --status-4: #CC4B4B;   /* dropped */
+
+  /* Tag hues */
+  --tag-0: #4264C4;      /* blue */
+  --tag-1: #2B8A58;      /* green */
+  --tag-2: #A8740F;      /* amber */
+  --tag-3: #7B54C9;      /* violet */
+  --tag-4: #BE4767;      /* rose */
+
+  /* Syntax */
+  --syntax-marker: #BDB6A9;
+  --syntax-heading: #8C5A10;
+  --syntax-strong: #C23B1A;
+  --syntax-code:   #A5461F;
+
+  /* Code themes: a theme is just a set of these variables (see [data-code-theme] below) */
+  --code-fg:      var(--ink);
+  --code-keyword: #B8431F;
+  --code-string:  #2E7D4F;
+  --code-number:  #7B54C9;
+  --code-comment: #9A9387;
+  --code-fn:      #4264C4;
+  --code-type:    #A8740F;
+  --code-prop:    #2B6F8A;
+  --code-op:      #787268;
+
+  /* Depth: two shadows only */
+  --shadow-key:     #2A1E1226;
+  --shadow-ambient: #2A1E120F;
+  --scrim: #1D1B1833;
+
+  /* Type */
+  --font-ui:    "Geist", -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Newsreader", "Iowan Old Style", Georgia, serif;
+  --font-mono:  "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-micro: 12px;
+  --fs-caption: 13px;
+  --fs-body: 14px;
+  --fs-label: 15px;
+  --fs-lead: 17px;
+  --fs-prose: 18px;
+  --fs-h3: 20px;
+  --fs-h2: 23px;
+  --fs-h1: 32px;
+  --lh-prose: 1.62;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* Space: 4px grid */
+  --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px; --s5: 20px;
+  --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+
+  /* Radius */
+  --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-xl: 16px; --r-pill: 999px;
+
+  /* Metrics */
+  --row-h: 30px;
+  --control-h: 28px;
+  --toolbar-h: 52px;
+  --sidebar-w: 232px;
+  --list-w: 304px;
+  --prose-max: 760px;
+  --icon: 16px;
+
+  /* Motion: fast, exponential ease-out, state only */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-instant: 90ms;
+  --t-fast: 140ms;
+  --t-base: 220ms;
+  --t-slow: 360ms;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper-c:   #161513;
+  --list-c:    #1C1B18;
+  --sidebar-c: #23211E;
+  --raised:  #2A2825;
+  --sunken:  #00000030;
+
+  --ink:        #EDEAE4;
+  --ink-soft:   #B0AAA0;
+  --ink-faint:  #8E887E;
+  --ink-ghost:  #5F5A52;
+
+  --hairline:        #FFFFFF14;
+  --hairline-strong: #FFFFFF26;
+  --hover:    #FFFFFF0D;
+  --pressed:  #FFFFFF18;
+  --selected: #FFFFFF14;
+
+  --accent:       #F2693F;
+  --accent-hover: #F77F58;
+  --accent-soft:  #F2693F26;
+  --accent-line:  #F2693F66;
+  --focus-ring:   #F2693F99;
+
+  --status-1: #7A9CF0;
+  --status-2: #E9B04F;
+  --status-3: #5CC48A;
+  --status-4: #E27A7A;
+
+  --tag-0: #8DAAF0;
+  --tag-1: #75CFA0;
+  --tag-2: #E9BC6A;
+  --tag-3: #B79BEF;
+  --tag-4: #EE9AAE;
+
+  --syntax-marker: #6A655C;
+  --syntax-heading: #E8CB8F;
+  --syntax-strong: #F07A5A;
+  --syntax-code:   #E7B08C;
+
+  --code-keyword: #F2693F;
+  --code-string:  #75CFA0;
+  --code-number:  #B79BEF;
+  --code-comment: #7A756B;
+  --code-fn:      #8DAAF0;
+  --code-type:    #E9BC6A;
+  --code-prop:    #7FC4DA;
+  --code-op:      #9B958A;
+
+  --shadow-key:     #00000099;
+  --shadow-ambient: #00000066;
+  --scrim: #00000066;
+}
+
+/* Code theme "Quiet": near-monochrome, colour only where it carries meaning */
+:root[data-code-theme="quiet"] {
+  --code-keyword: var(--ink);
+  --code-string:  #A5461F;
+  --code-number:  #A5461F;
+  --code-comment: #9A9387;
+  --code-fn:      var(--ink);
+  --code-type:    var(--ink-soft);
+  --code-prop:    var(--ink-soft);
+  --code-op:      var(--ink-faint);
+}
+:root[data-theme="dark"][data-code-theme="quiet"] {
+  --code-keyword: var(--ink);
+  --code-string:  #E7B08C;
+  --code-number:  #E7B08C;
+  --code-comment: #7A756B;
+  --code-fn:      var(--ink);
+  --code-type:    var(--ink-soft);
+  --code-prop:    var(--ink-soft);
+  --code-op:      var(--ink-faint);
+}
+
+:root[data-glass="off"] { --a-pop: 100% !important; --pop-blur: none !important; --a-paper: 100% !important; --a-list: 100% !important; --a-sidebar: 100% !important; }

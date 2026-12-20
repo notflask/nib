@@ -1,0 +1,140 @@
+/* ── CodeMirror host ───────────────────────────────────── */
+.editor-host { min-height: 320px; }
+.cm-editor { background: transparent; user-select: text; -webkit-user-select: text; }
+.cm-editor.cm-focused { outline: none; }
+.cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
+.cm-editor .cm-content { padding: 0 !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
+.cm-editor .cm-line { padding: 0 !important; }
+.cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
+.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+.cm-placeholder { color: var(--ink-ghost); }
+.cm-marker { color: var(--syntax-marker); }
+
+/* Live preview ----------------------------------------- */
+.cm-editor.cm-editor.cm-live .cm-h { font-weight: var(--fw-semibold); letter-spacing: -0.005em; line-height: 1.25; }
+.cm-editor.cm-live .cm-h1 { font-size: 1.6em; padding-top: var(--s6) !important; padding-bottom: var(--s2) !important; }
+.cm-editor.cm-live .cm-h2 { font-size: 1.32em; padding-top: var(--s6) !important; padding-bottom: var(--s2) !important; }
+.cm-editor.cm-live .cm-h3 { font-size: 1.1em; padding-top: var(--s4) !important; padding-bottom: var(--s1) !important; }
+.cm-editor.cm-live .cm-h4, .cm-editor.cm-live .cm-h5, .cm-editor.cm-live .cm-h6 { font-size: 1.05em; padding-top: var(--s3) !important; }
+.cm-editor.cm-editor.cm-live .cm-h .cm-marker { font-family: var(--font-mono); font-size: 13px; font-weight: 400; }
+.cm-strong { font-weight: var(--fw-semibold); }
+.cm-em { font-style: italic; }
+.cm-strike { text-decoration: line-through; color: var(--ink-soft); }
+.cm-icode { font-family: var(--font-mono); font-weight: var(--code-weight, 400); font-size: 0.82em; background: var(--sunken); color: var(--syntax-code); padding: 1px 5px; border-radius: var(--r-xs); }
+.cm-live .cm-link, .cm-live .cm-wikilink { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.cm-live .cm-wikilink.missing { text-decoration-style: dashed; opacity: 0.8; }
+body.mod .cm-link, body.mod .cm-wikilink { cursor: pointer; }
+body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: var(--accent); }
+
+.cm-editor .cm-li { padding-left: calc(22px + var(--depth, 0) * 22px) !important; text-indent: -22px; }
+.cm-bullet { display: inline-block; width: 22px; text-indent: 0; color: var(--ink-faint); text-align: left; padding-left: 4px; font-size: 0.9em; }
+.cm-check { display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0 6px 0 0; vertical-align: -2px; text-indent: 0; border-radius: var(--r-xs); border: 1.5px solid var(--hairline-strong); cursor: pointer; transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.cm-check:hover { border-color: var(--ink-faint); }
+.cm-check.on { background: var(--accent); border-color: var(--accent); color: var(--ink-on-accent); }
+.cm-done { color: var(--ink-faint); }
+.cm-live .cm-quote { border-left: 2px solid var(--accent-line); padding-left: var(--s4) !important; margin-left: 0; font-style: italic; color: var(--ink-soft); }
+.cm-rule { height: 1px; background: var(--hairline-strong); margin: var(--s4) 0; }
+
+.cm-editor .cm-codeblock { font-family: var(--font-mono); font-weight: var(--code-weight, 400); font-size: 0.88em; line-height: 1.6; background: var(--sunken); color: var(--code-fg); padding: 0 var(--s4) !important; white-space: pre-wrap; }
+.cm-code-first { border-radius: var(--r-md) var(--r-md) 0 0; padding-top: var(--s3) !important; }
+.cm-code-last { border-radius: 0 0 var(--r-md) var(--r-md); padding-bottom: var(--s3) !important; }
+.cm-code-first.cm-code-last { border-radius: var(--r-md); }
+.cm-live .cm-fence { font-size: 11px; color: var(--syntax-marker); }
+
+/* Source mode ------------------------------------------ */
+.cm-editor.cm-source .cm-content { max-width: none; }
+
+/* Line numbers hang in the left margin, outside the text column */
+.cm-editor .cm-gutters { background: transparent; border: 0; color: var(--ink-ghost); font-family: var(--editor-font); font-size: var(--editor-size); margin-left: calc(-4ch - 18px); user-select: none; -webkit-user-select: none; }
+.cm-editor .cm-numbers .cm-gutterElement { padding: 0 14px 0 4px; text-align: right; }
+.cm-num.active { color: var(--ink-faint); }
+.cm-editor .cm-numbers .cm-gutterElement { line-height: calc(var(--editor-size) * var(--editor-lh)); }
+
+/* Vim ----------------------------------------------------- */
+.cm-editor .cm-cursor.cm-fat-cursor, .cm-editor:not(.cm-focused) .cm-cursor.cm-fat-cursor { border: 0 !important; margin-left: 0; background: color-mix(in srgb, var(--accent) 55%, transparent) !important; outline: none; }
+.cm-editor .cm-panels { position: fixed; left: var(--pane-left, 560px); right: 0; bottom: var(--s4); background: transparent; border: 0; display: flex; justify-content: center; pointer-events: none; z-index: 20; }
+.cm-editor .cm-panels-bottom { border: 0; }
+.cm-editor .cm-vim-panel { pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 360px; padding: 8px 14px; border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); font-family: var(--font-mono); font-size: 13px; color: var(--ink); }
+.cm-editor .cm-vim-panel input { flex: 1; background: none; border: 0; outline: 0; font: inherit; color: inherit; caret-color: var(--accent); }
+
+/* Autocomplete ----------------------------------------- */
+.cm-tooltip { background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur) !important; border: 0 !important; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); overflow: hidden; font-family: var(--font-ui); }
+.cm-tooltip-autocomplete > ul { font-family: var(--font-ui) !important; padding: var(--s1); max-height: 240px; }
+.cm-tooltip-autocomplete > ul > li { padding: 0 var(--s3) !important; height: 30px; display: flex; align-items: center; border-radius: var(--r-sm); font-size: var(--fs-label); color: var(--ink); }
+.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent-soft) !important; color: var(--ink) !important; }
+.cm-completionMatchedText { text-decoration: none !important; font-weight: var(--fw-semibold); }
+
+.cm-editor .cm-gap { line-height: 0.7; height: 0.7em; }
+.cm-editor.cm-live .cm-fence-hidden { font-size: 0; line-height: 0; height: 8px; }
+.cm-editor.cm-live .cm-fence-hidden.cm-code-first { padding-top: 0 !important; }
+.cm-editor.cm-live .cm-fence-hidden.cm-code-last { padding-bottom: 0 !important; }
+
+/* With line numbers on, keep every line at full height so numbers never collide */
+.numbered .cm-editor .cm-gap { height: auto; line-height: var(--editor-lh); }
+.numbered .cm-editor.cm-live .cm-fence-hidden { font-size: 0.75em; line-height: var(--editor-lh); height: auto; color: var(--syntax-marker); }
+.numbered .cm-editor.cm-live .cm-fence-hidden.cm-code-first { padding-top: var(--s3) !important; }
+.numbered .cm-editor.cm-live .cm-fence-hidden.cm-code-last { padding-bottom: var(--s3) !important; }
+
+/* Current line, gutter rule, headings in the gutter ------- */
+.cm-editor .cm-activeLine { background: transparent; box-shadow: inset 0 0 0 100vmax var(--hover); border-radius: var(--r-xs); }
+.cm-editor .cm-gutters { border-right: 1px solid var(--hairline); }
+.cm-editor.cm-live .cm-numbers .cm-g-h1, .cm-editor.cm-live .cm-numbers .cm-g-h2 { padding-top: var(--s6); }
+.cm-editor.cm-live .cm-numbers .cm-g-h3 { padding-top: var(--s4); }
+.cm-editor.cm-live .cm-numbers .cm-g-h4 { padding-top: var(--s3); }
+
+/* Tables: aligned mono grid, quiet header ----------------- */
+.cm-editor .cm-table { font-family: var(--font-mono); font-weight: var(--code-weight, 400); font-size: 0.9em; background: var(--sunken); padding: 0 var(--s4) !important; }
+.cm-table-head { font-weight: var(--fw-semibold); }
+.cm-table-delim { color: var(--syntax-marker); }
+.cm-editor .cm-table-first { border-radius: var(--r-md) var(--r-md) 0 0; padding-top: var(--s2) !important; }
+.cm-editor .cm-table-last { border-radius: 0 0 var(--r-md) var(--r-md); padding-bottom: var(--s2) !important; }
+
+/* Empty-note hint ------------------------------------------ */
+.cm-empty-hint { color: var(--ink-ghost); }
+.hint-btn { margin-left: var(--s2); height: 24px; padding: 0 var(--s2) 0 var(--s3); border-radius: var(--r-sm); background: var(--sunken); box-shadow: 0 0 0 1px var(--hairline); font-family: var(--font-ui); font-size: var(--fs-caption); color: var(--ink-soft); vertical-align: 1px; }
+.hint-btn:hover { color: var(--ink); background: var(--hover); }
+.hint-btn kbd { font: inherit; color: var(--ink-faint); margin-left: 6px; }
+.cm-editor .cm-gutters { margin-left: calc(-4ch - 34px); padding-right: var(--s4); border-right: 0; box-shadow: inset -1px 0 0 var(--hairline); }
+.cm-editor .cm-gutters + .cm-content, .cm-editor .cm-content { }
+.numbered .cm-editor .cm-line { padding-left: var(--s4) !important; }
+
+/* Inkdrop-like detail: small italic heading hashes, warm headings, tinted strong, dim list dashes ---- */
+.cm-editor.cm-editor.cm-live .cm-h .cm-hmark { font-size: 0.62em; font-style: italic; font-weight: 400; letter-spacing: 0.02em; color: var(--syntax-marker); margin-right: 0.2em; vertical-align: baseline; opacity: 0.9; }
+.markers-show .cm-editor.cm-live .cm-h { color: var(--syntax-heading); }
+.markers-show .cm-strong:not(.cm-marker) { color: var(--syntax-strong); }
+.markers-show .cm-editor .cm-lmark { color: var(--syntax-heading); opacity: 0.75; }
+.markers-show .cm-editor .cm-li { padding-left: 2ch !important; text-indent: -2ch; }
+.markers-show .cm-icode { box-shadow: 0 0 0 1px var(--hairline); }
+.markers-show .numbered .cm-editor .cm-li, .numbered.markers-show .cm-editor .cm-li { padding-left: calc(var(--s4) + 2ch) !important; }
+.cm-editor.cm-live .cm-h1 { padding-top: var(--s4) !important; padding-bottom: var(--s1) !important; }
+.cm-editor.cm-live .cm-h2 { padding-top: var(--s3) !important; padding-bottom: 0 !important; }
+.cm-editor.cm-live .cm-h3 { padding-top: var(--s2) !important; padding-bottom: 0 !important; }
+.cm-editor.cm-live .cm-numbers .cm-g-h1, .cm-editor.cm-live .cm-numbers .cm-g-h2, .cm-editor.cm-live .cm-numbers .cm-g-h3 { padding-top: var(--s3); }
+/* Heading hashes: same size and weight as the heading text, only dim + italic (as in Inkdrop) */
+.cm-editor.cm-editor.cm-live .cm-h .cm-hmark { font-family: inherit; font-size: 1em; font-weight: inherit; font-style: italic; letter-spacing: 0; margin-right: 0; opacity: 1; color: color-mix(in srgb, var(--syntax-heading) 38%, transparent); }
+
+.cm-source .cm-icode { font-size: 1em; padding: 1px 0; border-radius: 5px; box-shadow: 0 0 0 1px var(--hairline); background: color-mix(in srgb, var(--sunken) 70%, transparent); }
+
+.cm-editor .cm-gutters { margin-left: 0 !important; padding-right: var(--s3); min-width: 3ch; }
+.cm-editor .cm-gutterElement { text-align: right; }
+.cm-editor .cm-line { padding-left: var(--s4) !important; }
+.numbered .cm-editor .cm-line { padding-left: var(--s4) !important; }
+.cm-source .cm-line { padding-right: var(--s4) !important; }
+.editor-host { min-height: 60vh; }
+
+/* Smooth caret + selection ---------------------------------- */
+[data-smooth="on"] .cm-editor .cm-cursorLayer { animation: none !important; }
+[data-smooth="on"] .cm-editor .cm-cursor {
+  animation: cur-a 1.3s ease-in-out infinite;
+  transition: left 90ms var(--ease), top 90ms var(--ease), width 90ms var(--ease), height 90ms var(--ease), background-color 140ms var(--ease);
+}
+[data-smooth="on"] .cm-editor[data-kick="b"] .cm-cursor { animation-name: cur-b; }
+@keyframes cur-a { 0%, 38% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
+@keyframes cur-b { 0%, 38% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
+[data-smooth="on"] .cm-editor .cm-selectionBackground {
+  transition: left 90ms var(--ease), top 90ms var(--ease), width 90ms var(--ease), height 90ms var(--ease);
+  animation: sel-in 160ms var(--ease);
+}
+@keyframes sel-in { from { opacity: 0; } }
+/* block caret (Vim normal mode) glows a little more than the thin one */
+[data-smooth="on"] .cm-editor .cm-cursor.cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--accent); }

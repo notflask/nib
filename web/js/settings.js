@@ -1,0 +1,169 @@
+// Editor and app settings. One place for defaults, validation, storage and change events.
+// UI lives in settings-panel (main.js); Vim `:set` commands write here too.
+import { THEMES } from "./themes.js";
+
+const SYSTEM = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
+const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+const SERIF = '"Iowan Old Style", Georgia, serif';
+
+/** Every font the dropdowns offer. Bundled ones always work; the rest depend on what is installed. */
+export const FAMILIES = {
+  geist:      { label: "Geist",         group: "Bundled", css: '"Geist", ' + SYSTEM },
+  geistmono:  { label: "Geist Mono",    group: "Bundled", css: '"Geist Mono", ' + MONO },
+  newsreader: { label: "Newsreader",    group: "Bundled", css: '"Newsreader", ' + SERIF },
+  system:     { label: "System UI",     group: "Sans",    css: SYSTEM },
+  helvetica:  { label: "Helvetica Neue", group: "Sans",   css: '"Helvetica Neue", Helvetica, Arial, sans-serif' },
+  avenir:     { label: "Avenir Next",   group: "Sans",    css: '"Avenir Next", Avenir, ' + SYSTEM },
+  verdana:    { label: "Verdana",       group: "Sans",    css: 'Verdana, Geneva, sans-serif' },
+  georgia:    { label: "Georgia",       group: "Serif",   css: 'Georgia, "Times New Roman", serif' },
+  palatino:   { label: "Palatino",      group: "Serif",   css: 'Palatino, "Palatino Linotype", Georgia, serif' },
+  times:      { label: "Times New Roman", group: "Serif", css: '"Times New Roman", Times, serif' },
+  sfmono:     { label: "SF Mono",       group: "Mono",    css: '"SF Mono", ' + MONO },
+  menlo:      { label: "Menlo",         group: "Mono",    css: 'Menlo, "SF Mono", Consolas, monospace' },
+  monaco:     { label: "Monaco",        group: "Mono",    css: 'Monaco, Menlo, Consolas, monospace' },
+  consolas:   { label: "Consolas",      group: "Mono",    css: 'Consolas, "Cascadia Mono", Menlo, monospace' },
+  courier:    { label: "Courier New",   group: "Mono",    css: '"Courier New", Courier, monospace' },
+};
+export const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"]];
+const FALLBACK = { ui: SYSTEM, editor: MONO, code: MONO, preview: SYSTEM, previewHead: SERIF };
+
+/** CSS font-family for one target ("ui" | "editor" | "code" | "preview" | "previewHead"). */
+export function fontCss(s, t) {
+  const id = s[t + "Font"], custom = s[t + "Custom"];
+  if (id === "custom" && custom) return `"${custom}", ${FALLBACK[t]}`;
+  return (FAMILIES[id] || FAMILIES.geist).css;
+}
+
+export const CODE_THEMES = { shu: "Shu", quiet: "Quiet" };
+
+export const DEFAULTS = Object.freeze({
+  appearance: "auto",      // auto | light | dark
+  codeTheme: "shu",        // key of CODE_THEMES
+  defaultMode: "source",   // source | split | preview
+  theme: "osaka",          // key of THEMES; "default" (Shu) follows `appearance`
+  uiFont: "geist",
+  editorFont: "geistmono",
+  codeFont: "geistmono",
+  previewFont: "geist",
+  previewHeadFont: "newsreader",
+  uiCustom: "", editorCustom: "", codeCustom: "", previewCustom: "", previewHeadCustom: "",  // used when the font is "custom"
+  editorWeight: 400, codeWeight: 400, previewWeight: 400,
+  previewSize: 17,         // px
+  previewLineHeight: 1.7,
+  ligatures: true,
+  fontSize: 16,            // px
+  lineHeight: 1.7,         // unitless
+  lineNumbers: "absolute", // off | absolute | relative
+  wordWrap: true,
+  vim: false,
+  smoothCursor: true,      // animated caret and selection
+  activeLine: true,        // highlight the caret line
+  spellcheck: true,
+  glass: 55,               // % see-through when transparency is on
+  transparency: true,      // translucent window, macOS style
+  animations: true,
+});
+
+export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], glass: [10, 85] };
+const KEY = "settings.v1";
+
+function clamp(v, [lo, hi]) { return Math.min(hi, Math.max(lo, v)); }
+
+/** Returns a complete, valid settings object; unknown or bad values fall back to defaults. */
+export function sanitize(input = {}, base = DEFAULTS) {
+  const o = { ...base };
+  const pick = (k, ok) => { if (k in input && ok(input[k])) o[k] = input[k]; };
+  pick("appearance", (v) => ["auto", "light", "dark"].includes(v));
+  pick("codeTheme", (v) => v in CODE_THEMES);
+  if (input.defaultMode === "live") input = { ...input, defaultMode: "source" };
+  pick("defaultMode", (v) => ["source", "split", "preview"].includes(v));
+  pick("theme", (v) => v in THEMES);
+  for (const t of ["ui", "editor", "code", "preview", "previewHead"]) {
+    pick(t + "Font", (v) => v in FAMILIES || v === "custom");
+    if (typeof input[t + "Custom"] === "string") o[t + "Custom"] = input[t + "Custom"].replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 48).trim();
+  }
+  for (const k of ["editorWeight", "codeWeight", "previewWeight"]) pick(k, (v) => WEIGHTS.some(([w]) => w === v));
+  pick("ligatures", (v) => typeof v === "boolean");
+  if (Number.isFinite(input.glass)) o.glass = Math.round(clamp(input.glass, RANGE.glass));
+  if (Number.isFinite(input.previewSize)) o.previewSize = Math.round(clamp(input.previewSize, RANGE.previewSize));
+  if (Number.isFinite(input.previewLineHeight)) o.previewLineHeight = Math.round(clamp(input.previewLineHeight, RANGE.previewLineHeight) * 20) / 20;
+  pick("lineNumbers", (v) => ["off", "absolute", "relative"].includes(v));
+  pick("wordWrap", (v) => typeof v === "boolean");
+  pick("vim", (v) => typeof v === "boolean");
+  pick("smoothCursor", (v) => typeof v === "boolean");
+  pick("activeLine", (v) => typeof v === "boolean");
+  pick("spellcheck", (v) => typeof v === "boolean");
+  pick("transparency", (v) => typeof v === "boolean");
+  pick("animations", (v) => typeof v === "boolean");
+  if (Number.isFinite(input.fontSize)) o.fontSize = Math.round(clamp(input.fontSize, RANGE.fontSize));
+  if (Number.isFinite(input.lineHeight)) o.lineHeight = Math.round(clamp(input.lineHeight, RANGE.lineHeight) * 20) / 20;
+  return o;
+}
+
+/** Settings saved by earlier versions: one editor font + one mono font + preset preview fonts. */
+function migrate(i) {
+  const o = { ...i };
+  if ("fontFamily" in o && !("editorFont" in o)) {
+    o.editorFont = { mono: o.monoFont || "geistmono", sans: "geist", serif: "newsreader", system: "system" }[o.fontFamily] || "geistmono";
+    o.codeFont = o.monoFont || "geistmono";
+    if (o.customMono) { o.codeFont = "custom"; o.codeCustom = o.customMono; }
+  }
+  const pv = { mixed: ["geist", "newsreader"], sans: ["geist", "geist"], serif: ["newsreader", "newsreader"], system: ["system", "system"], mono: ["geistmono", "geistmono"] }[o.previewFont];
+  if (pv) [o.previewFont, o.previewHeadFont] = pv;
+  return o;
+}
+
+function load() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "{}");
+    if (raw.__v !== 2) delete raw.lineNumbers;   // v2: line numbers are on by default
+    return sanitize(migrate(raw));
+  } catch { return { ...DEFAULTS }; }
+}
+
+let state = load();
+const subs = new Set();
+
+export const get = () => state;
+
+/** Merge a patch, persist, notify. Subscribers get (state, patch). */
+export function set(patch) {
+  const next = sanitize(patch, state);
+  const changed = {};
+  for (const k of Object.keys(next)) if (next[k] !== state[k]) changed[k] = next[k];
+  if (!Object.keys(changed).length) return;
+  state = next;
+  try { localStorage.setItem(KEY, JSON.stringify({ ...state, __v: 2 })); } catch { /* storage full or blocked: keep in memory */ }
+  for (const f of subs) f(state, changed);
+}
+
+export function reset() { set({ ...DEFAULTS }); }
+
+export function subscribe(f) { subs.add(f); return () => subs.delete(f); }
+
+/** Push values the CSS needs into custom properties on <html>. */
+export function applyCss(s = state, root = document.documentElement) {
+  const set = (k, v) => root.style.setProperty(k, v);
+  set("--font-ui", fontCss(s, "ui"));
+  set("--font-mono", fontCss(s, "code"));
+  set("--code-weight", String(s.codeWeight));
+  set("--editor-font", fontCss(s, "editor"));
+  set("--editor-weight", String(s.editorWeight));
+  set("--editor-size", s.fontSize + "px");
+  set("--editor-lh", String(s.lineHeight));
+  set("--preview-font", fontCss(s, "preview"));
+  set("--preview-head-font", fontCss(s, "previewHead"));
+  set("--preview-weight", String(s.previewWeight));
+  set("--preview-size", s.previewSize + "px");
+  set("--preview-lh", String(s.previewLineHeight));
+  set("--ligatures", s.ligatures ? "normal" : "none");
+  set("--liga-feat", s.ligatures ? '"calt" 1, "liga" 1' : '"calt" 0, "liga" 0');
+  root.dataset.codeTheme = s.codeTheme;
+  root.dataset.smooth = s.smoothCursor ? "on" : "off";
+  root.dataset.glass = s.transparency ? "on" : "off";
+  set("--a-paper", 100 - s.glass + "%");
+  set("--a-list", 100 - s.glass + "%");
+  set("--a-sidebar", Math.max(14, 85 - s.glass) + "%");
+  set("--a-pop", Math.round(100 - s.glass * 0.55) + "%");
+  root.dataset.motion = s.animations ? "on" : "off";
+}
