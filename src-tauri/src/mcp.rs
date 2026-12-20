@@ -994,8 +994,22 @@ fn client_path(client: &str) -> Result<PathBuf> {
         .ok_or("No home directory")?
         .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR)))
 }
+// An app started from the Finder or Start menu gets a short PATH, without ~/.local/bin, Homebrew or npm.
+// Look in the usual install folders too.
+fn search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    if let Some(home) = std::env::home_dir() {
+        for d in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".volta/bin", "bin", "AppData/Roaming/npm"] {
+            dirs.push(home.join(d));
+        }
+    }
+    for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        dirs.push(PathBuf::from(d));
+    }
+    dirs
+}
 fn binary_found(name: &str) -> bool {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|p| {
+    search_dirs().into_iter().any(|p| {
         p.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)).is_file()
             || (cfg!(windows) && p.join(format!("{name}.cmd")).is_file())
     })
@@ -1023,11 +1037,12 @@ fn configure_exe(file: &Path, change: Option<bool>, token: Option<&str>, exe: &s
     } else {
         String::new()
     };
-    let check = |present: bool, ours: bool| -> Result<Option<bool>> {
-        if change.is_some() && present && !ours {
+    // `family`: an entry written by a Nib build in another place (moved app, dev build): safe to replace or remove.
+    let check = |present: bool, ours: bool, family: bool| -> Result<Option<bool>> {
+        if change.is_some() && present && !ours && !family {
             return Err("Another server already uses the name notes".into());
         }
-        Ok(change.filter(|install| *install != ours || token.is_some()))
+        Ok(change.filter(|install| *install != ours || token.is_some() || (!*install && present)))
     };
     let output = if file.extension().is_some_and(|x| x == "toml") {
         use toml_edit::{value, Array, DocumentMut, Table};
@@ -1039,7 +1054,12 @@ fn configure_exe(file: &Path, change: Option<bool>, token: Option<&str>, exe: &s
                     a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
                 })
         });
-        let Some(install) = check(current.is_some(), ours)? else {
+        let family = current.is_some_and(|n| {
+            n.get("args").and_then(|v| v.as_array()).is_some_and(|a| {
+                a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
+            })
+        });
+        let Some(install) = check(current.is_some(), ours, family)? else {
             return Ok(ours);
         };
         let servers = doc
@@ -1082,7 +1102,8 @@ fn configure_exe(file: &Path, change: Option<bool>, token: Option<&str>, exe: &s
             .ok_or("Expected mcpServers object")?;
         let current = servers.get("notes");
         let ours = current.is_some_and(|n| n["command"] == exe && n["args"] == json!(["--mcp"]));
-        let Some(install) = check(current.is_some(), ours)? else {
+        let family = current.is_some_and(|n| n["args"] == json!(["--mcp"]));
+        let Some(install) = check(current.is_some(), ours, family)? else {
             return Ok(ours);
         };
         if install {
@@ -1329,6 +1350,27 @@ mod tests {
         symlink(&p, &link).unwrap();
         assert!(merge(&link, Some(true)).is_err());
         assert!(client_path("../x").is_err());
+    }
+    #[test]
+    fn stale_nib_entry_is_replaced_but_foreign_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let toml = dir.path().join("deep/er/config.toml");
+        fs::create_dir_all(toml.parent().unwrap()).unwrap();
+        fs::write(&toml, "[mcp_servers.notes]\ncommand = \"/old/place/notes\"\nargs = [\"--mcp\"]\n").unwrap();
+        assert!(!merge(&toml, None).unwrap());
+        assert!(merge(&toml, Some(true)).unwrap());
+        assert!(merge(&toml, None).unwrap());
+        let json = dir.path().join("x/new.json");
+        configure(&json, Some(true), Some("t")).unwrap();
+        assert!(merge(&json, None).unwrap());
+        let old = dir.path().join("old.json");
+        fs::write(&old, r#"{"mcpServers":{"notes":{"command":"/old/notes","args":["--mcp"]}}}"#).unwrap();
+        assert!(merge(&old, Some(true)).unwrap());
+        assert!(!merge(&old, Some(false)).unwrap());
+        let foreign = dir.path().join("foreign.json");
+        fs::write(&foreign, r#"{"mcpServers":{"notes":{"command":"someone-else","args":["serve"]}}}"#).unwrap();
+        assert!(merge(&foreign, Some(true)).is_err());
+        assert!(merge(&foreign, Some(false)).is_err());
     }
     #[test]
     fn client_files() {

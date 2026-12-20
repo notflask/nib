@@ -122,7 +122,12 @@ export function wireAgentsPage(root, rerender) {
     const b = e.target.closest("[data-ag-client]");
     if (b) {
       b.disabled = true;
-      try { await invoke(b.dataset.agDo === "install" ? "agents_install" : "agents_uninstall", { client: b.dataset.agClient }); } catch (err) { b.textContent = tx("Failed"); console.error(err); return; }
+      try { await invoke(b.dataset.agDo === "install" ? "agents_install" : "agents_uninstall", { client: b.dataset.agClient }); } catch (err) {
+        b.textContent = tx("Failed"); console.error(err);
+        const hint = b.closest(".s-row")?.querySelector(".s-hint");   // say why, not just "Failed"
+        if (hint) hint.textContent = String(err?.message || err).slice(0, 140);
+        return;
+      }
       return rerender();
     }
     const c = e.target.closest("[data-ag-copy]");
