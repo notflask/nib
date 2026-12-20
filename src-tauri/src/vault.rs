@@ -10,6 +10,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct Note {
+    pub unread: bool,
     pub(crate) index: crate::search::Document,
     pub path: PathBuf,
     /// Folder relative to the vault root, `/`-separated. Empty for the root.
@@ -298,6 +299,7 @@ impl Vault {
             Some(if n == MAX { 1 } else { n + 1 })
         }).unwrap();
         for n in &mut notes { n.reindex(); }
+        crate::agent_activity::load(root, &mut notes);
         Ok(Vault { generation, root: root.to_path_buf(), notes })
     }
 
@@ -348,6 +350,7 @@ impl Vault {
             title = format!("{base} {n}");
         }
         let note = Note {
+            unread: false,
             path: dir.join(format!("{title}.md")),
             folder: folder.to_string(),
             title,
@@ -666,6 +669,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
                 .unwrap_or_default();
             let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
             out.push(Note {
+                unread: false,
                 folder,
                 title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
                 created: e.metadata().and_then(|m| m.created()).unwrap_or(mtime),

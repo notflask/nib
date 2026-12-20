@@ -7,6 +7,7 @@ mod images;
 mod files;
 mod github_snippet;
 mod mcp;
+mod agent_activity;
 mod plugins;
 mod md;
 mod vault;
@@ -30,6 +31,8 @@ struct App {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NoteMeta {
+    unread: bool,
+    link_id: String,
     id: usize,
     title: String,
     folder: String,
@@ -62,6 +65,8 @@ struct Opened {
 fn meta(id: usize, n: &Note) -> NoteMeta {
     let (tasks_done, tasks_total) = md::tasks(&n.body);
     NoteMeta {
+        unread: n.unread,
+        link_id: agent_activity::key(&n.path),
         id,
         title: n.title.clone(),
         folder: n.folder.clone(),
@@ -150,9 +155,10 @@ fn list(app: State<App>, query: String) -> Result<Vec<NoteMeta>, String> {
 }
 
 #[tauri::command]
-fn read(app: State<App>, id: usize) -> Result<Opened, String> {
+fn read(app: State<App>, id: usize, opened: Option<bool>) -> Result<Opened, String> {
     with(&app, |v| {
         check(v, id)?;
+        if opened == Some(true) && v.notes[id].unread { v.notes[id].unread = false; agent_activity::save(v); }
         let backlinks = v
             .backlinks(id)
             .into_iter()
@@ -187,7 +193,7 @@ fn create(app: State<App>, folder: String, title: Option<String>) -> Result<usiz
 fn rename(app: State<App>, id: usize, title: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
-        if v.rename(id, &title).map_err(|e| e.to_string())? { Ok(meta(id, &v.notes[id])) } else { Err("name unavailable".into()) }
+        if v.rename(id, &title).map_err(|e| e.to_string())? { if v.notes[id].unread { agent_activity::save(v); } Ok(meta(id, &v.notes[id])) } else { Err("name unavailable".into()) }
     })
 }
 
@@ -207,7 +213,7 @@ fn folders(app: State<App>) -> Result<Vec<String>, String> {
 
 #[tauri::command]
 fn change_folder(app: State<App>, from: Option<String>, to: Option<String>) -> Result<(), String> {
-    with(&app, |v| v.change_folder(from.as_deref(), to.as_deref()).map_err(err))
+    with(&app, |v| { v.change_folder(from.as_deref(), to.as_deref()).map_err(err)?; agent_activity::save(v); Ok(()) })
 }
 
 #[tauri::command]
@@ -215,6 +221,7 @@ fn move_note(app: State<App>, id: usize, folder: String) -> Result<NoteMeta, Str
     with(&app, |v| {
         check(v, id)?;
         v.move_to(id, &folder).map_err(err)?;
+        if v.notes[id].unread { agent_activity::save(v); }
         Ok(meta(id, &v.notes[id]))
     })
 }
@@ -241,7 +248,9 @@ fn set_tags(app: State<App>, id: usize, tags: Vec<String>) -> Result<NoteMeta, S
 fn trash(app: State<App>, id: usize) -> Result<(), String> {
     with(&app, |v| {
         check(v, id)?;
-        v.trash(id).map_err(err)
+        v.trash(id).map_err(err)?;
+        if v.notes[id].unread { v.notes[id].unread = false; agent_activity::save(v); }
+        Ok(())
     })
 }
 
@@ -379,6 +388,7 @@ pub fn run() {
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
             github_snippet::fetch_github_snippet,
+            agent_activity::template_body,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
             mcp::agents_install, mcp::agents_uninstall,

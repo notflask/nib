@@ -80,6 +80,8 @@ impl Settings {
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     id: u64,
+    #[serde(skip)]
+    generation: usize,
     agent: String,
     action: &'static str,
     note: Option<String>,
@@ -147,6 +149,12 @@ fn tools() -> V {
         "list_notebooks",
         "List notebook paths containing active notes. Empty string means vault root.",
         "",
+    );
+    add("list_templates", "List active notes in Templates.", "");
+    add(
+        "get_template",
+        "Read a template including agent instructions.",
+        "@",
     );
     add("list_tags", "List distinct tags in active notes.", "");
     add("search_notes","Find title or body substrings ignoring case, newest first. Optional exact notebook and tag filters.","query limit? notebook? tag?");
@@ -237,6 +245,12 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     safe(v, folder.unwrap_or_default())?;
     let active = || v.notes.iter().enumerate().filter(|(_, n)| !n.trashed);
     match name {
+        "list_templates" => {
+            return Ok(json!(active()
+                .filter(|(_, n)| n.folder == "Templates")
+                .map(|(i, n)| meta(base_id + i, n))
+                .collect::<Vec<_>>()))
+        }
         "list_notebooks" => {
             return Ok(json!(active()
                 .map(|(_, n)| &n.folder)
@@ -299,13 +313,13 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         if base.trim().is_empty() || prefix.is_some() && folder.is_some() {
             return Err("Provide a title and only one notebook".into());
         }
-        v.create_with_content(
-            prefix.or(folder).unwrap_or_default(),
-            base,
-            a["body"].as_str().unwrap_or_default(),
-            tags.as_deref(),
-        )
-        .map_err(err)?
+        let dest = prefix.or(folder).unwrap_or_default();
+        let mut body = a["body"].as_str().unwrap_or_default().to_owned();
+        if dest != "Templates" {
+            body = crate::agent_activity::template_body(body);
+        }
+        v.create_with_content(dest, base, &body, tags.as_deref())
+            .map_err(err)?
     } else if let Some(i) = a["id"].as_u64() {
         if a.get("title").is_some() {
             return Err("Use id or title".into());
@@ -335,7 +349,10 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     }
     e.note = Some(n.title.clone());
     e.note_id = Some(id);
-    if name == "read_note" {
+    if name == "get_template" && n.folder != "Templates" {
+        return Err("Not a template".into());
+    }
+    if matches!(name, "read_note" | "get_template") {
         return Ok(json!({"meta":meta(base_id + id,n),"body":n.body}));
     }
     let old = n.clone();
@@ -446,19 +463,20 @@ fn handle(
                     return error(id, -32602, "Invalid tool or arguments");
                 }
                 let action = match name {
-                    "read_note" => "read",
+                    "read_note" | "get_template" => "read",
                     "search_notes" => "search",
                     "create_note" => "create",
-                    "append_to_note" | "replace_note_body" => "edit",
-                    "move_note" => "move",
-                    "trash_note" => "trash",
-                    "set_note_meta" => "meta",
+                    "append_to_note" | "replace_note_body" | "move_note" | "set_note_meta" => {
+                        "write"
+                    }
+                    "trash_note" => "delete",
                     _ => "list",
                 };
                 let write = !matches!(action, "list" | "read" | "search");
-                let denied = s.config.read_only
-                    || s.config.agents.get(&agent).is_some_and(|p| !p.write);
+                let denied =
+                    s.config.read_only || s.config.agents.get(&agent).is_some_and(|p| !p.write);
                 let mut entry = Entry {
+                    generation: v.generation,
                     id: l.entries.front().map_or(1, |e| e.id.wrapping_add(1)),
                     agent,
                     at,
@@ -477,9 +495,15 @@ fn handle(
                     )
                 };
                 reply.changed = write && outcome.is_ok();
-                l.entries.push_front(entry.clone());
-                l.entries.truncate(200);
-                reply.entry = Some(entry);
+                if outcome.is_ok() && entry.note_id.is_some() {
+                    if let Some(i) = entry.note_id.filter(|_| write) {
+                        v.notes[i].unread = action != "delete";
+                        crate::agent_activity::save(v);
+                    }
+                    l.entries.push_front(entry.clone());
+                    l.entries.truncate(200);
+                    reply.entry = Some(entry);
+                }
                 let failed = outcome.is_err();
                 let text = outcome.map(|x| x.to_string()).unwrap_or_else(|e| e);
                 json!({"isError":failed,"content":[{"type":"text","text":text}]})
@@ -769,13 +793,15 @@ pub fn agents_info(state: State<Server>) -> Result<V> {
     )
 }
 #[tauri::command]
-pub fn agents_activity(state: State<Server>) -> Result<Vec<Entry>> {
+pub fn agents_activity(state: State<Server>, app: State<App>) -> Result<Vec<Entry>> {
+    let generation = app.vault.lock().map_err(err)?.generation;
     Ok(state
         .log
         .lock()
         .map_err(err)?
         .entries
         .iter()
+        .filter(|e| e.generation == generation)
         .cloned()
         .collect())
 }
@@ -1182,6 +1208,28 @@ mod tests {
         assert!(!v.notes[0].trashed);
     }
     #[test]
+    fn activity_ring() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(dir.path()).unwrap();
+        v.create_titled("Templates", "Test").unwrap();
+        let mut l = Log::default();
+        let s = settings();
+        for _ in 0..205 {
+            handle(
+                &mut v,
+                &s,
+                &mut l,
+                call("get_template", json!({"title":"Test"})).as_bytes(),
+                "",
+                "client",
+            );
+        }
+        assert_eq!(l.entries.len(), 200);
+        assert_eq!(l.entries[0].id, 205);
+        assert_eq!(l.entries[199].id, 6);
+        assert!(!v.notes[0].unread);
+    }
+    #[test]
     fn roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let mut v = Vault::load(dir.path()).unwrap();
@@ -1215,7 +1263,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            11
+            13
         );
         let create = call(
             "create_note",
@@ -1249,10 +1297,10 @@ mod tests {
             false
         );
         assert_eq!(Vault::load(dir.path()).unwrap().notes[0].body, "hello!");
-        assert_eq!(l.entries.len(), 6);
+        assert_eq!(l.entries.len(), 2);
         assert_eq!(l.entries[0].agent, "claude-code");
         assert_eq!(l.entries[0].note_id, Some(0));
-        assert_eq!(l.entries[0].action, "edit");
+        assert_eq!(l.entries[0].action, "write");
     }
     #[test]
     #[cfg(unix)]
