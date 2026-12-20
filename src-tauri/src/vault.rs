@@ -16,7 +16,7 @@ pub struct Note {
     pub folder: String,
     pub title: String,
     pub body: String,
-    front: String,
+    pub(crate) front: String,
     pub created: SystemTime,
     pub modified: SystemTime,
     /// Mtime of the file as we last read or wrote it. Differs on external change.
