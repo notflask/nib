@@ -323,6 +323,7 @@ impl Vault {
         note.modified = m;
         note.disk_mtime = m;
         note.reindex();
+        crate::backup::saved(&self.root, &note.path, &data);
         Ok(())
     }
 
@@ -379,6 +380,7 @@ impl Vault {
         if crate::files::relocate(&self.root, &note.path, &target).is_err() {
             return Ok(false);
         }
+        crate::history::moved(&note.path, &target);
         note.path = target;
         let old = std::mem::replace(&mut note.title, title.clone());
         note.reindex();
@@ -444,6 +446,7 @@ impl Vault {
             }
         }
         crate::files::relocate(&self.root, &note.path, &dest)?;
+        crate::history::moved(&note.path, &dest);
         note.path = dest;
         note.trashed = true;
         Ok(())
@@ -466,6 +469,7 @@ impl Vault {
         if let Some(stem) = dest.file_stem().and_then(|s| s.to_str()) {
             note.title = stem.to_string();
         }
+        crate::history::moved(&note.path, &dest);
         note.path = dest;
         note.trashed = false;
         note.reindex();
@@ -522,7 +526,10 @@ impl Vault {
 
     pub fn write_body(&mut self, idx: usize, body: String) -> io::Result<()> {
         let old = std::mem::replace(&mut self.notes[idx].body, body);
-        self.save(idx).inspect_err(|_| self.notes[idx].body = old)
+        if let Err(e) = self.save(idx) { self.notes[idx].body = old; return Err(e); }
+        let n = &self.notes[idx];
+        crate::history::report(crate::history::changed(&self.root, &n.path, &old, &n.body));
+        Ok(())
     }
 
     pub fn folders(&self) -> io::Result<Vec<String>> {
@@ -568,6 +575,7 @@ impl Vault {
         // Wikilinks are title-based. Preserve indices, titles and revisions.
         for n in self.notes.iter_mut().filter(|n| !n.trashed) {
             if let Ok(rest) = n.path.strip_prefix(&src) {
+                crate::history::moved(&n.path, &dst.join(rest));
                 n.path = dst.join(rest);
                 if to.is_some() {
                     n.folder = n.path.parent().unwrap().strip_prefix(&self.root).unwrap()
@@ -591,6 +599,7 @@ impl Vault {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a note with this title exists there"));
         }
         crate::files::relocate(&self.root, &self.notes[idx].path, &dest)?;
+        crate::history::moved(&self.notes[idx].path, &dest);
         self.notes[idx].path = dest;
         self.notes[idx].folder = folder.to_owned();
         self.notes[idx].reindex();
@@ -626,7 +635,7 @@ impl Vault {
     }
 }
 
-fn read_note(root: &Path, path: &Path) -> io::Result<String> {
+pub(crate) fn read_note(root: &Path, path: &Path) -> io::Result<String> {
     let mut text = String::new();
     crate::files::read(root, path)?.take(MAX_NOTE + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }

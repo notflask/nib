@@ -59,7 +59,7 @@ fn valid(n: &str) -> bool {
             && matches!(e, "jpg" | "png" | "webp" | "gif" | "svg")
     })
 }
-fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
     if !valid(n) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -72,7 +72,7 @@ fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
     }
     Ok(b)
 }
-fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
+pub(crate) fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
     let Some(n) = name(b) else { return Ok(None) };
     if let Err(e) = files::write(root, &root.join(DIR).join(&n), b, true) {
         if e.kind() != io::ErrorKind::AlreadyExists {
@@ -100,7 +100,7 @@ pub async fn read_image(app: State<'_, App>, name: String) -> Result<Response, S
 }
 
 // Treat even plain mentions in other notes (including trash) as references.
-fn candidates(body: &str) -> BTreeSet<String> {
+pub(crate) fn candidates(body: &str) -> BTreeSet<String> {
     body.split(".attachments/")
         .skip(1)
         .filter_map(|s| {

@@ -1,4 +1,7 @@
 mod search;
+mod backup;
+mod export;
+mod history;
 mod images;
 mod files;
 mod github_snippet;
@@ -160,7 +163,7 @@ fn read(app: State<App>, id: usize) -> Result<Opened, String> {
 
 /// Save a note body. Does nothing (and keeps the mtime) when the text is unchanged.
 #[tauri::command]
-fn write(app: State<App>, id: usize, body: String) -> Result<NoteMeta, String> {
+async fn write(app: State<'_, App>, id: usize, body: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
         if v.notes[id].body != body {
@@ -368,6 +371,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            history::history, history::activity_log, export::export_notes, backup::backup,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
@@ -394,6 +398,6 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); }
+            if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); history::flush(); }
         });
 }
