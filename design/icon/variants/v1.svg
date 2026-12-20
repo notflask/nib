@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Standard macOS Big Sur+ continuous squircle (824x824 centered at 512,512) -->
+    <path id="squircle" d="M 332 100 L 692 100 C 788 100 836 100 874 126 C 892 138 906 156 914 176 C 924 206 924 252 924 332 L 924 692 C 924 772 924 818 914 848 C 906 868 892 886 874 898 C 836 924 788 924 692 924 L 332 924 C 236 924 188 924 150 898 C 132 886 118 868 110 848 C 100 818 100 772 100 692 L 100 332 C 100 252 100 206 110 176 C 118 156 132 138 150 126 C 188 100 236 100 332 100 Z"/>
+    <clipPath id="squircle-clip">
+      <use href="#squircle"/>
+    </clipPath>
+
+    <!-- Ambient + contact shadow for squircle -->
+    <filter id="squircle-shadow" x="-16%" y="-12%" width="132%" height="136%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#020817" flood-opacity="0.46"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#020817" flood-opacity="0.28"/>
+    </filter>
+
+    <!-- Subtle smoked glass micro-grain -->
+    <filter id="glass-grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" seed="11" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="gray"/>
+      <feComponentTransfer in="gray">
+        <feFuncA type="linear" slope="0.042"/>
+      </feComponentTransfer>
+    </filter>
+
+    <!-- Sculptural shadow beneath the N ribbon -->
+    <filter id="ribbon-shadow" x="-25%" y="-20%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="24" stdDeviation="20" flood-color="#010512" flood-opacity="0.72"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#010512" flood-opacity="0.44"/>
+    </filter>
+
+    <!-- Soft internal overlap shadow between ribbon folds -->
+    <filter id="fold-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+
+    <filter id="tip-glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="32"/>
+    </filter>
+
+    <!-- Deep ink-blue glass body -->
+    <linearGradient id="bg-ink" x1="200" y1="100" x2="824" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172F5E"/>
+      <stop offset="36%" stop-color="#0C1B3B"/>
+      <stop offset="74%" stop-color="#071024"/>
+      <stop offset="100%" stop-color="#040915"/>
+    </linearGradient>
+
+    <!-- Overhead glass dome sheen (smooth radial, no hard line) -->
+    <radialGradient id="dome-sheen" cx="380" cy="140" r="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.26"/>
+      <stop offset="42%" stop-color="#3B82F6" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#071024" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Bottom sapphire-cyan bounce light inside glass -->
+    <radialGradient id="bottom-bounce" cx="640" cy="880" r="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#1D4ED8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Rim highlight around squircle -->
+    <linearGradient id="rim-light" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.56"/>
+      <stop offset="15%" stop-color="#7DD3FC" stop-opacity="0.18"/>
+      <stop offset="80%" stop-color="#020617" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Left stem of N (cool cobalt -> luminous sky at top, lifted bottom so it stays crisp on dark glass) -->
+    <linearGradient id="n-left-grad" x1="270" y1="260" x2="360" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD"/>
+      <stop offset="38%" stop-color="#3B82F6"/>
+      <stop offset="80%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+
+    <!-- Diagonal sweeping calligraphic stroke of N (bright front-facing ribbon) -->
+    <linearGradient id="n-diag-grad" x1="290" y1="250" x2="670" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="24%" stop-color="#E0F2FE"/>
+      <stop offset="58%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+
+    <!-- Right ascending stroke turning into sculpted nib tip -->
+    <linearGradient id="n-right-nib-grad" x1="600" y1="740" x2="720" y2="215" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D4ED8"/>
+      <stop offset="32%" stop-color="#38BDF8"/>
+      <stop offset="70%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+
+    <!-- Subtle right-facet bevel on nib tip -->
+    <linearGradient id="nib-facet-right" x1="678" y1="215" x2="742" y2="470" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#7DD3FC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Specular ridge on the nib tip & diagonal -->
+    <linearGradient id="nib-edge-spec" x1="678" y1="215" x2="735" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#BAE6FD" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Reusable paths for clean clipping of soft fold shadows -->
+    <path id="left-stem" d="M 278 738
+             C 278 756 294 766 316 766
+             C 344 766 364 744 366 712
+             L 374 328
+             C 376 280 348 252 310 254
+             C 290 255 278 270 278 298 Z"/>
+
+    <path id="diag-ribbon" d="M 284 282
+             C 292 256 322 248 354 258
+             C 382 267 402 288 424 320
+             L 652 660
+             C 670 688 684 720 668 744
+             C 652 768 614 770 584 752
+             C 562 738 546 716 530 692
+             L 310 366
+             C 288 334 276 306 284 282 Z"/>
+
+    <path id="right-nib" d="M 600 748
+             C 632 768 672 756 682 720
+             C 688 698 690 664 692 624
+             L 700 478
+             C 702 434 740 396 742 352
+             C 744 308 714 256 678 212
+             C 638 258 602 312 602 356
+             C 602 398 632 434 632 478
+             L 626 654
+             C 625 696 590 732 600 748 Z"/>
+
+    <clipPath id="clip-left-stem"><use href="#left-stem"/></clipPath>
+    <clipPath id="clip-diag"><use href="#diag-ribbon"/></clipPath>
+    <clipPath id="clip-right-nib"><use href="#right-nib"/></clipPath>
+  </defs>
+
+  <!-- Main squircle body -->
+  <g filter="url(#squircle-shadow)">
+    <use href="#squircle" fill="url(#bg-ink)"/>
+  </g>
+
+  <!-- Clipped glass interior -->
+  <g clip-path="url(#squircle-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#dome-sheen)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#bottom-bounce)"/>
+
+    <!-- Ambient cyan glow behind the nib tip -->
+    <circle cx="678" cy="322" r="150" fill="#38BDF8" fill-opacity="0.28" filter="url(#tip-glow)"/>
+    <circle cx="330" cy="690" r="130" fill="#2563EB" fill-opacity="0.18" filter="url(#tip-glow)"/>
+
+    <!-- Inner glass bevel ring -->
+    <use href="#squircle" fill="none" stroke="url(#rim-light)" stroke-width="8"/>
+    <use href="#squircle" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2" transform="translate(512 512) scale(0.985) translate(-512 -512)"/>
+
+    <!-- Fine smoked glass grain -->
+    <rect x="100" y="100" width="824" height="824" filter="url(#glass-grain)"/>
+
+    <!-- SINGLE CONTINUOUS CALLIGRAPHIC "N" STROKE ENDING IN A NIB TIP -->
+    <g filter="url(#ribbon-shadow)">
+      <!-- 1. Left stem (behind diagonal) -->
+      <use href="#left-stem" fill="url(#n-left-grad)"/>
+      <!-- Soft cast shadow from diagonal onto left stem, cleanly clipped to left stem -->
+      <g clip-path="url(#clip-left-stem)">
+        <use href="#diag-ribbon" fill="#020817" fill-opacity="0.62" transform="translate(0 18)" filter="url(#fold-blur)"/>
+      </g>
+
+      <!-- 2. Diagonal sweeping front ribbon -->
+      <use href="#diag-ribbon" fill="url(#n-diag-grad)"/>
+      <!-- Soft cast shadow from right ascending nib onto lower-right of diagonal -->
+      <g clip-path="url(#clip-diag)">
+        <use href="#right-nib" fill="#020817" fill-opacity="0.60" transform="translate(-14 6)" filter="url(#fold-blur)"/>
+      </g>
+
+      <!-- 3. Ascending right stem flaring into sculpted nib tip -->
+      <use href="#right-nib" fill="url(#n-right-nib-grad)"/>
+      <!-- Subtle sculpted right facet on the nib head for 3D bevel -->
+      <g clip-path="url(#clip-right-nib)">
+        <rect x="678" y="200" width="90" height="290" fill="url(#nib-facet-right)"/>
+      </g>
+
+      <!-- Carved nib slit + breather hole (deep midnight ink with subtle cyan rim) -->
+      <path d="M 678 216 L 678 344" stroke="#06122B" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="678" cy="356" r="18" fill="#06122B"/>
+      <circle cx="678" cy="356" r="18" fill="none" stroke="#BAE6FD" stroke-opacity="0.55" stroke-width="2.5"/>
+
+      <!-- Crisp specular edge highlights -->
+      <path d="M 678 218 C 710 260 736 308 734 350 C 732 384 702 420 696 462"
+            fill="none" stroke="url(#nib-edge-spec)" stroke-width="4.5" stroke-linecap="round"/>
+      <path d="M 304 266 C 334 258 370 272 398 310 L 584 584"
+            fill="none" stroke="#FFFFFF" stroke-opacity="0.62" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M 284 316 L 284 726"
+            fill="none" stroke="#93C5FD" stroke-opacity="0.34" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Standard macOS Big Sur+ continuous squircle -->
+    <path id="squircle" d="M 332 100 L 692 100 C 788 100 836 100 874 126 C 892 138 906 156 914 176 C 924 206 924 252 924 332 L 924 692 C 924 772 924 818 914 848 C 906 868 892 886 874 898 C 836 924 788 924 692 924 L 332 924 C 236 924 188 924 150 898 C 132 886 118 868 110 848 C 100 818 100 772 100 692 L 100 332 C 100 252 100 206 110 176 C 118 156 132 138 150 126 C 188 100 236 100 332 100 Z"/>
+    <clipPath id="squircle-clip">
+      <use href="#squircle"/>
+    </clipPath>
+
+    <!-- Squircle shadow -->
+    <filter id="squircle-shadow" x="-16%" y="-12%" width="132%" height="136%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="24" flood-color="#3B1006" flood-opacity="0.38"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#3B1006" flood-opacity="0.22"/>
+    </filter>
+
+    <!-- Stacked page shadows -->
+    <filter id="page-shadow-back" x="-20%" y="-15%" width="140%" height="145%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#4A1205" flood-opacity="0.40"/>
+    </filter>
+    <filter id="page-shadow-mid" x="-20%" y="-15%" width="140%" height="145%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#5C200B" flood-opacity="0.28"/>
+    </filter>
+    <filter id="page-shadow-top" x="-20%" y="-15%" width="140%" height="145%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#5C200B" flood-opacity="0.26"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#5C200B" flood-opacity="0.18"/>
+    </filter>
+
+    <!-- Radiant warm bloom cast onto paper by the glowing ink line -->
+    <filter id="ink-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+
+    <!-- Paper texture -->
+    <filter id="paper-tex" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.88" numOctaves="3" seed="19" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g">
+        <feFuncA type="linear" slope="0.04"/>
+      </feComponentTransfer>
+    </filter>
+
+    <!-- Vivid vermilion-terracotta to deep burnt-sienna squircle body -->
+    <linearGradient id="bg-vermilion" x1="180" y1="100" x2="840" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F06430"/>
+      <stop offset="44%" stop-color="#D6451F"/>
+      <stop offset="80%" stop-color="#A82C11"/>
+      <stop offset="100%" stop-color="#761908"/>
+    </linearGradient>
+
+    <radialGradient id="bg-warm-sheen" cx="420" cy="150" r="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFEDD5" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#FDBA74" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#761908" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Squircle rim -->
+    <linearGradient id="squircle-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFEDD5" stop-opacity="0.65"/>
+      <stop offset="18%" stop-color="#FDBA74" stop-opacity="0.18"/>
+      <stop offset="84%" stop-color="#450A0A" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FDBA74" stop-opacity="0.22"/>
+    </linearGradient>
+
+    <!-- Notebook page stack tones -->
+    <linearGradient id="page-3" x1="250" y1="220" x2="770" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7D8C3"/>
+      <stop offset="100%" stop-color="#C8B295"/>
+    </linearGradient>
+    <linearGradient id="page-2" x1="240" y1="210" x2="760" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5ECE0"/>
+      <stop offset="100%" stop-color="#DCC9B0"/>
+    </linearGradient>
+    <linearGradient id="page-1" x1="230" y1="190" x2="750" y2="780" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF9"/>
+      <stop offset="55%" stop-color="#FAF4EA"/>
+      <stop offset="100%" stop-color="#EFE4D2"/>
+    </linearGradient>
+
+    <!-- Single glowing ink stroke gradient (#D6451F vermilion -> amber) -->
+    <linearGradient id="glow-line-grad" x1="350" y1="690" x2="660" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B82C0E"/>
+      <stop offset="30%" stop-color="#D6451F"/>
+      <stop offset="68%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+
+    <!-- Subtle warm golden highlight along upper rim of sculpted ink stroke -->
+    <linearGradient id="ink-sheen" x1="512" y1="266" x2="512" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.72"/>
+      <stop offset="38%" stop-color="#FDE68A" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#D6451F" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Silk ribbon bookmark peeking at top-right of stack -->
+    <linearGradient id="bookmark-grad" x1="650" y1="184" x2="650" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+
+    <clipPath id="top-page-clip">
+      <rect x="262" y="216" width="500" height="580" rx="46"/>
+    </clipPath>
+
+    <!-- Sculpted tapered continuous ink stroke forming a crisp pointed nib contour -->
+    <path id="sculpted-nib-line" d="
+      M 512 268
+      C 554 326 632 414 672 500
+      C 686 530 684 562 668 592
+      L 610 694
+      C 604 705 592 710 578 710
+      L 446 710
+      C 432 710 420 705 414 694
+      L 356 592
+      C 340 562 338 530 352 500
+      C 392 414 470 326 512 268 Z
+      M 512 316
+      C 476 366 412 442 380 512
+      C 370 534 372 556 384 578
+      L 438 676
+      L 586 676
+      L 640 578
+      C 652 556 654 534 644 512
+      C 612 442 548 366 512 316 Z"
+      fill-rule="evenodd"/>
+  </defs>
+
+  <!-- Main squircle body -->
+  <g filter="url(#squircle-shadow)">
+    <use href="#squircle" fill="url(#bg-vermilion)"/>
+  </g>
+
+  <g clip-path="url(#squircle-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#bg-warm-sheen)"/>
+    <rect x="100" y="100" width="824" height="824" filter="url(#paper-tex)"/>
+    <use href="#squircle" fill="none" stroke="url(#squircle-rim)" stroke-width="8"/>
+
+    <!-- NOTEBOOK PAGE STACK SEEN FROM ABOVE (3 fanned/layered pages with real depth) -->
+    <g filter="url(#page-shadow-back)" transform="translate(28 32) rotate(5 512 512)">
+      <rect x="262" y="216" width="500" height="580" rx="46" fill="url(#page-3)"/>
+    </g>
+
+    <g filter="url(#page-shadow-mid)" transform="translate(-18 20) rotate(-3.5 512 512)">
+      <rect x="262" y="216" width="500" height="580" rx="46" fill="url(#page-2)"/>
+      <rect x="262" y="216" width="500" height="580" rx="46" fill="none" stroke="#FFFFFF" stroke-opacity="0.52" stroke-width="2.5"/>
+    </g>
+
+    <g filter="url(#page-shadow-top)">
+      <rect x="262" y="216" width="500" height="580" rx="46" fill="url(#page-1)"/>
+    </g>
+
+    <!-- Top page details clipped to top sheet -->
+    <g clip-path="url(#top-page-clip)">
+      <!-- Subtle tactile notebook ruling lines -->
+      <g stroke="#D9C8B2" stroke-opacity="0.34" stroke-width="2">
+        <line x1="296" y1="316" x2="728" y2="316"/>
+        <line x1="296" y1="392" x2="728" y2="392"/>
+        <line x1="296" y1="468" x2="728" y2="468"/>
+        <line x1="296" y1="544" x2="728" y2="544"/>
+        <line x1="296" y1="620" x2="728" y2="620"/>
+        <line x1="296" y1="696" x2="728" y2="696"/>
+      </g>
+
+      <rect x="262" y="216" width="500" height="580" filter="url(#paper-tex)"/>
+
+      <!-- Warm glowing aura cast onto paper beneath the sculpted ink stroke -->
+      <use href="#sculpted-nib-line" fill="#F97316" fill-opacity="0.46" filter="url(#ink-glow)"/>
+      <circle cx="512" cy="532" r="48" fill="#F97316" fill-opacity="0.32" filter="url(#ink-glow)"/>
+
+      <!-- Sculpted pointed nib ink contour (#D6451F -> amber) -->
+      <use href="#sculpted-nib-line" fill="url(#glow-line-grad)"/>
+      <use href="#sculpted-nib-line" fill="url(#ink-sheen)"/>
+
+      <!-- Tapered glowing ink slit descending from apex into breather ring -->
+      <path d="M 505 292 L 519 292 L 523 502 L 501 502 Z" fill="url(#glow-line-grad)"/>
+
+      <!-- Sculpted glowing breather ring -->
+      <circle cx="512" cy="532" r="38" fill="#FAF4EA" stroke="url(#glow-line-grad)" stroke-width="26"/>
+      <circle cx="512" cy="532" r="38" fill="none" stroke="#FDE68A" stroke-opacity="0.45" stroke-width="3"/>
+    </g>
+
+    <!-- Top sheet crisp edge highlight -->
+    <rect x="262" y="216" width="500" height="580" rx="46" fill="none" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="4"/>
+  </g>
+</svg>
