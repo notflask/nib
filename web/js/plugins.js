@@ -102,7 +102,7 @@ async function startProc(pl) {
   try {
     await invoke("plugins_proc_start", { id: pl.id });
     await invoke("plugins_proc_call", { id: pl.id, method: "initialize", params: { apiVersion: API_VERSION, settings: await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) } });
-  } catch (x) { log(pl.id, "cannot start:", String(x)); return; }
+  } catch (x) { log(pl.id, "cannot start:", String(x)); invoke("plugins_proc_stop", { id: pl.id }).catch(() => {}); return; }
   P.procs.add(pl.id);
   for (const c of pl.contributes?.commands || []) P.commands.set(pl.id + ":" + c.id, { id: pl.id + ":" + c.id, plugin: pl.name, title: String(c.title), run: () => invoke("plugins_proc_call", { id: pl.id, method: "command", params: { id: c.id, args: {} } }).catch((x) => log(pl.id, "command failed:", String(x))) });
 }
@@ -151,8 +151,8 @@ async function doReload() {
   changed();
 }
 
-export async function setState(id, enabled, granted) {
-  await invoke("plugins_set_state", { id, enabled, granted });
+export async function setState(id, enabled, granted, expectedHash) {
+  await invoke("plugins_set_state", { id, enabled, granted, expectedHash: expectedHash ?? null });
   await reload();
 }
 

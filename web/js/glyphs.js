@@ -120,6 +120,7 @@ export const GLYPH_GROUPS = [...new Set(GLYPHS.map((g) => g.group))];
 const KEY = "nbicons.v1";
 let store = {};
 try { store = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { store = {}; }
+if (!store || typeof store !== "object" || Array.isArray(store)) store = {};
 export const notebookIcon = (folder) => (store[folder] && MAP[store[folder]] ? store[folder] : null);
 export function setNotebookIcon(folder, id) {
   if (id && MAP[id]) store[folder] = id; else delete store[folder];

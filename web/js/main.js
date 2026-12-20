@@ -202,6 +202,8 @@ function renderChrome() {
   $("btn-pin").disabled = !m || m.trashed;
   $("btn-tags").innerHTML = icon("hash");
   $("btn-tags").disabled = !m || m.trashed;
+  $("btn-tags").setAttribute("aria-haspopup", "menu");
+  $("btn-pin")?.setAttribute("aria-pressed", String(!!m?.pinned));
   $("btn-more").innerHTML = icon("more");
   $("btn-back").disabled = S.hpos <= 0;
   $("btn-forward").disabled = S.hpos >= S.history.length - 1;
@@ -536,7 +538,7 @@ async function pickVault() {
 // instead of re-wrapping text on every animation frame; the pane just clips the edge.
 function freezePane(delta) {
   const sc = $("scroller"), pane = sc.parentElement;
-  if (!delta || document.documentElement.dataset.motion === "off") return requestAnimationFrame(() => editor?.view.requestMeasure());
+  if (!delta || $("scroller").offsetParent === null || document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches) return requestAnimationFrame(() => editor?.view.requestMeasure());
   sc.style.flex = "none"; sc.style.width = sc.offsetWidth + delta + "px"; pane.style.overflow = "hidden";
   clearTimeout(freezePane.t);
   freezePane.t = setTimeout(() => { sc.style.flex = ""; sc.style.width = ""; pane.style.overflow = ""; editor?.view.requestMeasure(); }, 240);
@@ -601,6 +603,8 @@ function renderPalette() {
 }
 
 function openPalette(provider = paletteItems, placeholder = "Type a command or note title") {
+  closeMenu();
+  paletteFrom = document.activeElement;
   P.open = true;
   P.provider = provider;
   $("palette").hidden = false;
@@ -612,10 +616,13 @@ function openPalette(provider = paletteItems, placeholder = "Type a command or n
   $("palette-q").focus();
 }
 
+let paletteFrom = null;
 function closePalette() {
   if (!P.open) return;
   P.open = false;
   $("palette").hidden = true;
+  if (paletteFrom?.isConnected) paletteFrom.focus?.({ preventScroll: true });
+  paletteFrom = null;
 }
 
 async function runPalette(i) {
@@ -664,7 +671,7 @@ const comboOf = (e) => {
   const k = e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
   const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (!mod && !e.altKey && !(e.ctrlKey && isMac)) return null; // plain keys are for typing
+  if (!mod && !(e.ctrlKey && isMac)) return null; // plain and Option-only keys are for typing
   return [mod && "Mod", e.ctrlKey && isMac && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k.length === 1 ? k.toUpperCase() : k === " " ? "Space" : k].filter(Boolean).join("+");
 };
 const prettyKeys = (c) => c.split("+").map((p) => (isMac ? { Mod: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Backspace: "⌫", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p] : { Mod: "Ctrl", Backspace: "Backspace", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p]) ?? p);
@@ -761,7 +768,7 @@ function controlFor(r, cur) {
     return `<span class="hk">${custom ? `<button class="icon-btn hk-reset" data-hk-reset="${r.id}" aria-label="Reset ${esc(a.label)} to default" title="Reset">${icon("restore", 15)}</button>` : ""}<button class="hk-btn${rec ? " rec" : ""}" data-hk="${r.id}" aria-label="Change shortcut for ${esc(a.label)}">${rec ? "Press keys…" : keysHtml(keysOf(a))}</button></span>`;
   }
   if (r.type === "hkreset") return `<button class="btn quiet" id="hk-reset-all">Restore…</button>`;
-  if (r.type === "keys") return `<span class="keys">${r.keys.split(/(?<=[⌘⇧⌥⌃])|\+/).filter(Boolean).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
+  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? "Click" : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
   if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
   return "";
 }
@@ -816,6 +823,7 @@ function renderSettings({ animate = false } = {}) {
 }
 
 function setCat(id) {
+  HK.recording = null; HK.error = "";
   PREF.cat = id; PREF.q = ""; $("pref-search").value = "";
   localStorage.setItem("pref.cat", id);
   renderSettings({ animate: true });
@@ -834,6 +842,7 @@ async function openSettings() {
   el.hidden = false;
 }
 function closeSettings() {
+  HK.recording = null; HK.error = "";
   const el = $("settings");
   if (el.hidden || el.classList.contains("out")) return;
   const done = () => { el.hidden = true; el.classList.remove("out"); (settingsFrom && document.contains(settingsFrom) ? settingsFrom : editor?.view?.contentDOM)?.focus?.(); };
@@ -958,7 +967,7 @@ function wire() {
     if (fold) { const id = fold.dataset.secFold; S.fold[id] = !S.fold[id]; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); renderNav(); return; }
     if (srch) {
       const id = srch.dataset.secSearch;
-      S.fold[id] = false; S.navq[id] = S.navq[id] === null ? "" : null;
+      S.fold[id] = false; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); S.navq[id] = S.navq[id] === null ? "" : null;
       renderNav();
       if (S.navq[id] !== null) $("nav").querySelector(`[data-sec-input="${id}"]`)?.focus();
       return;
@@ -1053,9 +1062,10 @@ function wire() {
     if (e.key === "ArrowDown") { P.index = Math.min(P.items.length - 1, P.index + 1); renderPalette(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { P.index = Math.max(0, P.index - 1); renderPalette(); e.preventDefault(); }
     else if (e.key === "Enter") { runPalette(P.index); e.preventDefault(); }
-    else if (e.key === "Escape") { closePalette(); e.preventDefault(); }
+    else if (e.key === "Escape") { closePalette(); e.preventDefault(); e.stopPropagation(); }
   });
 
+  window.addEventListener("unhandledrejection", (e) => { e.preventDefault(); console.error(e.reason); setState("Something went wrong"); });
   // global keys
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
@@ -1137,7 +1147,7 @@ const pluginHost = {
   moveNote: async (id, folder) => { await api.moveNote(id, folder); await refreshAll(); },
   trashNote: async (id) => { await api.trash(id); await refreshAll(); },
   setTags: async (id, tags) => { upsert(await api.setTags(id, tags)); await refreshAll(); },
-  toast: (m) => { setState(m); setTimeout(() => setState("Saved"), 2500); },
+  toast: (m) => { setState(m); clearTimeout(pluginHost.t); pluginHost.t = setTimeout(() => setState(S.dirty ? "Editing" : "Saved"), 2500); },
   confirm: async (m) => window.confirm(m),
 };
 
@@ -1145,7 +1155,11 @@ const pluginHost = {
 async function tagMenu() {
   const m = byId(S.current);
   if (!m || m.trashed) return;
-  const set = async (tags) => { upsert(await api.setTags(m.id, [...new Set(tags)])); renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(); };
+  const set = async (tags) => {
+    try { upsert(await api.setTags(m.id, [...new Set(tags)])); } catch { setState("Tags not saved"); return; }
+    if (S.current !== m.id) return;
+    renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu();
+  };
   const used = new Map();
   for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
   const mine = byId(m.id).tags;
@@ -1214,7 +1228,7 @@ async function boot() {
   registerVimCommands({ get: settings.get, set: settings.set, save: flush });
   settings.subscribe((cur, changed) => {
     settings.applyCss(cur);
-    if ("appearance" in changed || "theme" in changed) applyAppearance();
+    if ("appearance" in changed || "theme" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     editor.configure(cur);
     if (settingsOpen() && !PREF.sliding) renderSettings();
   });

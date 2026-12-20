@@ -2,6 +2,7 @@
 const __id = location.pathname.split("/")[1]; let __n = 0; const __p = new Map(); const __h = new Map(); const __ev = new Map(); let __settings = {};
 const __call = (m, a) => new Promise((res, rej) => { const i = ++__n; __p.set(i, { res, rej }); parent.postMessage({ __plugin: __id, i, m, a }, "*"); });
 addEventListener("message", (e) => {
+  if (e.source !== parent) return; // only the app, never a sibling frame
   const d = e.data; if (!d || d.__host !== __id) return;
   if (d.r) { const p = __p.get(d.r); if (!p) return; __p.delete(d.r); d.err ? p.rej(new Error(d.err)) : p.res(d.v); }
   else if (d.cmd) { const f = __h.get(d.cmd); if (f) Promise.resolve(f(d.args)).catch((x) => __call("log", ["command error:", String(x)])); }

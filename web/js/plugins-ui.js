@@ -63,15 +63,23 @@ export async function pluginsPageHtml() {
 export function wirePluginsPage(root, rerender, { ask }) {
   root.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-plg-toggle]");
-    if (t) {
-      const pl = plugins().find((p) => p.id === t.dataset.plgToggle);
-      if (!pl) return;
-      if (pl.enabled && !pl.needsApproval) { await setState(pl.id, false, pl.granted); S.confirm = null; }
-      else S.confirm = pl.id;
-      return rerender();
-    }
-    const a = e.target.closest("[data-plg-allow]");
-    if (a) { const pl = plugins().find((p) => p.id === a.dataset.plgAllow); if (!pl) return; S.confirm = null; await setState(pl.id, true, pl.permissions); return rerender(); }
+    try {
+      if (t) {
+        const pl = plugins().find((p) => p.id === t.dataset.plgToggle);
+        if (!pl) return;
+        if (pl.enabled && !pl.needsApproval) { await setState(pl.id, false, pl.granted); S.confirm = null; }
+        else S.confirm = pl.id;
+        return rerender();
+      }
+      const a = e.target.closest("[data-plg-allow]");
+      if (a) {
+        const pl = plugins().find((p) => p.id === a.dataset.plgAllow);
+        if (!pl) return;
+        S.confirm = null; S.err = "";
+        await setState(pl.id, true, pl.permissions, pl.hash); // the hash pins what the user just saw
+        return rerender();
+      }
+    } catch (x) { S.err = String(x?.message || x); S.confirm = null; return rerender(); }
     if (e.target.closest("[data-plg-cancel]")) { S.confirm = null; return rerender(); }
     const lg = e.target.closest("[data-plg-log]");
     if (lg) { S.open = S.open === lg.dataset.plgLog ? null : lg.dataset.plgLog; return rerender(); }

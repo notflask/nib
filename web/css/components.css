@@ -139,7 +139,7 @@
 .stepper button:hover { background: var(--hover); color: var(--ink); }
 .stepper output { min-width: 56px; text-align: center; font-size: var(--fs-body); font-variant-numeric: tabular-nums; color: var(--ink); }
 .switch { width: 36px; height: 22px; border-radius: var(--r-pill); background: var(--hairline-strong); position: relative; flex: none; transition: background var(--t-fast) var(--ease); }
-.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px var(--shadow-ambient); transition: transform var(--t-fast) var(--ease); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--paper-c); box-shadow: 0 1px 2px var(--shadow-ambient); transition: transform var(--t-fast) var(--ease); }
 .switch[aria-checked="true"] { background: var(--accent); }
 .switch[aria-checked="true"]::after { transform: translateX(14px); }
 .s-reset { margin-top: var(--s5); font-size: var(--fs-body); color: var(--ink-faint); }
@@ -254,7 +254,7 @@
 .slide output { min-width: 52px; text-align: right; font-size: var(--fs-body); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .slide input[type=range] { -webkit-appearance: none; appearance: none; width: 180px; height: 22px; background: transparent; cursor: pointer; }
 .slide input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p, 50%), var(--hairline-strong) var(--p, 50%)); }
-.slide input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px var(--hairline-strong), 0 1px 3px var(--shadow-ambient); transition: transform var(--t-fast) var(--ease); }
+.slide input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border-radius: 50%; background: var(--paper-c); box-shadow: 0 0 0 1px var(--hairline-strong), 0 1px 3px var(--shadow-ambient); transition: transform var(--t-fast) var(--ease); }
 .slide input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
 .slide input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-line); }
 
