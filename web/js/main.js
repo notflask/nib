@@ -122,7 +122,10 @@ const joinFolder = (parent, name) => parent ? parent + "/" + name : name;
 function compareFolders(a, b) {
   const left = a.split("/"), right = b.split("/");
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (left[i] !== right[i]) return org.rank(left.slice(0,i+1).join("/")) - org.rank(right.slice(0,i+1).join("/")) || left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+    if (left[i] !== right[i]) {
+      const rank = parts => org.rank(parts.slice(0, i + 1).join("/"));
+      return rank(left) - rank(right) || left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+    }
   }
   return left.length - right.length;
 }
@@ -173,7 +176,7 @@ function folderChoices(run) {
   }));
 }
 
-function notebookPrompt(anchor, parent = "") {
+function notebookPrompt(anchor, parent = org.workspace) {
   showMenu(anchor, [
     { head: folderLabel(parent) },
     { input: "Notebook name", onSubmit: name => changeFolder(null, joinFolder(parent, name)) },
@@ -471,7 +474,7 @@ function showMenu(anchor, items, opts = {}) {
       e.preventDefault(); e.stopPropagation();
     }
     if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
-    if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
+    if (!e.isComposing && e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
   const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
@@ -992,7 +995,7 @@ function paletteItems(q, notesOnly = false) {
   const commands = [
     { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
-    ...org.commands(),
+    ...org.commands(openNotebookPicker),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
@@ -1183,12 +1186,12 @@ function openMovePicker({ noteId = S.current, folder, fromPalette = false } = {}
   });
 }
 
-function openNotebookPicker({ fromPalette = false } = {}) {
+function openNotebookPicker({ fromPalette = false, workspace = false } = {}) {
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   openPalette({
     mode: "notebooks",
     icon: "notebook",
-    placeholder: PALETTE_TEXT.notebookPlaceholder,
+    placeholder: workspace ? org.TEXT.enter : PALETTE_TEXT.notebookPlaceholder,
     ariaLabel: PALETTE_TEXT.notebookAria,
     fieldRing: true,
     back: fromPalette ? () => openPalette() : null,
@@ -1207,7 +1210,7 @@ function openNotebookPicker({ fromPalette = false } = {}) {
           checked: S.nav === "nb:" + nb.folder,
           type: PALETTE_TEXT.typeNotebook,
           hints: nbHints,
-          run: () => pickNav("nb:" + nb.folder),
+          run: () => workspace ? org.scope(nb.folder) : pickNav("nb:" + nb.folder),
         });
       }
       return rows;
@@ -2222,7 +2225,7 @@ function wire() {
     if (e.target.id === "tag-input") org.suggest(e.target, vaultTags(), byId(S.current)?.tags || []);
   });
   $("meta").addEventListener("keydown", async (e) => {
-    if (e.target.id !== "tag-input") return;
+    if (e.target.id !== "tag-input" || e.isComposing) return;
     const m = byId(S.current);
     if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
     if (e.key === "Enter" && m) {
@@ -2425,7 +2428,8 @@ async function tagMenu(anchor = "btn-tags") {
     if (S.current !== m.id) return;
     renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(anchor);
   };
-  const used = new Map(vaultTags().map(t => [t.tag, t.count]));
+  const tags = vaultTags();
+  const used = new Map(tags.map(t => [t.tag, t.count]));
   const mine = byId(m.id).tags;
   const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
   const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
@@ -2434,7 +2438,7 @@ async function tagMenu(anchor = "btn-tags") {
     ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
     ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
   ], { align: "right", width: 220 });
-  org.suggest($("menu").querySelector("input"), vaultTags(), mine);
+  org.suggest($("menu").querySelector("input"), tags, mine);
 }
 
 const onboarding = createOnboarding({

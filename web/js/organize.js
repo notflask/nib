@@ -42,7 +42,7 @@ export function renamed(from, to) {
   return persist([...ranks.keys()].map(change).filter(Boolean));
 }
 
-async function scope(folder) {
+export async function scope(folder) {
   workspace = folder;
   await persist([...ranks.keys()]);
   await host.pick("all");
@@ -97,9 +97,15 @@ function copy(label, value) {
   }};
 }
 
-export function noteItems(id) {
+function identifiers(id) {
+  // mcp::execute reserves the low 26 bits for the note index.
   const external = String(generation * 2 ** 26 + id);
-  return [copy(TEXT.note, external), copy(TEXT.link, "nib://note/" + external)];
+  return [external, "nib://note/" + external];
+}
+
+export function noteItems(id) {
+  const [external, link] = identifiers(id);
+  return [copy(TEXT.note, external), copy(TEXT.link, link)];
 }
 
 export function bookItems(folder) {
@@ -120,12 +126,11 @@ export function draft() {
   return invoke("open_draft", { title: TEXT.draft, query: query.toString() }).catch(() => host.report(TEXT.openError));
 }
 
-export function commands() {
+export function commands(picker) {
   return [
+    { id: "workspace", title: TEXT.enter, icon: "notebook", keepOpen: true,
+      run: () => picker({ fromPalette: true, workspace: true }) },
     workspace && { id: "workspace-exit", title: TEXT.exit, icon: "folder", run: () => scope("") },
-    ...host.state.folders.filter(f => f !== workspace).map(f => ({
-      id: "workspace:" + f, title: TEXT.enter + " · " + f, icon: "notebook", run: () => scope(f),
-    })),
   ];
 }
 
@@ -201,16 +206,18 @@ export async function editDraft() {
   }
 }
 
-let popup;
+let popup, matchTimer;
 export function hideTags() {
+  clearTimeout(matchTimer);
   popup?.remove();
   popup = null;
 }
 
-function matches(tags, query) {
+function* matches(tags, query) {
   const best = [];
-  let exact = false;
+  let exact = false, batch = 0;
   for (const {tag, count} of tags) {
+    if (++batch % 256 === 0) yield;
     const {ok, score} = fuzzyMatch(tag, query);
     if (!ok) continue;
     if (tag.toLowerCase() === query.toLowerCase()) exact = true;
@@ -250,7 +257,17 @@ export function suggest(input, tags, mine) {
     close();
     const q = input.value.trim().replace(/^#/, "");
     if (!q || /[\s,]/.test(q) || mine.includes(q)) return;
-    rows = matches(available, q);
+    // Bound each pass and cancel unfinished scans on the next input.
+    const scan = matches(available, q);
+    function step() {
+      const result = scan.next();
+      if (!result.done) { matchTimer = setTimeout(step); return; }
+      rows = result.value;
+      show();
+    }
+    step();
+  };
+  function show() {
     popup = document.createElement("div");
     popup.className = "menu tag-options";
     popup.id = "tag-options";
@@ -265,7 +282,6 @@ export function suggest(input, tags, mine) {
       row.onmousedown = e => { e.preventDefault(); e.stopPropagation(); accept(i); };
       popup.append(row);
     });
-    // Keep menu clicks inside its outside-click guard.
     const r = input.getBoundingClientRect();
     document.body.append(popup);
     popup.style.left = Math.max(8, Math.min(r.left, innerWidth - popup.offsetWidth - 8)) + "px";
@@ -292,14 +308,22 @@ export async function selftest(check) {
     await load(folders);
     check("sibling order persisted", rank(b) < rank(a));
     await scope(a);
+    await load(folders);
+    const live = host.state.notes.filter(n => !n.trashed && under(n.folder,a));
+    const total = document.querySelector('#nav [data-nav="all"] .count');
+    check("workspace persists and scopes counts", workspace === a && (!total || Number(total.textContent) === live.length));
     check("workspace sidebar", !!document.querySelector(".workspace-exit") &&
       [...document.querySelectorAll('#nav [data-nav^="nb:"]')].every(el => under(el.dataset.nav.slice(3), a)));
+    const rect = { top: 10, bottom: 40, height: 30 };
+    const row = { dataset: { nav: "nb:" + b }, getBoundingClientRect: () => rect };
+    check("sibling drop zones", edge(a,row,11) === "before" && edge(a,row,39) === "after" && !edge(a,row,25));
     await scope("");
     await persist(original);
     folders.sort(host.compare);
     host.render();
   }
-  check("MCP id and note URI", noteItems(0).length === 2 && generation > 0);
+  const [id, link] = identifiers(19);
+  check("MCP id and note URI", Number(id) === generation * 67108864 + 19 && link === "nib://note/" + id);
   const input = document.createElement("input");
   document.body.append(input);
   suggest(input, [{tag:"notebook",count:3}], []);
@@ -308,6 +332,11 @@ export async function selftest(check) {
   check("fuzzy tag count and creation", popup.children.length === 2 && popup.firstChild.textContent.includes("3"));
   input.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab"}));
   check("Tab accepts tag", input.value === "notebook" && !popup);
+  input.value = "ntbk";
+  input.oninput();
+  input.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown"}));
+  input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"}));
+  check("Enter accepts new tag", input.value === "ntbk" && !popup);
   input.remove();
   const query = new URLSearchParams({generation, folder:a || "", test:"1"});
   await invoke("open_draft",{title:TEXT.draft,query:query.toString()});
