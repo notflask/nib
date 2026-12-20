@@ -218,6 +218,7 @@ fn notebook(root: &Path, folder: &str) -> io::Result<PathBuf> {
 }
 
 pub struct Vault {
+    pub generation: usize,
     pub root: PathBuf,
     pub notes: Vec<Note>,
 }
@@ -238,7 +239,10 @@ impl Vault {
                 notes.push(n);
             }
         }
-        Ok(Vault { root: root.to_path_buf(), notes })
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+        Ok(Vault { generation, root: root.to_path_buf(), notes })
     }
 
     pub fn save(&mut self, idx: usize) -> io::Result<()> {

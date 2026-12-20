@@ -214,6 +214,7 @@ fn string<'a>(a: &'a V, k: &str) -> Result<&'a str> {
     a[k].as_str().ok_or_else(|| format!("Expected string {k}"))
 }
 fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
+    let base_id = v.generation << 26;
     let schema = tools();
     let spec = schema["tools"]
         .as_array()
@@ -271,7 +272,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
             return Ok(json!(notes
                 .into_iter()
                 .take(limit as usize)
-                .map(|(i, n)| meta(i, n))
+                .map(|(i, n)| meta(base_id + i, n))
                 .collect::<Vec<_>>()));
         }
         _ => (),
@@ -309,7 +310,11 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         if a.get("title").is_some() {
             return Err("Use id or title".into());
         }
-        usize::try_from(i).map_err(err)?
+        let external = usize::try_from(i).map_err(err)?;
+        if external >> 26 != v.generation {
+            return Err("Vault changed, refresh note ids".into());
+        }
+        external - base_id
     } else {
         let mut matches =
             active().filter(|(_, n)| n.title == base && prefix.is_none_or(|p| p == n.folder));
@@ -331,7 +336,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     e.note = Some(n.title.clone());
     e.note_id = Some(id);
     if name == "read_note" {
-        return Ok(json!({"meta":meta(id,n),"body":n.body}));
+        return Ok(json!({"meta":meta(base_id + id,n),"body":n.body}));
     }
     let old = n.clone();
     let result = match name {
@@ -363,7 +368,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         v.notes[id] = old;
         return Err(err(error));
     }
-    Ok(json!(meta(id, &v.notes[id])))
+    Ok(json!(meta(base_id + id, &v.notes[id])))
 }
 
 fn error(id: &V, code: i32, message: &str) -> V {
@@ -1029,6 +1034,17 @@ mod tests {
         rpc("tools/call", json!({"name":name,"arguments":args}))
     }
     #[test]
+    fn switched_vault_rejects_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Vault::load(dir.path()).unwrap().generation << 26;
+        let mut v = Vault::load(dir.path()).unwrap();
+        v.create("").unwrap();
+        let request = call("trash_note", json!({"id":old}));
+        let reply = handle(&mut v,&settings(),&mut Log::default(),request.as_bytes(),"","");
+        assert!(reply.body.unwrap().to_string().contains("Vault changed"));
+        assert!(!v.notes[0].trashed);
+    }
+    #[test]
     fn roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let mut v = Vault::load(dir.path()).unwrap();
@@ -1186,6 +1202,7 @@ mod tests {
         let mut remote = settings();
         remote.token = s.token.clone();
         remote.port = s.port;
+        let id = app.vault.lock().unwrap().generation << 26;
         let http = listener;
         let thread = std::thread::spawn(move || {
             let server = Server {
@@ -1216,7 +1233,7 @@ mod tests {
         ))
         .unwrap()
         .contains("\"isError\":false"));
-        assert!(send(call("read_note", json!({"id":0})))
+        assert!(send(call("read_note", json!({"id":id})))
             .unwrap()
             .contains(&"x".repeat(40000)));
         s.token = random().unwrap();
