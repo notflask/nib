@@ -1,0 +1,15 @@
+/* Extensions framework: overlay window, note-view host, settings page. Extension-specific styles live in ext-*.css. */
+.ext-row .ext-size { color: var(--ink-ghost); margin-left: var(--s2); white-space: nowrap; }
+.scroller[hidden] { display: none; }
+.ext-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ext-view[hidden] { display: none; }
+.cm-ext-widget { margin: var(--s2) 0 var(--s3); }
+
+.ext-scrim { z-index: 70; }
+.ext-overlay { width: min(920px, calc(100vw - 64px)); height: min(640px, calc(100vh - 96px)); display: flex; flex-direction: column; background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient); overflow: hidden; animation: pop-in var(--t-base) var(--ease); }
+.ext-overlay.wide { width: min(1280px, calc(100vw - 32px)); height: min(860px, calc(100vh - 48px)); }
+.ext-ov-head { height: 48px; flex: none; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3) 0 var(--s5); border-bottom: 1px solid var(--hairline); }
+.ext-ov-head h2 { margin: 0; font-size: var(--fs-label); font-weight: var(--fw-semibold); flex: none; }
+.ext-ov-actions { flex: 1; display: flex; align-items: center; gap: var(--s2); min-width: 0; justify-content: flex-end; }
+.ext-ov-x { font-size: 20px; line-height: 1; }
+.ext-ov-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }

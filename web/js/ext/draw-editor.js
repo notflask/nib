@@ -1,0 +1,461 @@
+// Drawing editor: a lightweight SVG whiteboard in a glass overlay. Plain JS, no dependencies.
+import { icon } from "../icons.js";
+import { invoke } from "@tauri-apps/api/core";
+import { FONT, LIMITS, PALETTE, WIDTHS, bounds, box, geometry, hit, picture, render, serializeScene, svgIsClean } from "./draw-model.js";
+
+export const TEXT = {
+  title: "Drawing",
+  save: "Save drawing",
+  cancel: "Cancel",
+  discard: "Unsaved changes. Press Esc again to discard.",
+  tools: { v: "Select", r: "Rectangle", e: "Ellipse", d: "Diamond", l: "Line", a: "Arrow", p: "Pen", t: "Text", x: "Eraser", h: "Hand" },
+  colors: ["Ink", "Accent", "Blue", "Green", "Amber", "Violet"],
+  width: (w) => `Stroke ${w}`,
+  fill: "Fill",
+  dash: "Dashed",
+  rough: "Sketch",
+  grid: "Snap to grid",
+  undo: "Undo", redo: "Redo", front: "Bring to front", back: "Send to back", group: "Group", ungroup: "Ungroup",
+  duplicate: "Duplicate", alignLeft: "Align left", alignTop: "Align top", delete: "Delete", fit: "Fit to content",
+  svg: "SVG", png: "PNG", exportFailed: "Could not export the drawing",
+  textPlaceholder: "Type text, Enter to place",
+  hint: "Drag to draw · Shift-click adds to selection · ⌘/Ctrl + scroll zooms · scroll pans · Space drags the canvas",
+  canvas: "Drawing canvas",
+  tooLarge: "Over the size limits: simplify the drawing to save.",
+  zoom: (k) => `${Math.round(k * 100)}%`,
+  count: (n) => `${n} selected`,
+};
+
+const TOOL_ICON = { v: "pointer", r: "square", e: "circle", d: "diamond", l: "minus", a: "arrowRight", p: "pen", t: "type", x: "trash", h: "hand" };
+const NS = "http://www.w3.org/2000/svg";
+const GRID = 16;
+
+export function openDrawEditor(api, initial, onSave) {
+  const o = api.createOverlay({ title: TEXT.title, wide: true, className: "nd-overlay", label: TEXT.title });
+  o.sticky = true;
+  const S = {
+    els: initial.map((e) => ({ ...e, p: e.p.map((q) => [...q]) })),
+    sel: new Set(), tool: "v",
+    style: { c: 0, w: 2, fill: false, dash: false, rough: false },
+    view: { x: 0, y: 0, k: 1 }, grid: false, undo: [], redo: [], clip: null, dirty: false, armed: false, space: false,
+  };
+  let drag = null, textInput = null;
+
+  // ── layout ──
+  const bar = document.createElement("div");
+  bar.className = "nd-bar";
+  const stage = document.createElement("div");
+  stage.className = "nd-stage";
+  const root = document.createElementNS(NS, "svg");
+  root.setAttribute("class", "nd-canvas"); root.setAttribute("role", "application"); root.setAttribute("aria-label", TEXT.canvas); root.tabIndex = 0;
+  const world = document.createElementNS(NS, "g");
+  const scene = document.createElementNS(NS, "g");
+  const ui = document.createElementNS(NS, "g");
+  world.append(scene, ui); root.append(world); stage.append(root);
+  const foot = document.createElement("div");
+  foot.className = "nd-foot";
+  foot.innerHTML = `<span class="nd-hint"></span><span class="nd-msg" role="status"></span><span class="nd-zoom"></span>`;
+  foot.querySelector(".nd-hint").textContent = TEXT.hint;
+  const msg = foot.querySelector(".nd-msg"), zoomEl = foot.querySelector(".nd-zoom");
+  o.body.append(bar, stage, foot);
+
+  const btn = (cls, label, inner, extra = {}) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "nd-btn " + cls; b.title = label; b.setAttribute("aria-label", label); b.innerHTML = inner;
+    Object.assign(b.dataset, extra);
+    return b;
+  };
+  const sep = () => Object.assign(document.createElement("span"), { className: "nd-sep" });
+  const group = (...items) => { const g = document.createElement("div"); g.className = "nd-group"; g.append(...items); return g; };
+
+  const toolBtns = Object.entries(TEXT.tools).map(([k, label]) => btn("tool", `${label} (${k.toUpperCase()})`, icon(TOOL_ICON[k], 16), { tool: k }));
+  const colorBtns = PALETTE.map((p, i) => { const b = btn("color", TEXT.colors[i], "", { c: i }); b.style.setProperty("--sw", `var(--${p})`); return b; });
+  const widthBtns = WIDTHS.map((w) => btn("width", TEXT.width(w), `<i style="height:${Math.max(1, w)}px"></i>`, { w }));
+  const toggle = (key, label, glyph) => btn("flag", label, glyph, { flag: key });
+  const flagBtns = [toggle("fill", TEXT.fill, icon("square", 14)), toggle("dash", TEXT.dash, "┅"), toggle("rough", TEXT.rough, "〰"), toggle("grid", TEXT.grid, "▦")];
+  const act = (id, label, inner) => btn("act", label, inner, { act: id });
+  const actions = [
+    act("undo", TEXT.undo, icon("undo", 15)), act("redo", TEXT.redo, `<span style="display:inline-block;transform:scaleX(-1)">${icon("undo", 15)}</span>`),
+    act("front", TEXT.front, "▲"), act("back", TEXT.back, "▼"), act("group", TEXT.group, "⊞"), act("ungroup", TEXT.ungroup, "⊟"),
+    act("duplicate", TEXT.duplicate, "⧉"), act("alignLeft", TEXT.alignLeft, "⇤"), act("alignTop", TEXT.alignTop, "⤒"), act("delete", TEXT.delete, icon("trash", 15)), act("fit", TEXT.fit, icon("focusOut", 15)),
+  ];
+  bar.append(group(...toolBtns), sep(), group(...colorBtns), sep(), group(...widthBtns), sep(), group(...flagBtns), sep(), group(...actions));
+  const exp = [btn("exp", TEXT.svg, TEXT.svg, { exp: "svg" }), btn("exp", TEXT.png, TEXT.png, { exp: "png" })];
+  const save = Object.assign(document.createElement("button"), { type: "button", className: "btn primary", textContent: TEXT.save });
+  const cancel = Object.assign(document.createElement("button"), { type: "button", className: "btn quiet", textContent: TEXT.cancel });
+  o.actions.append(...exp, cancel, save);
+
+  // ── helpers ──
+  const nextId = () => S.els.reduce((m, e) => Math.max(m, e.id), 0) + 1;
+  const clone = (e) => ({ ...e, p: e.p.map((q) => [...q]) });
+  const byId = (id) => S.els.find((e) => e.id === id);
+  const snapV = (v) => (S.grid ? Math.round(v / GRID) * GRID : v);
+  const say = (t) => { msg.textContent = t || ""; };
+  const picked = () => S.els.filter((e) => S.sel.has(e.id));
+  const mark = () => { S.dirty = true; S.armed = false; say(""); };
+
+  function snapshot() { S.undo.push(JSON.stringify(S.els)); if (S.undo.length > 100) S.undo.shift(); S.redo.length = 0; }
+  function restore(json) { S.els = JSON.parse(json); S.sel = new Set([...S.sel].filter((id) => byId(id))); }
+  function undo() { if (!S.undo.length) return; S.redo.push(JSON.stringify(S.els)); restore(S.undo.pop()); mark(); draw(); }
+  function redo() { if (!S.redo.length) return; S.undo.push(JSON.stringify(S.els)); restore(S.redo.pop()); mark(); draw(); }
+
+  const toScene = (e) => { const r = root.getBoundingClientRect(); return [(e.clientX - r.left - S.view.x) / S.view.k, (e.clientY - r.top - S.view.y) / S.view.k]; };
+  const geo = () => geometry(S.els);
+  function pick(pt) {
+    const g = geo();
+    for (let i = g.length - 1; i >= 0; i--) if (hit(g[i], pt, 6 / S.view.k)) return S.els[i];
+    return null;
+  }
+  const inside = (s, [x, y]) => { const b = box(s.p); return x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height; };
+  function shapeAt(pt) { for (let i = S.els.length - 1; i >= 0; i--) { const s = S.els[i]; if ((s.k === "r" || s.k === "e" || s.k === "d") && inside(s, pt)) return s; } return null; }
+  function selectWithGroup(e) { if (!e.g) return [e.id]; return S.els.filter((x) => x.g === e.g).map((x) => x.id); }
+
+  // ── drawing ──
+  function applyView() {
+    world.setAttribute("transform", `translate(${S.view.x} ${S.view.y}) scale(${S.view.k})`);
+    const s = GRID * S.view.k;
+    root.style.backgroundSize = `${s}px ${s}px`;
+    root.style.backgroundPosition = `${S.view.x}px ${S.view.y}px`;
+    root.classList.toggle("grid", S.grid || S.view.k > 0.5);
+    zoomEl.textContent = TEXT.zoom(S.view.k);
+  }
+  function draw() {
+    scene.replaceChildren();
+    const g = geo();
+    for (const e of g) {
+      const node = render(e, `var(--${PALETTE[e.c]})`);
+      node.style.stroke = `var(--${PALETTE[e.c]})`; node.removeAttribute("stroke");
+      if (node.getAttribute("fill") !== "none") { node.style.fill = `var(--${PALETTE[e.c]})`; node.removeAttribute("fill"); }
+      for (const t of node.querySelectorAll("text")) { t.style.fill = `var(--${PALETTE[e.c]})`; t.removeAttribute("fill"); }
+      node.dataset.id = e.id;
+      scene.append(node);
+    }
+    drawUi(g);
+    applyView();
+    syncBar();
+  }
+  const el = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  function selBox(g) {
+    const items = g.filter((e) => S.sel.has(e.id));
+    if (!items.length) return null;
+    const b = box(items.flatMap((e) => e.p));
+    return b;
+  }
+  function drawUi(g) {
+    ui.replaceChildren();
+    const k = S.view.k;
+    for (const e of g.filter((x) => S.sel.has(x.id))) {
+      const b = box(e.p), pad = 3 / k;
+      ui.append(el("rect", { x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2, class: "nd-sel", "stroke-width": 1.2 / k, "stroke-dasharray": `${4 / k} ${3 / k}`, rx: 2 / k }));
+    }
+    const b = selBox(g);
+    if (b && S.tool === "v" && picked().some((e) => e.k !== "t")) {
+      const h = 5 / k;
+      for (const [cx, cy, id] of [[b.x, b.y, "nw"], [b.x + b.width, b.y, "ne"], [b.x, b.y + b.height, "sw"], [b.x + b.width, b.y + b.height, "se"]]) {
+        const r = el("rect", { x: cx - h, y: cy - h, width: h * 2, height: h * 2, class: "nd-handle", "stroke-width": 1.2 / k, rx: 2 / k });
+        r.dataset.handle = id; ui.append(r);
+      }
+    }
+    if (drag?.marquee) ui.append(el("rect", { x: drag.marquee.x, y: drag.marquee.y, width: drag.marquee.w, height: drag.marquee.h, class: "nd-marquee", "stroke-width": 1 / k }));
+  }
+  function syncBar() {
+    for (const b of toolBtns) b.setAttribute("aria-pressed", String(b.dataset.tool === S.tool));
+    const sel = picked(), first = sel[0];
+    const cur = first ? { c: first.c, w: first.w, fill: !!first.fill, dash: !!first.dash, rough: !!first.rough } : S.style;
+    for (const b of colorBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.c) === cur.c));
+    for (const b of widthBtns) b.setAttribute("aria-pressed", String(Number(b.dataset.w) === cur.w));
+    for (const b of flagBtns) b.setAttribute("aria-pressed", String(b.dataset.flag === "grid" ? S.grid : cur[b.dataset.flag]));
+    const none = !S.sel.size;
+    for (const b of actions) {
+      const a = b.dataset.act;
+      b.disabled = (a === "undo" && !S.undo.length) || (a === "redo" && !S.redo.length) || (["front", "back", "duplicate", "alignLeft", "alignTop", "delete"].includes(a) && none)
+        || (a === "group" && S.sel.size < 2) || (a === "ungroup" && !sel.some((e) => e.g));
+    }
+    root.dataset.tool = S.tool;
+    root.style.cursor = S.tool === "h" || S.space ? "grab" : S.tool === "v" ? "default" : S.tool === "t" ? "text" : "crosshair";
+  }
+
+  // ── commands on the scene ──
+  function setSelection(ids) { S.sel = new Set(ids); draw(); }
+  function mutate(fn) { snapshot(); fn(); mark(); draw(); }
+  function removeIds(ids) {
+    const set = new Set(ids), g = geo();
+    S.els = S.els.filter((e) => !set.has(e.id)).map((e) => {
+      if (e.k !== "a" || (!set.has(e.start) && !set.has(e.end))) return e;
+      const n = clone(g.find((x) => x.id === e.id));
+      if (set.has(e.start)) delete n.start; if (set.has(e.end)) delete n.end;
+      return n;
+    });
+  }
+  function translate(items, dx, dy) { for (const e of items) for (const q of e.p) { q[0] += dx; q[1] += dy; } }
+  function styleSel(patch) {
+    Object.assign(S.style, patch);
+    if (S.sel.size) mutate(() => { for (const e of picked()) Object.assign(e, patch); }); else syncBar();
+  }
+  function copy() { S.clip = picked().map(clone); }
+  function pasteItems(items, offset = GRID) {
+    if (!items.length) return;
+    mutate(() => {
+      const map = new Map(), gmap = new Map();
+      let id = nextId(), g = S.els.reduce((m, e) => Math.max(m, e.g || 0), 0) + 1;
+      for (const e of items) map.set(e.id, id++);
+      const added = items.map((e) => {
+        const n = clone(e); n.id = map.get(e.id);
+        if (e.g) { if (!gmap.has(e.g)) gmap.set(e.g, g++); n.g = gmap.get(e.g); }
+        if (e.start) { if (map.has(e.start)) n.start = map.get(e.start); else delete n.start; }
+        if (e.end) { if (map.has(e.end)) n.end = map.get(e.end); else delete n.end; }
+        for (const q of n.p) { q[0] += offset; q[1] += offset; }
+        return n;
+      });
+      S.els.push(...added);
+      S.sel = new Set(added.map((e) => e.id));
+    });
+  }
+  function doAct(a) {
+    const sel = picked();
+    if (a === "undo") undo();
+    else if (a === "redo") redo();
+    else if (a === "front") mutate(() => { S.els = [...S.els.filter((e) => !S.sel.has(e.id)), ...sel]; });
+    else if (a === "back") mutate(() => { S.els = [...sel, ...S.els.filter((e) => !S.sel.has(e.id))]; });
+    else if (a === "group") mutate(() => { const g = S.els.reduce((m, e) => Math.max(m, e.g || 0), 0) + 1; for (const e of sel) e.g = g; });
+    else if (a === "ungroup") mutate(() => { for (const e of sel) delete e.g; });
+    else if (a === "duplicate") pasteItems(sel.map(clone));
+    else if (a === "alignLeft") mutate(() => { const x = Math.min(...sel.map((e) => box(e.p).x)); for (const e of sel) translate([e], x - box(e.p).x, 0); });
+    else if (a === "alignTop") mutate(() => { const y = Math.min(...sel.map((e) => box(e.p).y)); for (const e of sel) translate([e], 0, y - box(e.p).y); });
+    else if (a === "delete") { if (sel.length) mutate(() => { removeIds(sel.map((e) => e.id)); S.sel.clear(); }); }
+    else if (a === "fit") fit();
+  }
+  function fit() {
+    const r = root.getBoundingClientRect(), b = bounds(geo(), 40);
+    const k = Math.min(2, Math.max(0.1, Math.min(r.width / b[2], r.height / b[3])));
+    S.view = { k, x: (r.width - b[2] * k) / 2 - b[0] * k, y: (r.height - b[3] * k) / 2 - b[1] * k };
+    draw();
+  }
+  function zoomAt(cx, cy, factor) {
+    const k = Math.min(8, Math.max(0.1, S.view.k * factor)), f = k / S.view.k;
+    S.view = { k, x: cx - (cx - S.view.x) * f, y: cy - (cy - S.view.y) * f };
+    applyView(); syncBar();
+  }
+
+  // ── text ──
+  function measure(text) {
+    const c = measure.c || (measure.c = document.createElement("canvas").getContext("2d"));
+    c.font = `${FONT}px sans-serif`;
+    return Math.ceil(c.measureText(text).width) + 2;
+  }
+  function editText(pt, existing) {
+    textInput?.remove();
+    const r = root.getBoundingClientRect();
+    const input = document.createElement("input");
+    input.className = "nd-text-input"; input.placeholder = TEXT.textPlaceholder; input.maxLength = LIMITS.text; input.spellcheck = false;
+    input.value = existing?.text || "";
+    input.style.left = r.left - stage.getBoundingClientRect().left + S.view.x + pt[0] * S.view.k + "px";
+    input.style.top = r.top - stage.getBoundingClientRect().top + S.view.y + pt[1] * S.view.k + "px";
+    input.style.fontSize = FONT * S.view.k + "px";
+    stage.append(input); textInput = input; input.focus();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return; done = true;
+      const v = input.value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, LIMITS.text);
+      input.remove(); textInput = null; root.focus();
+      if (!ok || !v) return;
+      mutate(() => {
+        if (existing) { const e = byId(existing.id); const w = measure(v); e.text = v; e.p = [[e.p[0][0], e.p[0][1]], [e.p[0][0] + w, e.p[0][1] + FONT * 1.2]]; }
+        else {
+          const w = measure(v), x = snapV(pt[0]), y = snapV(pt[1]);
+          const e = { id: nextId(), k: "t", p: [[x, y], [x + w, y + FONT * 1.2]], c: S.style.c, w: 2, text: v };
+          S.els.push(e); S.sel = new Set([e.id]); S.tool = "v";
+        }
+      });
+    };
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") { e.preventDefault(); finish(false); } });
+    input.addEventListener("blur", () => finish(true));
+  }
+
+  // ── pointer ──
+  const cap = (e) => { try { root.setPointerCapture(e.pointerId); } catch { /* synthetic or finished pointer */ } };
+  root.addEventListener("pointerdown", (e) => {
+    if (e.button === 1 || (e.button === 0 && (S.tool === "h" || S.space))) { drag = { type: "pan", x: e.clientX, y: e.clientY, v: { ...S.view } }; cap(e); return; }
+    if (e.button !== 0) return;
+    root.focus();
+    const pt = toScene(e);
+    cap(e);
+    const tool = S.tool;
+    if (tool === "v") {
+      const h = e.target.closest?.("[data-handle]");
+      if (h) { snapshot(); drag = { type: "resize", handle: h.dataset.handle, b: selBox(geo()), orig: picked().map(clone) }; return; }
+      const e0 = pick(pt);
+      if (e0) {
+        if (e.shiftKey) { const ids = selectWithGroup(e0); const all = ids.every((i) => S.sel.has(i)); for (const i of ids) all ? S.sel.delete(i) : S.sel.add(i); }
+        else if (!S.sel.has(e0.id)) S.sel = new Set(selectWithGroup(e0));
+        snapshot(); drag = { type: "move", start: pt, moved: false, orig: picked().map(clone) }; draw(); return;
+      }
+      if (!e.shiftKey) S.sel.clear();
+      drag = { type: "marquee", start: pt, marquee: { x: pt[0], y: pt[1], w: 0, h: 0 }, base: new Set(S.sel) }; draw(); return;
+    }
+    if (tool === "x") { snapshot(); drag = { type: "erase", n: 0 }; erase(pt); return; }
+    if (tool === "t") { editText(pt); return; }
+    const st = S.style, x = snapV(pt[0]), y = snapV(pt[1]);
+    const el0 = { id: nextId(), k: tool, p: tool === "p" ? [[pt[0], pt[1]], [pt[0], pt[1]]] : [[x, y], [x, y]], c: st.c, w: st.w };
+    if (st.dash) el0.dash = true; if (st.rough) el0.rough = true;
+    if (st.fill && (tool === "r" || tool === "e" || tool === "d")) el0.fill = true;
+    if (tool === "a") { const s = shapeAt(pt); if (s) el0.start = s.id; }
+    snapshot(); S.els.push(el0); drag = { type: "create", el: el0, pts: tool === "p" ? 1 : 0 }; S.sel = new Set(); draw();
+  });
+  function erase(pt) {
+    const hitEl = pick(pt);
+    if (hitEl) { removeIds([hitEl.id]); S.sel.delete(hitEl.id); drag.n++; mark(); draw(); }
+  }
+  root.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (drag.type === "pan") { S.view = { ...drag.v, x: drag.v.x + e.clientX - drag.x, y: drag.v.y + e.clientY - drag.y }; applyView(); return; }
+    const pt = toScene(e);
+    if (drag.type === "erase") { erase(pt); return; }
+    if (drag.type === "move") {
+      let dx = pt[0] - drag.start[0], dy = pt[1] - drag.start[1];
+      if (!drag.moved && Math.hypot(dx, dy) * S.view.k < 3) return;
+      drag.moved = true;
+      if (S.grid) { const b = box(drag.orig.flatMap((o) => o.p)); dx = snapV(b.x + dx) - b.x; dy = snapV(b.y + dy) - b.y; }
+      for (const o of drag.orig) { const t = byId(o.id); t.p = o.p.map(([a, b]) => [a + dx, b + dy]); }
+      draw(); return;
+    }
+    if (drag.type === "marquee") {
+      const x = Math.min(pt[0], drag.start[0]), y = Math.min(pt[1], drag.start[1]);
+      drag.marquee = { x, y, w: Math.abs(pt[0] - drag.start[0]), h: Math.abs(pt[1] - drag.start[1]) };
+      const m = drag.marquee, g = geo();
+      S.sel = new Set(drag.base);
+      for (const el1 of g) { const b = box(el1.p); if (b.x >= m.x && b.y >= m.y && b.x + b.width <= m.x + m.w && b.y + b.height <= m.y + m.h) for (const id of selectWithGroup(el1)) S.sel.add(id); }
+      draw(); return;
+    }
+    if (drag.type === "resize") {
+      const b = drag.b, h = drag.handle;
+      const ox = h.includes("w") ? b.x + b.width : b.x, oy = h.includes("n") ? b.y + b.height : b.y;
+      const nx = snapV(pt[0]), ny = snapV(pt[1]);
+      const sx = b.width ? (nx - ox) / ((h.includes("w") ? b.x : b.x + b.width) - ox) : 1, sy = b.height ? (ny - oy) / ((h.includes("n") ? b.y : b.y + b.height) - oy) : 1;
+      for (const o of drag.orig) { if (o.k === "t") continue; const t = byId(o.id); t.p = o.p.map(([a, c]) => [ox + (a - ox) * sx, oy + (c - oy) * sy]); }
+      draw(); return;
+    }
+    if (drag.type === "create") {
+      const t = drag.el;
+      if (t.k === "p") { const last = t.p.at(-1); if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) * S.view.k >= 2 && t.p.length < 2000) t.p.push([pt[0], pt[1]]); }
+      else {
+        let x = snapV(pt[0]), y = snapV(pt[1]);
+        if (e.shiftKey && t.k !== "l" && t.k !== "a") { const d = Math.max(Math.abs(x - t.p[0][0]), Math.abs(y - t.p[0][1])); x = t.p[0][0] + Math.sign(x - t.p[0][0] || 1) * d; y = t.p[0][1] + Math.sign(y - t.p[0][1] || 1) * d; }
+        t.p[1] = [x, y];
+      }
+      draw();
+    }
+  });
+  const end = (e) => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    try { root.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
+    if (d.type === "pan") return;
+    if (d.type === "move") { if (!d.moved) S.undo.pop(); else mark(); draw(); return; }
+    if (d.type === "resize") { mark(); draw(); return; }
+    if (d.type === "marquee") { drag = null; draw(); return; }
+    if (d.type === "erase") { if (!d.n) S.undo.pop(); return; }
+    if (d.type === "create") {
+      const t = d.el, pt = toScene(e);
+      const size = t.k === "p" ? 1 : Math.hypot(t.p[1][0] - t.p[0][0], t.p[1][1] - t.p[0][1]);
+      if (size * S.view.k < 4 || (t.k === "p" && t.p.length < 2)) { S.els = S.els.filter((x) => x !== t); S.undo.pop(); draw(); return; }
+      if (t.k === "a") { const s = shapeAt(pt); if (s && s.id !== t.start) t.end = s.id; }
+      if (S.els.length > LIMITS.elements) { S.els = S.els.filter((x) => x !== t); S.undo.pop(); say(TEXT.tooLarge); draw(); return; }
+      if (t.k !== "p") { S.sel = new Set([t.id]); S.tool = "v"; }
+      mark(); draw();
+    }
+  };
+  root.addEventListener("pointerup", end);
+  root.addEventListener("pointercancel", end);
+  root.addEventListener("dblclick", (e) => { const t = pick(toScene(e)); if (t?.k === "t") editText([t.p[0][0], t.p[0][1]], t); else if (!t && S.tool === "v") editText(toScene(e)); });
+  root.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = root.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01));
+    else { S.view = { ...S.view, x: S.view.x - e.deltaX, y: S.view.y - e.deltaY }; applyView(); }
+  }, { passive: false });
+
+  // ── toolbar ──
+  bar.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t || t.disabled) return;
+    if (t.dataset.tool) { S.tool = t.dataset.tool; if (S.tool !== "v") S.sel.clear(); draw(); }
+    else if (t.dataset.c != null) styleSel({ c: Number(t.dataset.c) });
+    else if (t.dataset.w != null) styleSel({ w: Number(t.dataset.w) });
+    else if (t.dataset.flag) {
+      const f = t.dataset.flag;
+      if (f === "grid") { S.grid = !S.grid; draw(); } else styleSel({ [f]: !(picked()[0] ? !!picked()[0][f] : S.style[f]) });
+    } else if (t.dataset.act) doAct(t.dataset.act);
+  });
+  o.actions.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-exp]");
+    if (b) await exportAs(b.dataset.exp);
+  });
+
+  async function exportAs(kind) {
+    try {
+      if (!S.els.length) return;
+      const svg = picture(S.els, { output: true });
+      if (!svgIsClean(svg)) throw new Error("unsafe");
+      let data = new XMLSerializer().serializeToString(svg);
+      if (kind === "png") {
+        const img = new Image();
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(data);
+        await img.decode();
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth; c.height = img.naturalHeight;
+        c.getContext("2d").drawImage(img, 0, 0);
+        data = c.toDataURL("image/png").split(",")[1];
+      }
+      await invoke("export_drawing", { kind, data });
+    } catch { say(TEXT.exportFailed); }
+  }
+
+  // ── keyboard ──
+  const TOOL_KEYS = new Set(Object.keys(TEXT.tools));
+  o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag;
+  o.beforeClose = () => {
+    if (!S.dirty || S.armed) return true;
+    S.armed = true; say(TEXT.discard); return false;
+  };
+  o.el.addEventListener("keydown", (e) => {
+    if (e.target.matches?.("input, select, textarea")) return;
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    if (e.key === " ") { S.space = true; syncBar(); e.preventDefault(); return; }
+    if (e.key === "Escape") { if (drag) { drag = null; } S.sel.clear(); draw(); return; }
+    if (mod && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (mod && k === "y") { e.preventDefault(); redo(); }
+    else if (mod && k === "c") { e.preventDefault(); copy(); }
+    else if (mod && k === "v") { e.preventDefault(); if (S.clip) pasteItems(S.clip.map(clone)); }
+    else if (mod && k === "d") { e.preventDefault(); doAct("duplicate"); }
+    else if (mod && k === "a") { e.preventDefault(); setSelection(S.els.map((x) => x.id)); }
+    else if (mod && k === "g") { e.preventDefault(); doAct(e.shiftKey ? "ungroup" : "group"); }
+    else if (mod && k === "s") { e.preventDefault(); doSave(); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); doAct("delete"); }
+    else if (e.key === "]") doAct("front");
+    else if (e.key === "[") doAct("back");
+    else if (e.key.startsWith("Arrow") && S.sel.size) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 1, dx = { ArrowLeft: -step, ArrowRight: step }[e.key] || 0, dy = { ArrowUp: -step, ArrowDown: step }[e.key] || 0;
+      mutate(() => translate(picked(), dx, dy));
+    } else if (!mod && !e.altKey && TOOL_KEYS.has(k)) { S.tool = k; if (k !== "v") S.sel.clear(); draw(); }
+    else if (!mod && k === "g") { S.grid = !S.grid; draw(); }
+    else if (!mod && k === "f") fit();
+  });
+  o.el.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; syncBar(); } });
+
+  function doSave() {
+    const text = serializeScene(S.els);
+    if (!text) { say(TEXT.tooLarge); return; }
+    S.dirty = false;
+    try { onSave(text); } finally { o.close({ silent: false }); }
+  }
+  save.addEventListener("click", doSave);
+  cancel.addEventListener("click", () => o.close());
+
+  // ── start ──
+  requestAnimationFrame(() => { if (S.els.length) fit(); else { const r = root.getBoundingClientRect(); S.view = { k: 1, x: r.width / 2 - 200, y: r.height / 2 - 120 }; draw(); } root.focus(); });
+  draw();
+  o.api = { state: S, doAct, exportSvg: () => picture(S.els, { output: true }), save: doSave };
+  return o;
+}

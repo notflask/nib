@@ -1,11 +1,12 @@
-// Preview Power: Mermaid diagrams (lazy, themed, zoom/pan/fullscreen), KaTeX math
-// (lazy, inline & block with equation numbering), inline color swatches, enhanced code
+// Preview Power: inline color swatches, enhanced code
 // blocks (lang badge, filename/title, line highlights, line numbers, hover copy),
 // explicit-click GitHub snippet cards, find-in-preview (cross-element), image viewer,
 // <mark>, hidden HTML comments, GFM footnotes, and sub/superscript.
 
 import { highlightInto, guessLanguage } from "./editor.js";
 import { icon } from "./icons.js";
+import { blockRenderer, claimedLang, ensureLoaded, previewHooks, syntaxes } from "./extensions.js";
+// Mermaid diagrams and KaTeX math are extensions (ext/mermaid.js, ext/math.js) that plug into the hooks below.
 
 /** All user-visible strings for i18n. */
 export const TEXT = {
@@ -212,9 +213,8 @@ export function beginParse(defs) {
     defs,
     fnOrder: [],
     fnIndex: new Map(),
-    mermaids: [],
-    maths: [],
-    eqNum: 0,
+    extBlocks: [],   // fenced blocks handed to extensions: { lang, text }
+    ext: {},         // per-parse scratch space for extension syntaxes
   };
   return parseCtx;
 }
@@ -241,20 +241,9 @@ export const previewPowerRenderer = {
 
   code({ text, lang }) {
     const meta = parseCodeMeta(lang);
-    if (meta.lang.toLowerCase() === "mermaid" && parseCtx) {
-      const idx = parseCtx.mermaids.push(text) - 1;
-      return `<div class="pv-mermaid" data-mermaid-idx="${idx}" tabindex="0" aria-label="${esc(TEXT.diagramPreview)}">
-        <div class="pv-mermaid-bar">
-          <span class="pv-mermaid-label">Mermaid</span>
-          <div class="pv-mermaid-actions">
-            <button type="button" class="pv-mini-btn" data-m-act="out" aria-label="${esc(TEXT.zoomOut)}" title="${esc(TEXT.zoomOut)}">−</button>
-            <button type="button" class="pv-mini-btn pv-m-pct" data-m-act="reset" aria-label="${esc(TEXT.zoomReset)}" title="${esc(TEXT.zoomReset)}">100%</button>
-            <button type="button" class="pv-mini-btn" data-m-act="in" aria-label="${esc(TEXT.zoomIn)}" title="${esc(TEXT.zoomIn)}">+</button>
-            <button type="button" class="pv-mini-btn" data-m-act="full" aria-label="${esc(TEXT.fullscreen)}" title="${esc(TEXT.fullscreen)}">${icon("focusOut", 13)}</button>
-          </div>
-        </div>
-        <div class="pv-mermaid-stage"><div class="pv-mermaid-canvas"></div></div>
-      </div>`;
+    if (parseCtx && claimedLang(meta.lang)) {
+      const idx = parseCtx.extBlocks.push({ lang: meta.lang.toLowerCase(), text }) - 1;
+      return `<div class="pv-ext-block" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
     }
 
     const info = langInfo(meta.lang, text);
@@ -296,48 +285,35 @@ export const previewPowerRenderer = {
   },
 };
 
-export const previewPowerExtensions = [
-  // Block math: $$ ... $$
-  {
-    name: "mathBlock",
-    level: "block",
-    start: (src) => src.indexOf("$$"),
+/** Syntax contributed by extensions (e.g. math). Dispatches to whatever is registered right now. */
+function dispatcher(level) {
+  return {
+    name: level === "block" ? "extBlock" : "extInline",
+    level,
+    start(src) {
+      let at = -1;
+      for (const x of syntaxes(level)) {
+        const i = x.start(src);
+        if (i >= 0 && (at < 0 || i < at)) at = i;
+      }
+      return at < 0 ? undefined : at;
+    },
     tokenizer(src) {
-      const m = /^\$\$([ \t]*\*?)[ \t]*\n([\s\S]+?)\n[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src)
-        || /^\$\$([^\n$]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
-      if (!m) return undefined;
-      const isSingle = m.length === 2;
-      const unnumbered = !isSingle && m[1].trim() === "*";
-      const expr = (isSingle ? m[1] : m[2]).trim();
-      return { type: "mathBlock", raw: m[0], expr, unnumbered };
+      for (const x of syntaxes(level)) {
+        const t = x.tokenizer(src);
+        if (t) return { type: level === "block" ? "extBlock" : "extInline", raw: t.raw, syntax: x, data: t };
+      }
+      return undefined;
     },
     renderer(t) {
-      if (!parseCtx) return esc(t.raw);
-      const hasExplicitTag = /\\tag\*?\{|\\nonumber\b|\\notag\b/.test(t.expr);
-      const num = !t.unnumbered && !hasExplicitTag ? ++parseCtx.eqNum : 0;
-      const idx = parseCtx.maths.push({ expr: t.expr, display: true, num }) - 1;
-      return `<div class="pv-math-block" data-math-idx="${idx}"${num ? ` data-eq-num="${num}"` : ""}><span class="pv-math-src">${esc(t.expr)}</span>${num ? `<span class="pv-eq-num">(${num})</span>` : ""}</div>`;
+      return parseCtx ? t.syntax.renderer(t.data, parseCtx.ext) : esc(t.raw);
     },
-  },
+  };
+}
 
-  // Inline math: $...$
-  {
-    name: "mathInline",
-    level: "inline",
-    start: (src) => src.indexOf("$"),
-    tokenizer(src) {
-      if (src.startsWith("$$")) return undefined;
-      // Opening $ not followed by whitespace; closing $ not preceded by whitespace and not followed by digit.
-      const m = /^\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/.exec(src);
-      if (!m) return undefined;
-      return { type: "mathInline", raw: m[0], expr: m[1].trim() };
-    },
-    renderer(t) {
-      if (!parseCtx) return esc(t.raw);
-      const idx = parseCtx.maths.push({ expr: t.expr, display: false, num: 0 }) - 1;
-      return `<span class="pv-math-inline" data-math-idx="${idx}">${esc(t.expr)}</span>`;
-    },
-  },
+export const previewPowerExtensions = [
+  dispatcher("block"),
+  dispatcher("inline"),
 
   // Standalone GitHub line-range link -> snippet card (explicit click only)
   {
@@ -446,20 +422,7 @@ export function renderFootnotesHtml(ctx, parseInline) {
   return `<section class="pv-footnotes" aria-label="${esc(TEXT.footnotesLabel)}"><hr><ol>${items}</ol></section>`;
 }
 
-// ── Lazy loaders: KaTeX & Mermaid ────────────────────────────────────────────
-let katexPromise = null;
-async function loadKatex() {
-  if (!katexPromise) katexPromise = import("katex").then((m) => m.default || m);
-  return katexPromise;
-}
-
-let mermaidPromise = null;
-async function loadMermaid() {
-  if (!mermaidPromise) mermaidPromise = import("mermaid").then((m) => m.default || m);
-  return mermaidPromise;
-}
-
-function readMermaidTheme() {
+export function readMermaidTheme() {
   const cs = getComputedStyle(document.documentElement);
   const v = (k, fallback) => cs.getPropertyValue(k).trim() || fallback;
   const dark = document.documentElement.dataset.theme === "dark";
@@ -487,7 +450,7 @@ function readMermaidTheme() {
 }
 
 /** Strip any active content from SVG output as defense-in-depth. */
-function sanitizeSvg(svgHtml) {
+export function sanitizeSvg(svgHtml) {
   const tpl = document.createElement("template");
   tpl.innerHTML = svgHtml;
   const root = tpl.content;
@@ -504,7 +467,7 @@ function sanitizeSvg(svgHtml) {
 }
 
 // ── Pan/Zoom controller (shared by inline Mermaid and Lightbox) ──────────────
-function attachPanZoom(stage, canvas, onScaleChange) {
+export function attachPanZoom(stage, canvas, onScaleChange) {
   const state = { scale: 1, x: 0, y: 0, dragging: false, sx: 0, sy: 0, ox: 0, oy: 0 };
   const apply = () => {
     canvas.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
@@ -553,7 +516,7 @@ function attachPanZoom(stage, canvas, onScaleChange) {
 // ── Lightbox modal (for both images and full-screen Mermaid diagrams) ────────
 let activeLightbox = null;
 
-function openLightbox({ title, contentEl, returnFocus }) {
+export function openLightbox({ title, contentEl, returnFocus }) {
   closeLightbox();
   const scrim = document.createElement("div");
   scrim.className = "pv-lb-scrim";
@@ -792,91 +755,49 @@ function createFindInPreview(host) {
   };
 }
 
-// ── Main controller attached to a preview host ───────────────────────────────
-let mermaidCounter = 0;
+function fallbackBlock(text, lang) {
+  const pre = document.createElement("pre");
+  pre.className = "pv-code";
+  const code = document.createElement("code");
+  code.dataset.lang = lang;
+  code.textContent = text;
+  pre.append(code);
+  return pre;
+}
 
+// ── Main controller attached to a preview host ───────────────────────────────
 export function attachPreviewPower(host, { fetchGithubSnippet }) {
   const find = createFindInPreview(host);
-  let lastMermaids = [];
   let lastToken = 0;
-  let themeObserver = null;
 
-  async function renderMermaids(mermaids, token) {
-    if (!mermaids.length) return;
-    const mermaid = await loadMermaid();
-    if (token !== lastToken) return;
-
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      theme: "base",
-      themeVariables: readMermaidTheme(),
-    });
-
-    const nodes = host.querySelectorAll(".pv-mermaid");
-    for (const box of nodes) {
-      if (token !== lastToken) return;
-      const idx = Number(box.dataset.mermaidIdx);
-      const src = mermaids[idx];
-      if (typeof src !== "string") continue;
-      const canvas = box.querySelector(".pv-mermaid-canvas");
-      const stage = box.querySelector(".pv-mermaid-stage");
-      const pct = box.querySelector(".pv-m-pct");
-      if (!canvas || !stage) continue;
-
+  /** Hand fenced blocks to the extension that claims them (loading it on first use), then run post-render hooks. */
+  async function renderExtBlocks(ctx, token) {
+    const isCurrent = () => token === lastToken;
+    const slots = [...host.querySelectorAll(".pv-ext-block")];
+    const counts = new Map();
+    await Promise.all(slots.map(async (el) => {
+      const lang = el.dataset.extLang;
+      const item = ctx.extBlocks[Number(el.dataset.extIdx)];
+      const index = counts.get(lang) ?? 0; counts.set(lang, index + 1);
+      if (!item) return;
+      const id = claimedLang(lang);
+      if (id) await ensureLoaded(id);
+      const r = blockRenderer(lang);
+      if (!isCurrent() || !el.isConnected) return;
+      if (!r) { el.replaceWith(fallbackBlock(item.text, lang)); return; }
       try {
-        const id = `nib-mmd-${++mermaidCounter}`;
-        const { svg } = await mermaid.render(id, src);
-        if (token !== lastToken) return;
-        canvas.textContent = "";
-        canvas.append(sanitizeSvg(svg));
-        box.dataset.rendered = "1";
-        if (!box._pz) {
-          box._pz = attachPanZoom(stage, canvas, (s) => { if (pct) pct.textContent = `${Math.round(s * 100)}%`; });
-        } else {
-          box._pz.reset();
-        }
-      } catch (err) {
-        canvas.innerHTML = `<div class="pv-error">${esc(TEXT.diagramError)}: ${esc(err?.message || String(err))}</div>`;
-      }
-    }
-
-    if (!themeObserver) {
-      let reTimer = 0;
-      themeObserver = new MutationObserver(() => {
-        if (!lastMermaids.length) return;
-        clearTimeout(reTimer);
-        reTimer = setTimeout(() => renderMermaids(lastMermaids, lastToken).catch(() => {}), 80);
-      });
-      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
-    }
-  }
-
-  async function renderMaths(maths, token) {
-    if (!maths.length) return;
-    const katex = await loadKatex();
-    if (token !== lastToken) return;
-
-    for (const el of host.querySelectorAll("[data-math-idx]")) {
-      const idx = Number(el.dataset.mathIdx);
-      const item = maths[idx];
-      if (!item) continue;
-      try {
-        const html = katex.renderToString(item.expr, {
-          displayMode: item.display,
-          throwOnError: false,
-          strict: false,
-          trust: false,
-        });
-        if (item.display) {
-          el.innerHTML = `<div class="pv-math-inner">${html}</div>${item.num ? `<span class="pv-eq-num">(${item.num})</span>` : ""}`;
-        } else {
-          el.innerHTML = html;
-        }
+        const out = await r.preview(item.text, { host, el, lang, index, isCurrent });
+        if (!isCurrent() || !el.isConnected) return;
+        el.textContent = "";
+        if (typeof out === "string") el.innerHTML = renderSafeHtml(out); else if (out) el.append(out);
         el.dataset.rendered = "1";
       } catch (err) {
-        el.innerHTML = `<span class="pv-error">${esc(TEXT.mathError)}</span>`;
+        el.innerHTML = `<div class="pv-error">${esc(err?.message || String(err))}</div>`;
       }
+    }));
+    if (!isCurrent()) return;
+    for (const h of previewHooks()) {
+      try { await h.afterRender?.(host, ctx.ext, { isCurrent }); } catch (e) { console.error(e); }
     }
   }
 
@@ -944,22 +865,6 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
       return;
     }
 
-    // Mermaid toolbar actions
-    const mBtn = e.target.closest("[data-m-act]");
-    if (mBtn) {
-      e.preventDefault();
-      const box = mBtn.closest(".pv-mermaid");
-      const act = mBtn.dataset.mAct;
-      if (act === "in") box?._pz?.zoomIn();
-      else if (act === "out") box?._pz?.zoomOut();
-      else if (act === "reset") box?._pz?.reset();
-      else if (act === "full") {
-        const svg = box?.querySelector(".pv-mermaid-canvas svg");
-        if (svg) openLightbox({ title: TEXT.diagramPreview, contentEl: svg.cloneNode(true), returnFocus: mBtn });
-      }
-      return;
-    }
-
     // GitHub snippet card load / copy
     const ghBtn = e.target.closest(".pv-gh-load");
     if (ghBtn) {
@@ -989,17 +894,11 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
     }
   });
 
-  // Keyboard support on images & mermaid blocks
+  // Keyboard support on images
   host.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       const img = e.target.closest("img.pv-img");
       if (img) { e.preventDefault(); img.click(); return; }
-    }
-    const box = e.target.closest(".pv-mermaid");
-    if (box?._pz) {
-      if (e.key === "+" || e.key === "=") { e.preventDefault(); box._pz.zoomIn(); }
-      else if (e.key === "-") { e.preventDefault(); box._pz.zoomOut(); }
-      else if (e.key === "0") { e.preventDefault(); box._pz.reset(); }
     }
   });
 
@@ -1007,10 +906,8 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
     /** Run async enhancements (Mermaid, KaTeX, active find re-highlight) after innerHTML is set. */
     enhance(ctx, token) {
       lastToken = token;
-      lastMermaids = ctx?.mermaids || [];
-      if (ctx?.maths?.length) renderMaths(ctx.maths, token).catch(() => {});
-      if (ctx?.mermaids?.length) renderMermaids(ctx.mermaids, token).catch(() => {});
       find.refresh();
+      return renderExtBlocks(ctx, token).then(() => find.refresh());
     },
     find,
     closeLightbox,

@@ -119,15 +119,19 @@ export function previewImage(raw, esc) {
   return parse(raw)?.name ? '<span data-note-image="' + esc(raw) + '"></span>' : null;
 }
 
-export function hydrateImages(host, md) {
-  nearby.disconnect();
+export function hydrateImages(host, md, eager = false) {
+  if (!eager) nearby.disconnect();
+  const pending = [];
   let offset = 0;
   for (const slot of host.querySelectorAll("[data-note-image]")) {
     const raw = slot.dataset.noteImage;
     const from = md.indexOf(raw, offset);
-    slot.replaceWith(makeImage(raw, from, true));
+    const image = makeImage(raw, from, true);
+    slot.replaceWith(image);
+    if (eager) { nearby.unobserve(image); pending.push(image.loadImage()); }
     offset = from + raw.length;
   }
+  return pending;
 }
 
 class ImageWidget extends WidgetType {
