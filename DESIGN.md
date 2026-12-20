@@ -71,6 +71,11 @@ Three surfaces, most see-through on the left like Inkdrop: sidebar, list, editor
 ## Sidebar
 Order: All Notes, Templates (picker, makes a new note from a template), Pinned, Notebooks, Status, Tags, Trash. Notebooks and Tags headers carry an inline search and a fold chevron (fold state in localStorage). Tag dots and pills are a ring with a faint fill (`--hue`). Plugin panels sit below the nav in sandboxed frames.
 
+### Appearance and notebooks
+Settings → Appearance controls sidebar sections, counts, notebook icons, tag styling, row density and content, sorting, pin grouping and editor metadata. The preview uses the same row renderer as the list. The sort chip and settings read the same preferences. Reset appearance restores only the options defined in `web/js/appearance.js`.
+
+The notebook tree includes empty directories. Parent counts include descendants. Search reveals matches inside folded branches. Drag a notebook or a note onto a notebook to move it. The notebook context menu also moves a notebook back to the top level. Renames and moves preserve note IDs and title-based links. Confirming deletion moves the tree to a unique slot under `.trash`, where notes can be restored individually with their original paths.
+
 ## Editor geometry
 Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).
 

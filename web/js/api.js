@@ -9,6 +9,8 @@ export const api = {
   create: (folder, title = null) => invoke("create", { folder, title }),
   rename: (id, title) => invoke("rename", { id, title }),
   setStatus: (id, status) => invoke("set_status", { id, status }),
+  folders: () => invoke("folders"),
+  changeFolder: (from, to) => invoke("change_folder", { from, to }),
   moveNote: (id, folder) => invoke("move_note", { id, folder }),
   setPinned: (id, pinned) => invoke("set_pinned", { id, pinned }),
   setTags: (id, tags) => invoke("set_tags", { id, tags }),

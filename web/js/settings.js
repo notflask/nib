@@ -1,3 +1,4 @@
+import { appearanceRows, appearanceDefaults } from "./appearance.js";
 // Editor and app settings. One place for defaults, validation, storage and change events.
 // UI lives in settings-panel (main.js); Vim `:set` commands write here too.
 import { THEMES } from "./themes.js";
@@ -37,6 +38,7 @@ export function fontCss(s, t) {
 export const CODE_THEMES = { shu: "Shu", quiet: "Quiet" };
 
 export const DEFAULTS = Object.freeze({
+  ...appearanceDefaults,
   appearance: "auto",      // auto | light | dark
   codeTheme: "shu",        // key of CODE_THEMES
   defaultMode: "source",   // source | split | preview
@@ -84,6 +86,9 @@ function clamp(v, [lo, hi]) { return Math.min(hi, Math.max(lo, v)); }
 export function sanitize(input = {}, base = DEFAULTS) {
   const o = { ...base };
   const pick = (k, ok) => { if (k in input && ok(input[k])) o[k] = input[k]; };
+  for (const { key, options } of appearanceRows) {
+    if (key) pick(key, v => options ? options.some(([id]) => id === v) : typeof v === "boolean");
+  }
   pick("appearance", (v) => ["auto", "light", "dark"].includes(v));
   pick("codeTheme", (v) => v in CODE_THEMES);
   if (input.defaultMode === "live") input = { ...input, defaultMode: "source" };

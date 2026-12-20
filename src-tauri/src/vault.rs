@@ -16,6 +16,7 @@ pub struct Note {
     pub title: String,
     pub body: String,
     front: String,
+    pub created: SystemTime,
     pub modified: SystemTime,
     /// Mtime of the file as we last read or wrote it. Differs on external change.
     disk_mtime: SystemTime,
@@ -348,6 +349,7 @@ impl Vault {
             title,
             body: body.to_owned(),
             front: String::new(),
+            created: SystemTime::now(),
             modified: SystemTime::now(),
             revision: [0; 32],
             disk_mtime: SystemTime::UNIX_EPOCH,
@@ -516,6 +518,61 @@ impl Vault {
         self.save(idx).inspect_err(|_| self.notes[idx].body = old)
     }
 
+    pub fn folders(&self) -> io::Result<Vec<String>> {
+        fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> io::Result<()> {
+            for entry in fs::read_dir(dir)?.flatten() {
+                if !entry.file_type().is_ok_and(|t| t.is_dir()) { continue; }
+                let path = entry.path();
+                let Some(name) = path.strip_prefix(root).unwrap().to_str() else { continue };
+                let folder = name.replace(std::path::MAIN_SEPARATOR, "/");
+                if notebook(root, &folder).is_err() { continue; }
+                out.push(folder);
+                let _ = collect(root, &path, out);
+            }
+            Ok(())
+        }
+        let mut out = Vec::new();
+        collect(&self.root, &self.root, &mut out)?;
+        Ok(out)
+    }
+
+    // Missing source creates a directory. Missing destination trashes the whole
+    // subtree in one rename, retaining its original path below a fresh slot.
+    pub fn change_folder(&mut self, from: Option<&str>, to: Option<&str>) -> io::Result<()> {
+        let invalid = io::ErrorKind::InvalidInput;
+        if from == Some("") || to == Some("") { return Err(invalid.into()); }
+        let target = to.map(|f| notebook(&self.root, f)).transpose()?;
+        let Some(folder) = from else {
+            return crate::files::create_directory(&self.root, &target.ok_or(invalid)?);
+        };
+        let src = notebook(&self.root, folder)?;
+        if !src.is_dir() { return Err(invalid.into()); }
+        let dst = if let Some(path) = target {
+            if path.starts_with(&src) || !path.parent().is_some_and(Path::is_dir) {
+                return Err(invalid.into());
+            }
+            path
+        } else {
+            let trash = self.root.join(".trash");
+            if trash.is_symlink() { return Err(invalid.into()); }
+            trash.join(format!("tree-{}", getrandom::u64().map_err(|e| io::Error::other(e.to_string()))?)).join(folder)
+        };
+        crate::files::move_directory(&self.root, &src, &dst)?;
+        // Wikilinks are title-based. Preserve indices, titles and revisions.
+        for n in self.notes.iter_mut().filter(|n| !n.trashed) {
+            if let Ok(rest) = n.path.strip_prefix(&src) {
+                n.path = dst.join(rest);
+                if to.is_some() {
+                    n.folder = n.path.parent().unwrap().strip_prefix(&self.root).unwrap()
+                        .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                } else {
+                    n.trashed = true;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Move a note into another notebook (folder relative to the vault root; "" = root).
     pub fn move_to(&mut self, idx: usize, folder: &str) -> io::Result<()> {
         let dir = notebook(&self.root, folder)?;
@@ -593,6 +650,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
             out.push(Note {
                 folder,
                 title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+                created: e.metadata().and_then(|m| m.created()).unwrap_or(mtime),
                 modified: mtime,
                 disk_mtime: mtime,
                 revision: Sha256::digest(&text).into(),
@@ -614,6 +672,40 @@ mod tests {
         let p = std::env::temp_dir().join(format!("notes-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         p
+    }
+
+    #[test]
+    fn notebook_tree_operations() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(d.path()).unwrap();
+        let i = v.create_titled("A/B", "Target").unwrap();
+        let j = v.create_with_content("", "Link", "[[Target]]", None).unwrap();
+        v.change_folder(None, Some("Empty")).unwrap();
+        assert!(v.folders().unwrap().contains(&"Empty".into()));
+        for bad in ["", "../Escape", ".trash", "Empty", "A/B/C"] {
+            assert!(v.change_folder(Some("A"), Some(bad)).is_err());
+            assert!(v.notes[i].path.is_file());
+        }
+        #[cfg(unix)] {
+            let outside = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(outside.path(), v.root.join("Alias")).unwrap();
+            assert!(v.change_folder(Some("A"), Some("Alias/X")).is_err());
+            assert!(v.change_folder(None, Some("Alias/X")).is_err());
+            assert!(!outside.path().join("X").exists());
+        }
+        v.change_folder(Some("A"), Some("Empty/Renamed")).unwrap();
+        assert_eq!(v.notes[i].folder, "Empty/Renamed/B");
+        assert_eq!(v.backlinks(i), vec![j]);
+        assert!(v.rescan(None).is_empty());
+        v.change_folder(Some("Empty"), None).unwrap();
+        assert!(v.notes[i].trashed);
+        let mut v = Vault::load(d.path()).unwrap();
+        let k = v.notes.iter().position(|n| n.trashed).unwrap();
+        v.restore(k).unwrap();
+        assert!(v.root.join("Empty/Renamed/B/Target.md").exists());
+        v.change_folder(None, Some("Unused")).unwrap();
+        v.change_folder(Some("Unused"), None).unwrap();
+        assert!(!v.root.join("Unused").exists());
     }
 
     #[test]

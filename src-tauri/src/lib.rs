@@ -26,6 +26,7 @@ struct NoteMeta {
     title: String,
     folder: String,
     excerpt: String,
+    created: i64,
     modified: i64,
     status: i32,
     pinned: bool,
@@ -55,6 +56,7 @@ fn meta(id: usize, n: &Note) -> NoteMeta {
         title: n.title.clone(),
         folder: n.folder.clone(),
         excerpt: md::excerpt(&n.body),
+        created: n.created.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
         modified: n.modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
         status: n.status(),
         pinned: n.pinned(),
@@ -186,6 +188,16 @@ fn set_status(app: State<App>, id: usize, status: i32) -> Result<NoteMeta, Strin
         v.set_status(id, status).map_err(err)?;
         Ok(meta(id, &v.notes[id]))
     })
+}
+
+#[tauri::command]
+fn folders(app: State<App>) -> Result<Vec<String>, String> {
+    with(&app, |v| v.folders().map_err(err))
+}
+
+#[tauri::command]
+fn change_folder(app: State<App>, from: Option<String>, to: Option<String>) -> Result<(), String> {
+    with(&app, |v| v.change_folder(from.as_deref(), to.as_deref()).map_err(err))
 }
 
 #[tauri::command]
@@ -350,7 +362,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            vault_path, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
+            vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,

@@ -128,6 +128,10 @@ export function setNotebookIcon(folder, id) {
 }
 /** Keep icons when a notebook is renamed or moved. */
 export function renameNotebookIcons(from, to) {
-  for (const k of Object.keys(store)) if (k === from || k.startsWith(from + "/")) { store[to + k.slice(from.length)] = store[k]; delete store[k]; }
+  for (const k of Object.keys(store)) {
+    if (k !== from && !k.startsWith(from + "/")) continue;
+    if (to) store[to + k.slice(from.length)] = store[k];
+    delete store[k];
+  }
   try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* ignore */ }
 }

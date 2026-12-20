@@ -71,12 +71,12 @@ export function icon(name, size = 16) {
 /** Status mark: 1 active · 2 on hold · 3 completed · 4 dropped. Colour from --st. */
 export function statusMark(s, size = 14) {
   const body = {
-    1: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
-    2: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.6 12h6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    1: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 8l6 4-6 4z" fill="currentColor"/>',
+    2: '<circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9v6M14 9v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
     3: '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M7.8 12.4l2.9 2.9 5.5-6" fill="none" stroke="var(--paper)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     4: '<circle cx="12" cy="12" r="9" fill="currentColor"/><path d="M9 9l6 6M15 9l-6 6" fill="none" stroke="var(--paper)" stroke-width="2" stroke-linecap="round"/>',
   }[s] ?? "";
   return `<svg class="st" style="--st:var(--status-${s})" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 }
 
-export const STATUS_NAMES = ["No status", "Active", "On hold", "Completed", "Dropped"];
+export const STATUS_NAMES = ["No status", "Active", "On Hold", "Completed", "Dropped"];

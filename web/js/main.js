@@ -1,10 +1,11 @@
+import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createPreview } from "./preview.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
-import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon } from "./glyphs.js";
+import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcons } from "./glyphs.js";
 import { editTheme } from "./theme-editor.js";
 import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
@@ -19,6 +20,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 const S = {
   fold: (() => { try { const v = JSON.parse(localStorage.getItem("nav.fold") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })(),
+  folders: [],
   navq: { nb: null, tag: null },
   mode: "source",
   notes: [],
@@ -70,9 +72,14 @@ function inNav(n, nav) {
 }
 
 function visible() {
+  const { sortBy, sortDirection, groupPinned } = settings.get();
   return S.notes
     .filter((n) => inNav(n, S.nav) && (!S.matches || S.matches.has(n.id)))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.modified - a.modified);
+    .sort((a, b) => {
+      if (groupPinned && a.pinned !== b.pinned) return b.pinned - a.pinned;
+      const diff = sortBy === "title" ? a.title.localeCompare(b.title) : a[sortBy] - b[sortBy];
+      return sortDirection === "asc" ? diff : -diff;
+    });
 }
 
 const folderLabel = (f) => (f ? f.split("/").join(" / ") : "Notes");
@@ -95,18 +102,164 @@ function applyAppearance() {
 }
 
 // ── Sidebar ───────────────────────────────────────────────
-function navRow({ key, label, glyph, count, indent = 0 }) {
-  return `<button class="nav-row" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="padding-left:${8 + indent * 16}px">
-    <span class="glyph">${glyph}</span><span class="label">${esc(label)}</span><span class="count">${count}</span></button>`;
+const within = (path, parent) => path === parent || path.startsWith(parent + "/");
+const leaf = path => path.split("/").pop();
+const parentOf = path => path.split("/").slice(0, -1).join("/");
+const joinFolder = (parent, name) => parent ? parent + "/" + name : name;
+function compareFolders(a, b) {
+  const left = a.split("/"), right = b.split("/");
+  for (let i = 0; i < Math.min(left.length, right.length); i++) {
+    if (left[i] !== right[i]) return left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+  }
+  return left.length - right.length;
+}
+
+function rememberFolds() {
+  localStorage.setItem("nav.fold", JSON.stringify(S.fold));
+}
+
+async function changeFolder(from, to) {
+  if (from === to) return;
+  await flush();
+  if (S.dirty) return;
+  try {
+    await api.changeFolder(from, to);
+  } catch (error) {
+    showMenu($("add-nb"), [{ head: "Notebook change failed" }, { head: String(error) }, { label: "Close", run: () => {} }]);
+    return;
+  }
+  if (from) {
+    renameNotebookIcons(from, to);
+    for (const key of Object.keys(S.fold)) {
+      if (!key.startsWith("nb:") || !within(key.slice(3), from)) continue;
+      if (to) S.fold["nb:" + to + key.slice(3 + from.length)] = S.fold[key];
+      delete S.fold[key];
+    }
+    if (S.nav.startsWith("nb:") && within(S.nav.slice(3), from)) {
+      S.nav = to ? "nb:" + to + S.nav.slice(3 + from.length) : "all";
+    }
+  }
+  if (to) {
+    S.fold.nb = false;
+    S.navq.nb = null;
+    for (let p = parentOf(to); p; p = parentOf(p)) delete S.fold["nb:" + p];
+  }
+  rememberFolds();
+  await refreshAll();
+  if (!from) return pickNav("nb:" + to);
+  const current = byId(S.current);
+  if (!current || !inNav(current, S.nav)) return showFirstOrEmpty();
+  renderMeta(current);
+  renderBacklinks((await api.read(current.id)).backlinks);
+}
+
+function folderChoices(run, exclude) {
+  return S.folders.filter(f => !exclude || !within(f, exclude)).map(f => ({
+    label: leaf(f), indent: f.split("/").length - 1, icon: icon(notebookIcon(f) || "notebook", 15),
+    run: () => run(f), path: f,
+  }));
+}
+
+function createItems(anchor, folder) {
+  const prompt = parent => showMenu(anchor, [
+    { head: folderLabel(parent) },
+    { input: "Notebook name", onSubmit: name => changeFolder(null, joinFolder(parent, name)) },
+  ]);
+  return [
+    { label: "New notebook", icon: icon("plus"), run: () => prompt("") },
+    { label: "New sub-notebook", icon: icon("notebook"), run: () => {
+      if (folder) prompt(folder);
+      else if (S.folders.length) showMenu(anchor, [{ head: "Choose parent notebook" }, ...folderChoices(prompt)]);
+      else showMenu(anchor, [{ head: "Create a parent notebook first" }, { label: "New notebook", run: () => prompt("") }]);
+    }},
+  ];
+}
+
+function manageItems(anchor, folder) {
+  const move = parent => changeFolder(folder, joinFolder(parent, leaf(folder)));
+  return [
+    ...createItems(anchor, folder),
+    { sep: true },
+    { label: "Rename…", icon: icon("edit"), run: () => {
+      showMenu(anchor, [{ input: "Notebook name", onSubmit: name => changeFolder(folder, joinFolder(parentOf(folder), name)) }]);
+      const input = document.querySelector("#menu input");
+      input.value = leaf(folder);
+      input.select();
+    }},
+    { label: "Move to…", icon: icon("folder"), run: () => showMenu(anchor, [
+      { label: "Top level", icon: icon("notes"), run: () => move("") },
+      ...folderChoices(move, folder),
+    ]) },
+    { label: "Delete notebook…", icon: icon("trash"), run: () => showMenu(anchor, [
+      { head: folderLabel(folder) },
+      { head: "Move this notebook and all contents to Trash?" },
+      { label: "Cancel", run: () => {} },
+      { label: "Move to Trash", icon: icon("trash"), run: () => changeFolder(folder, null) },
+    ]) },
+    { sep: true },
+  ];
+}
+
+function wireNotebookDrag() {
+  let drag, over;
+  function highlight(row) {
+    over?.classList.remove("drop-target");
+    over = row;
+    over?.classList.add("drop-target");
+  }
+  document.addEventListener("dragstart", e => {
+    const row = e.target.closest('#nav [draggable="true"], #rows [draggable="true"]');
+    if (!row) return;
+    drag = row.dataset.nav ? { folder: row.dataset.nav.slice(3) } : { id: Number(row.dataset.id) };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("application/x-nib", "move");
+  });
+  document.addEventListener("dragend", () => { drag = null; highlight(null); });
+  $("nav").addEventListener("dragover", e => {
+    if (!drag) return;
+    const row = e.target.closest('[data-nav^="nb:"]');
+    if (!row || (drag.folder && within(row.dataset.nav.slice(3), drag.folder))) return highlight(null);
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    highlight(row);
+  });
+  $("nav").addEventListener("dragleave", e => {
+    if (!over?.contains(e.relatedTarget)) highlight(null);
+  });
+  $("nav").addEventListener("drop", e => {
+    const target = e.target.closest('[data-nav^="nb:"]');
+    if (!drag || !target) return;
+    e.preventDefault();
+    const parent = target.dataset.nav.slice(3);
+    if (drag.folder && within(parent, drag.folder)) return;
+    if (drag.folder) changeFolder(drag.folder, joinFolder(parent, leaf(drag.folder)));
+    else moveTo(parent, byId(drag.id));
+    highlight(null);
+    drag = null;
+  });
+}
+
+function navRow({ key, label, glyph, count, indent = 0, branch = false }) {
+  const c = settings.get();
+  const book = key.startsWith("nb:");
+  const pill = key.startsWith("tag:") && c.tagDisplay === "pill";
+  const toggle = branch ? `<span class="tree-fold" aria-expanded="${!S.fold[key]}">${icon("chevronDown", 14)}</span>` : "";
+  const mark = pill || (book && !c.showIcons) ? "" : `<span class="glyph">${glyph}</span>`;
+  const name = pill ? `<span class="pill" style="--hue:var(--tag-${tagHue(label)})">${esc(label)}</span>` : esc(label);
+  return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="--depth:${indent}">
+    ${toggle}${mark}<span class="label">${name}</span>${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
 }
 
 function secHead(id, label) {
   const open = !S.fold[id];
   const q = S.navq[id];
+  const search = id === "nb" ? "Search notebooks" : "Search tags";
+  const fold = id === "nb" ? (open ? "Collapse notebooks" : "Expand notebooks") : (open ? "Collapse tags" : "Expand tags");
   return `<div class="section sec-head"><span class="sec-name">${label}</span><span class="sec-tools">
-    <button class="sec-btn" data-sec-search="${id}" aria-label="Search ${label.toLowerCase()}" aria-pressed="${q !== null}">${icon("search", 16)}</button>
-    <button class="sec-btn" data-sec-fold="${id}" aria-label="${open ? "Collapse" : "Expand"} ${label.toLowerCase()}" aria-expanded="${open}">${icon("chevronDown", 16)}</button></span></div>`
-    + (q !== null && open ? `<div class="sec-search"><input data-sec-input="${id}" aria-label="Search ${label.toLowerCase()}" value="${esc(q)}" placeholder="Search ${label.toLowerCase()}" spellcheck="false" autocomplete="off"></div>` : "");
+    <button class="sec-btn" data-sec-search="${id}" aria-label="${search}" aria-pressed="${q !== null}">${icon("search", 16)}</button>
+    <button class="sec-btn" id="add-${id}" aria-label="${id === "nb" ? "Add notebook" : "Tag current note"}" ${id === "tag" && !S.notes.some(n => n.id === S.current && !n.trashed) ? "disabled" : ""}>${icon("plus", 16)}</button>
+    <button class="sec-btn" data-sec-fold="${id}" aria-label="${fold}" aria-expanded="${open}">${icon("chevronDown", 16)}</button></span></div>`
+    + (q !== null && open ? `<div class="sec-search"><input data-sec-input="${id}" aria-label="${search}" value="${esc(q)}" placeholder="${search}" spellcheck="false" autocomplete="off"></div>` : "");
 }
 const inSec = (id, name) => S.navq[id] === null || !S.navq[id].trim() || name.toLowerCase().includes(S.navq[id].trim().toLowerCase());
 
@@ -119,47 +272,40 @@ function renderPluginSections() {
 }
 
 function renderNav() {
+  const c = settings.get();
+  $("nav").dataset.density = c.sidebarDensity;
   const live = S.notes.filter((n) => !n.trashed);
   const trash = S.notes.length - live.length;
   let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
-  h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
-  h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
+  if (c.showTemplates) h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
+  if (c.showPinned) h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
 
-  const folders = new Set();
-  for (const n of live) {
-    const parts = n.folder.split("/").filter(Boolean);
-    for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join("/"));
-  }
-  const sorted = [...folders].sort((a, b) => {
-    const A = a.split("/"), B = b.split("/");
-    for (let i = 0; i < Math.min(A.length, B.length); i++) {
-      const c = A[i].localeCompare(B[i], undefined, { sensitivity: "base" });
-      if (c) return c;
-    }
-    return A.length - B.length;
-  });
+  const parents = new Set(S.folders.map(parentOf));
   const folderCount = new Map();
   for (const n of live) { const parts = n.folder.split("/").filter(Boolean); for (let i = 1; i <= parts.length; i++) { const k = parts.slice(0, i).join("/"); folderCount.set(k, (folderCount.get(k) || 0) + 1); } }
-  if (sorted.length) {
+  if (c.showNotebooks) {
     h += secHead("nb", "Notebooks");
     if (!S.fold.nb) {
-      for (const f of sorted) {
+      for (const f of S.folders) {
         const parts = f.split("/");
-        if (!inSec("nb", parts[parts.length - 1])) continue;
+        if (!inSec("nb", leaf(f))) continue;
+        if (!S.navq.nb?.trim() && parts.some((_, i) => i && S.fold["nb:" + parts.slice(0, i).join("/")])) continue;
         const count = folderCount.get(f) || 0;
-        h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, indent: parts.length - 1 });
+        h += navRow({ key: "nb:" + f, label: parts[parts.length - 1], glyph: icon(notebookIcon(f) || "notebook"), count, branch: parents.has(f), indent: parts.length - 1 });
       }
     }
   }
 
-  h += `<div class="section">Status</div>`;
-  for (let s = 1; s <= 4; s++) {
-    h += navRow({ key: "st:" + s, label: ["", "Active", "On Hold", "Completed", "Dropped"][s], glyph: statusMark(s, 16), count: live.filter((n) => n.status === s).length });
+  if (c.showStatus) {
+    h += `<div class="section">Status</div>`;
+    for (let s = 1; s <= 4; s++) {
+      h += navRow({ key: "st:" + s, label: STATUS_NAMES[s], glyph: statusMark(s, 16), count: live.filter((n) => n.status === s).length });
+    }
   }
 
   const tags = new Map();
   for (const n of live) for (const t of n.tags) tags.set(t, (tags.get(t) || 0) + 1);
-  if (tags.size) {
+  if (c.showTags) {
     h += secHead("tag", "Tags");
     if (!S.fold.tag) {
       for (const [t, c] of [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
@@ -168,7 +314,7 @@ function renderNav() {
       }
     }
   }
-  h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
+  if (c.showTrash) h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
   const active = document.activeElement?.dataset?.secInput;
   const pos = active ? document.activeElement.selectionStart : 0;
   $("nav").innerHTML = h;
@@ -184,28 +330,46 @@ function listTitle() {
   return { all: "All Notes", pinned: "Pinned", trash: "Trash" }[n] ?? "Notes";
 }
 
+function noteRow(n, preview = false) {
+  const c = settings.get();
+  const time = c.sortBy === "created" ? n.created : n.modified;
+  const stamp = c.rowTime === "absolute" ? new Date(time).toLocaleDateString() : relTime(time);
+  const tasks = c.rowTasks && n.tasksTotal
+    ? `<span class="row-tasks">${icon("tasks", 14)}<span class="bar"><i style="width:${Math.round(n.tasksDone / n.tasksTotal * 100)}%"></i></span><span>${n.tasksDone} / ${n.tasksTotal}</span></span>` : "";
+  const tags = c.rowTags ? n.tags.slice(0, 3).map(t => `<span class="pill" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}</span>`).join("") + (n.tags.length > 3 ? `<span class="row-more">+${n.tags.length - 3}</span>` : "") : "";
+  const info = (c.rowTime === "hidden" ? "" : `<span class="row-time">${stamp}</span>`) + tasks + tags;
+  const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
+  return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
+    ${c.rowPath ? `<div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
+    <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${esc(n.title)}</span></div>
+    ${info ? `<div class="row-info">${info}</div>` : ""}
+    ${c.rowExcerpt && n.excerpt ? `<div class="row-excerpt">${esc(n.excerpt)}</div>` : ""}</button>`;
+}
+
+function sortMenu() {
+  const choices = (key, options) => options.map(([value, label]) => ({
+    label, checked: settings.get()[key] === value, run: () => settings.set({ [key]: value }),
+  }));
+  showMenu($("sort-chip"), [...choices("sortBy", sorts), { sep: true }, ...choices("sortDirection", directions)]);
+}
+
 function renderList() {
+  const c = settings.get();
+  $("sort-chip").textContent = `${sorts.find(([key]) => key === c.sortBy)[1]} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
+
   $("list-title").textContent = listTitle();
   const rows = visible();
   const box = $("rows");
   const top = box.scrollTop;
   box.innerHTML = rows.length
-    ? rows.map((n) => {
-        const tasks = n.tasksTotal
-          ? `<span class="row-tasks" title="${n.tasksDone} of ${n.tasksTotal} tasks done">${icon("tasks", 14)}<span class="bar"><i style="width:${Math.round((n.tasksDone / n.tasksTotal) * 100)}%"></i></span><span>${n.tasksDone} of ${n.tasksTotal}</span></span>` : "";
-        const tags = n.tags.slice(0, 3).map((t) => `<span class="pill" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}</span>`).join("") + (n.tags.length > 3 ? `<span class="row-more">+${n.tags.length - 3}</span>` : "");
-        return `<button class="row" data-id="${n.id}" aria-selected="${n.id === S.current}">
-        <div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>
-        <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${n.status ? statusMark(n.status, 14) : ""}<span class="t">${esc(n.title)}</span></div>
-        <div class="row-info"><span class="row-time">${relTime(n.modified)}</span>${tasks}${tags}</div>
-        <div class="row-excerpt">${esc(n.excerpt)}</div></button>`;
-      }).join("")
+    ? rows.map(n => noteRow(n)).join("")
     : `<div class="rows-empty">${S.query ? "No notes match" : S.nav === "trash" ? "Trash is empty" : "No notes here"}</div>`;
   box.scrollTop = top;
 }
 
 function renderChrome() {
   const m = S.current != null ? byId(S.current) : null;
+  if ($("add-tag")) $("add-tag").disabled = !m || m.trashed;
   $("btn-pin").classList.toggle("on", !!m?.pinned);
   $("btn-pin").innerHTML = icon("pin");
   $("btn-pin").disabled = !m || m.trashed;
@@ -220,6 +384,7 @@ function renderChrome() {
 
 function renderMeta(m) {
   const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
+  $("meta").hidden = !settings.get().showMeta;
   $("meta").innerHTML = `
     <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
@@ -294,7 +459,7 @@ function openIconPicker(anchor, folder) {
     if (!b) return;
     setNotebookIcon(folder, b.dataset.id || null);
     closeMenu();
-    renderNav();
+    renderNav(); renderList();
     const cm = byId(S.current);
     if (cm) renderMeta(cm);
   });
@@ -303,30 +468,26 @@ function openIconPicker(anchor, folder) {
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
 }
 
-async function moveTo(folder) {
-  const m = byId(S.current);
+async function moveTo(folder, m = byId(S.current)) {
   if (!m) return;
   await flush();
   try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); return; }
   await refreshAll();
-  renderMeta(byId(m.id));
+  if (S.current === m.id) renderMeta(byId(m.id));
 }
 
 function folderMenu(anchor) {
   const m = byId(S.current);
-  const set = new Set();
-  for (const n of S.notes.filter((n) => !n.trashed)) { const p = n.folder.split("/").filter(Boolean); for (let i = 1; i <= p.length; i++) set.add(p.slice(0, i).join("/")); }
   const items = [{ label: "Notes (no notebook)", icon: icon("notes", 14), checked: m.folder === "", run: () => moveTo("") }];
-  for (const f of [...set].sort((a, b) => a.localeCompare(b))) items.push({ label: f.split("/").pop(), indent: f.split("/").length - 1, icon: icon(notebookIcon(f) || "notebook", 15), checked: m.folder === f, run: () => moveTo(f) });
+  for (const item of folderChoices(moveTo)) items.push({ ...item, checked: m.folder === item.path });
   items.push({ sep: true }, { input: "New notebook…", onSubmit: (v) => moveTo(v) });
   showMenu(anchor, items);
 }
 
-function statusMenu(anchor) {
-  const m = byId(S.current);
+function statusMenu(anchor, m = byId(S.current)) {
   showMenu(anchor, STATUS_NAMES.map((label, s) => ({
     label, icon: s ? statusMark(s, 14) : "", checked: m.status === s,
-    run: async () => { upsert(await api.setStatus(m.id, s)); renderMeta(byId(m.id)); renderNav(); renderList(); },
+    run: async () => { upsert(await api.setStatus(m.id, s)); if (S.current === m.id) renderMeta(byId(m.id)); renderNav(); renderList(); },
   })));
 }
 
@@ -363,7 +524,8 @@ function showEmpty(on) {
 }
 
 async function refreshAll() {
-  S.notes = await api.list("");
+  [S.notes, S.folders] = await Promise.all([api.list(""), api.folders()]);
+  S.folders.sort(compareFolders);
   S.matches = S.query ? new Set((await api.list(S.query)).map((n) => n.id)) : null;
   S.titles = S.notes.filter((n) => !n.trashed).map((n) => n.title).sort((a, b) => a.localeCompare(b));
   S.titleLower = new Set(S.titles.map((t) => t.toLowerCase()));
@@ -643,14 +805,14 @@ function paletteItems(q) {
     .filter((n) => !n.trashed && (!q || n.title.toLowerCase().includes(q)))
     .sort((a, b) => b.modified - a.modified)
     .slice(0, 40)
-    .map((n) => ({ id: "n" + n.id, title: n.title, hint: folderLabel(n.folder), icon: "notes", run: () => openNote(n.id) }));
+    .map((n) => ({ id: "n" + n.id, status: n.status, title: n.title, hint: folderLabel(n.folder), icon: "notes", run: () => openNote(n.id) }));
   return [...cmds, ...notes];
 }
 
 function renderPalette() {
   const box = $("palette-list");
   box.innerHTML = P.items.length
-    ? P.items.map((c, i) => `<button class="p-row" data-i="${i}" aria-selected="${i === P.index}">${icon(c.icon)}<span>${esc(c.title)}</span><span class="hint">${esc(c.hint)}</span></button>`).join("")
+    ? P.items.map((c, i) => `<button class="p-row" data-i="${i}" aria-selected="${i === P.index}">${c.status ? statusMark(c.status, 16) : icon(c.icon)}<span>${esc(c.title)}</span><span class="hint">${esc(c.hint)}</span></button>`).join("")
     : `<div class="p-empty">Nothing found</div>`;
   box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 }
@@ -687,6 +849,7 @@ async function runPalette(i) {
 // ── Settings window ───────────────────────────────────────
 const CATS = [
   { id: "general", label: "General", icon: "gear" },
+  { id: "appearance", label: "Appearance", icon: "sidebar" },
   { id: "themes", label: "Themes", icon: "palette" },
   { id: "fonts", label: "Fonts", icon: "type" },
   { id: "editor", label: "Editor", icon: "edit" },
@@ -738,6 +901,7 @@ const font = (cat, key, label, hint, extra = {}) => [
 ];
 const weight = (cat, key) => ({ cat, key, label: "Weight", type: "dd", num: true, options: WEIGHTS.map(([w, l]) => [w, l]) });
 const ROWS = [
+  ...appearanceRows,
   { cat: "general", section: "Writing" },
   { cat: "general", key: "defaultMode", label: "Open notes in", hint: "The view a note starts in.", type: "seg", options: [["source", "Edit"], ["split", "Split"], ["preview", "Preview"]] },
   { cat: "general", section: "Interface" },
@@ -819,6 +983,7 @@ function controlFor(r, cur) {
   if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># Morning notes</b></div><div>- ship the settings window</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>Morning notes</h3><p>Ship the settings window, then call <code>a != b</code> done.</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
+  if (r.type === "resetAppearance") return `<button class="btn quiet" id="appearance-reset">Reset</button>`;
   if (r.type === "reset") return `<button class="btn quiet" id="s-reset">Reset…</button>`;
   if (r.type === "vault") return `<button class="btn quiet" id="s-vault">Change folder…</button>`;
   if (r.type === "welcome") return `<button class="btn quiet" id="s-welcome">${esc(OB_TEXT.settingsRowBtn)}</button>`;
@@ -846,7 +1011,7 @@ const ROW_ICON = {
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
 const rowGlyph = (r) => {
-  const [name, hue] = ROW_ICON[r.key] || TYPE_ICON[r.type] || ["sliders", 0];
+  const [name, hue] = (r.glyph && [r.glyph, 2]) || ROW_ICON[r.key] || TYPE_ICON[r.type] || ["sliders", 0];
   return `<span class="s-ico" style="--hue:var(--tag-${hue})">${icon(name, 16)}</span>`;
 };
 
@@ -876,6 +1041,9 @@ function renderSettings({ animate = false } = {}) {
   const body = $("settings-body");
   const keep = body.scrollTop;
   const q = PREF.q.trim().toLowerCase();
+  const sampleHost = $("appearance-preview");
+  sampleHost.hidden = true;
+  sampleHost.replaceChildren();
   let html = "", title = "";
   if (q) {
     title = "Search";
@@ -889,6 +1057,13 @@ function renderSettings({ animate = false } = {}) {
   } else {
     title = catOf(PREF.cat).label;
     html = ROWS.filter((r) => r.cat === PREF.cat && (!r.when || r.when(cur))).map((r) => rowHtml(r, cur)).join("");
+    if (PREF.cat === "appearance") {
+      const sample = { folder: "Studio/Projects", title: "Planning the spring exhibition", pinned: true,
+        tags: ["Design"], tasksDone: 2, tasksTotal: 5, status: 1, modified: Date.now() - 720000, created: Date.now() - 86400000,
+        excerpt: "Review the floor plan and choose a paper stock for the exhibition catalogue." };
+      sampleHost.innerHTML = noteRow(sample, true);
+      sampleHost.hidden = false;
+    }
     if (PREF.cat === "plugins") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
       pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = h; });
@@ -1028,6 +1203,7 @@ function wireSettings() {
       showMenu(dd, items, { width: Math.max(220, dd.offsetWidth) });
       return;
     }
+    if (e.target.id === "appearance-reset") return settings.set(appearanceDefaults);
     const seg = e.target.closest("[data-set]");
     const tog = e.target.closest("[data-toggle]");
     if (seg) settings.set({ [seg.dataset.set]: seg.dataset.v });
@@ -1051,23 +1227,35 @@ function showVimMode(mode) {
 
 // ── Wiring ────────────────────────────────────────────────
 function wire() {
+  wireNotebookDrag();
+  $("sort-chip").onclick = sortMenu;
   $("nav").addEventListener("contextmenu", (e) => {
     const b = e.target.closest("[data-nav^='nb:']");
     if (!b) return;
     e.preventDefault();
     const f = b.dataset.nav.slice(3);
     showMenu(b, [
+      ...manageItems(b, f),
       { label: "Change icon…", icon: icon("sparkles", 16), run: () => openIconPicker(b, f) },
-      notebookIcon(f) && { label: "Default icon", icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
+      notebookIcon(f) && { label: "Default icon", icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); renderList(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
     ].filter(Boolean));
   });
   $("nav").addEventListener("click", async (e) => {
+    const add = e.target.closest("#add-nb");
+    if (add) return showMenu(add, createItems(add, S.nav.startsWith("nb:") ? S.nav.slice(3) : null));
+    if (e.target.closest("#add-tag")) return tagMenu("add-tag");
+    if (e.target.closest(".tree-fold")) {
+      const key = e.target.closest("[data-nav]").dataset.nav;
+      S.fold[key] = !S.fold[key];
+      rememberFolds();
+      return renderNav();
+    }
     const fold = e.target.closest("[data-sec-fold]");
     const srch = e.target.closest("[data-sec-search]");
-    if (fold) { const id = fold.dataset.secFold; S.fold[id] = !S.fold[id]; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); renderNav(); return; }
+    if (fold) { const id = fold.dataset.secFold; S.fold[id] = !S.fold[id]; rememberFolds(); renderNav(); return; }
     if (srch) {
       const id = srch.dataset.secSearch;
-      S.fold[id] = false; localStorage.setItem("nav.fold", JSON.stringify(S.fold)); S.navq[id] = S.navq[id] === null ? "" : null;
+      S.fold[id] = false; rememberFolds(); S.navq[id] = S.navq[id] === null ? "" : null;
       renderNav();
       if (S.navq[id] !== null) $("nav").querySelector(`[data-sec-input="${id}"]`)?.focus();
       return;
@@ -1079,7 +1267,11 @@ function wire() {
   });
   $("nav").addEventListener("input", (e) => { const i = e.target.closest("[data-sec-input]"); if (i) { S.navq[i.dataset.secInput] = i.value; renderNav(); } });
   $("nav").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.dataset?.secInput) { S.navq[e.target.dataset.secInput] = null; e.stopPropagation(); renderNav(); } });
-  $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (b) openNote(Number(b.dataset.id)); });
+  $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (!b) return;
+    const status = e.target.closest(".status");
+    const m = byId(Number(b.dataset.id));
+    if (status && !m.trashed) statusMenu(status, m);
+    else openNote(m.id); });
   $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
 
   $("btn-new").onclick = newNote;
@@ -1096,6 +1288,8 @@ function wire() {
     const m = byId(S.current);
     showMenu($("btn-more"), [
       { label: "Command palette", icon: icon("search", 15), run: () => openPalette() },
+      m && !m.trashed && { label: "Move to…", icon: icon("folder"), run: () => folderMenu($("btn-more")) },
+      m && !m.trashed && !settings.get().showMeta && { label: "Change status…", icon: icon("tasks"), run: () => statusMenu($("btn-more")) },
       m && m.folder && { label: "Change notebook icon…", icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
       m && !m.trashed && { label: "Insert template…", icon: icon("notes", 15), run: openTemplates },
       { sep: true },
@@ -1277,20 +1471,20 @@ const pluginHost = {
 };
 
 // Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
-async function tagMenu() {
+async function tagMenu(anchor = "btn-tags") {
   const m = byId(S.current);
   if (!m || m.trashed) return;
   const set = async (tags) => {
     try { upsert(await api.setTags(m.id, [...new Set(tags)])); } catch { setState("Tags not saved"); return; }
     if (S.current !== m.id) return;
-    renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu();
+    renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(anchor);
   };
   const used = new Map();
   for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
   const mine = byId(m.id).tags;
   const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
   const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
-  showMenu($("btn-tags"), [
+  showMenu($(anchor), [
     { input: "Add a tag…", onSubmit: (v) => set([...mine, ...v.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)]) },
     ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
     ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
@@ -1372,6 +1566,10 @@ async function boot() {
   registerVimCommands({ get: settings.get, set: settings.set, save: flush });
   settings.subscribe((cur, changed) => {
     settings.applyCss(cur);
+    if (Object.keys(changed).some(k => k in appearanceDefaults)) {
+      renderNav(); renderList();
+      $("meta").hidden = !cur.showMeta;
+    }
     if ("appearance" in changed || "theme" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     editor.configure(cur);
     if (settingsOpen() && !PREF.sliding) renderSettings();
@@ -1444,6 +1642,52 @@ async function selftest() {
   await api.setTags(S.current, ["alpha", "beta"]);
   await api.setStatus(S.current, 2);
   await refreshAll();
+  const quick = document.querySelector(`#rows [data-id="${selfId}"] .status`);
+  check("status immediately precedes title", quick?.nextElementSibling?.classList.contains("t"));
+  quick?.click();
+  check("row status menu opens", document.querySelectorAll("#menu .menu-item").length === STATUS_NAMES.length);
+  closeMenu();
+  const other = S.notes.find(n => n.status && !n.trashed && n.id !== selfId);
+  if (other) {
+    const rowStatus = () => document.querySelector(`#rows [data-id="${other.id}"] .status`);
+    const changed = other.status === 1 ? 2 : 1;
+    rowStatus().click();
+    document.querySelectorAll("#menu .menu-item")[changed].click();
+    await sleep(120);
+    check("quick status edits only the clicked note", S.current === selfId && byId(other.id).status === changed && byId(selfId).status === 2);
+    upsert(await api.setStatus(other.id, other.status));
+    renderNav(); renderList();
+  }
+  const tree = "Test tree " + Date.now();
+  await changeFolder(null, tree);
+  const child = "Child " + Date.now();
+  await changeFolder(null, child);
+  const dragOnto = async (source, target, done) => {
+    const dataTransfer = new DataTransfer();
+    for (const [el, type] of [[source, "dragstart"], [target, "dragover"], [target, "drop"], [source, "dragend"]]) {
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+    for (let i = 0; i < 50 && !done(); i++) await sleep(20);
+    return done();
+  };
+  const navBook = name => document.querySelector(`[data-nav="nb:${name}"]`);
+  const nested = tree + "/" + child;
+  check("drag notebook into parent", await dragOnto(navBook(child), navBook(tree), () => !!navBook(nested)));
+  await pickNav("all");
+  check("drag note into child", await dragOnto(document.querySelector(`#rows [data-id="${selfId}"]`), navBook(nested), () => byId(selfId).folder === nested && navBook(nested)?.querySelector(".count").textContent === "1"));
+  await pickNav("nb:" + nested);
+  const branch = () => document.querySelector(`[data-nav="nb:${tree}"]`);
+  check("parent counts child notes", branch()?.querySelector(".count")?.textContent === "1");
+  branch()?.querySelector(".tree-fold")?.click();
+  check("fold persists and hides children", JSON.parse(localStorage.getItem("nav.fold"))["nb:" + tree] && !navBook(nested));
+  branch()?.querySelector(".tree-fold")?.click();
+  await changeFolder(tree, tree + " renamed");
+  check("rename updates selection and nested note path", S.nav === "nb:" + tree + " renamed/" + child && byId(selfId).folder === S.nav.slice(3));
+  await moveTo("", byId(selfId));
+  await changeFolder(tree + " renamed", null);
+  await pickNav("all");
+  await openNote(selfId);
+  check("empty notebook tree removed", !S.folders.includes(tree + " renamed"));
   check("tags + status stored", byId(S.current).tags.join() === "alpha,beta" && byId(S.current).status === 2);
   S.query = "bold"; S.matches = new Set((await api.list("bold")).map((n) => n.id));
   check("filter finds body text", S.matches.has(S.current));
@@ -1469,7 +1713,7 @@ async function selftest() {
   const pick = document.querySelector('#menu .ip-btn[data-id="nb-rocket"]');
   pick.click();
   await sleep(80);
-  check("notebook icon applied in sidebar", notebookIcon(nbRow.dataset.nav.slice(3)) === "nb-rocket" && document.querySelector("[data-nav^='nb:'] svg path").getAttribute("d").startsWith("M5 19c.5-3"));
+  check("notebook icon applied in sidebar", notebookIcon(nbRow.dataset.nav.slice(3)) === "nb-rocket" && document.querySelector("[data-nav^='nb:'] .glyph svg path").getAttribute("d").startsWith("M5 19c.5-3"));
   setNotebookIcon(nbRow.dataset.nav.slice(3), null); renderNav();
 
   // status + notebook menus (mouse paths)
@@ -1534,7 +1778,23 @@ async function selftest() {
     const line = document.querySelector(".cm-line")?.getBoundingClientRect();
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
-  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 10);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 11);
+  setCat("appearance");
+  const original = Object.fromEntries(Object.keys(appearanceDefaults).map(k => [k, settings.get()[k]]));
+  settings.set(appearanceDefaults);
+  document.querySelector('[data-toggle="rowStatus"]').click();
+  document.querySelector('[data-toggle="showMeta"]').click();
+  document.querySelector('[data-toggle="showNotebooks"]').click();
+  check("appearance applies to preview, list, header and sidebar", !!document.querySelector(".appearance-preview .t") && !document.querySelector(".row .status, #add-nb") && $("meta").hidden);
+  settings.set({ rowPath: false, rowTime: "hidden", rowTags: false, rowTasks: false, rowExcerpt: false, listDensity: "minimal" });
+  check("minimal row respects hidden fields", !!document.querySelector('.appearance-preview [data-density="minimal"]') && !document.querySelector(".appearance-preview :is(.row-top, .row-info, .row-excerpt)"));
+  $("appearance-reset").click();
+  check("appearance reset", !!document.querySelector(".appearance-preview .status") && !!$("add-nb") && !$("meta").hidden);
+  $("sort-chip").click();
+  document.querySelectorAll("#menu .menu-item")[2]?.click();
+  check("sort chip updates persisted preference", JSON.parse(localStorage.getItem("settings.v1")).sortBy === "title" && $("sort-chip").textContent.includes("Title"));
+  settings.set(original);
+  setCat("general");
   if (plg.plugins().some((p) => p.id === "word-count")) { // example plugin copied into the test config dir
     const pl = plg.plugins().find((p) => p.id === "word-count");
     check("plugin is listed and not enabled before approval", !pl.error && !pl.enabled);

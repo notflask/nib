@@ -97,6 +97,14 @@ pub fn write_checked(
         Mode::RUSR | Mode::WUSR,
     )?
     .into();
+    // Atomic saves replace the inode. Keep Date created stable on macOS.
+    #[cfg(target_os = "macos")]
+    if !new {
+        use std::os::macos::fs::FileTimesExt;
+        if let Ok(created) = read(root, path).and_then(|old| old.metadata()?.created()) {
+            let _ = f.set_times(fs::FileTimes::new().set_created(created));
+        }
+    }
     let result = f
         .write_all(data)
         .and_then(|_| check())
@@ -109,17 +117,45 @@ pub fn write_checked(
 
 #[cfg(unix)]
 pub fn relocate(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    relocate_entry(root, src, dst, false)
+}
+
+pub fn move_directory(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    return relocate_entry(root, src, dst, true);
+    #[cfg(not(unix))]
+    relocate(root, src, dst)
+}
+
+pub fn create_directory(root: &Path, dst: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    return Ok(at::mkdirat(
+        parent(root, dst, false)?,
+        dst.file_name().ok_or(io::ErrorKind::InvalidInput)?,
+        Mode::RWXU,
+    )?);
+    #[cfg(not(unix))]
+    fs::create_dir(dst)
+}
+
+#[cfg(unix)]
+fn relocate_entry(root: &Path, src: &Path, dst: &Path, directory: bool) -> io::Result<()> {
     let from = parent(root, src, false)?;
     let to = parent(root, dst, true)?;
     let a = src.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let b = dst.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     let info = at::statat(&from, a, at::AtFlags::SYMLINK_NOFOLLOW)?;
-    if at::FileType::from_raw_mode(info.st_mode) != at::FileType::RegularFile {
+    let expected = if directory {
+        at::FileType::Directory
+    } else {
+        at::FileType::RegularFile
+    };
+    if at::FileType::from_raw_mode(info.st_mode) != expected {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     // Case-insensitive volumes can already resolve the new spelling.
     let same = src.parent() == dst.parent()
-        && info.st_nlink == 1
+        && (directory || info.st_nlink == 1)
         && at::statat(&to, b, at::AtFlags::SYMLINK_NOFOLLOW)
             .is_ok_and(|m| m.st_ino == info.st_ino && m.st_dev == info.st_dev);
     publish(&from, a, &to, b, !same)
@@ -170,4 +206,16 @@ fn conflict_discards_staged_payload() {
     assert!(result.is_err());
     assert_eq!(fs::read_to_string(path).unwrap(), "external");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn save_preserves_creation_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("created.md");
+    write(dir.path(), &path, b"one", true).unwrap();
+    let created = path.metadata().unwrap().created().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    write(dir.path(), &path, b"two", false).unwrap();
+    assert_eq!(path.metadata().unwrap().created().unwrap(), created);
 }

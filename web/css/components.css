@@ -444,3 +444,25 @@
 .theme-fields input { width: var(--s8); height: var(--control-h); padding: 0; border: none; background: transparent; cursor: pointer; }
 .theme-actions select { background: var(--sunken); color: var(--ink); border: none; border-radius: var(--r-sm); height: var(--control-h); }
 .theme-editor textarea.s-input { width: 100%; height: calc(4 * var(--s8)); font-family: var(--font-mono); }
+
+/* Appearance and notebook tree */
+.meta[hidden] { display: none; }
+#sort-chip { align-self: flex-start; margin: 0 var(--s4) var(--s3); padding: var(--s1) var(--s2); background: var(--sunken); color: var(--ink-soft); font-size: var(--fs-caption); border-radius: var(--r-pill); }
+#sort-chip:hover, .tree-fold:hover, .row-title .status:hover { background: var(--hover); color: var(--ink); }
+.appearance-preview { flex: none; background: var(--list); border: thin solid var(--hairline); border-radius: var(--r-md); width: min(100%, var(--list-w)); margin: var(--s2) auto; }
+.row-title .t { -webkit-line-clamp: var(--title-lines); overflow-wrap: anywhere; }
+.row-excerpt { -webkit-line-clamp: var(--excerpt-lines); overflow-wrap: anywhere; }
+.row-title .status { border-radius: var(--r-pill); cursor: pointer; }
+.row-title:first-child { margin-top: 0; }
+.row[data-density="compact"] { padding-block: var(--s2); }
+.row[data-density="minimal"] { padding-block: var(--s1); }
+.row[data-density="minimal"] :is(.row-title, .row-info, .row-excerpt) { margin-top: 0; font-size: var(--fs-body); }
+.row[data-density="minimal"] .pill, .nav-row .pill { height: var(--s5); padding-inline: var(--s2); font-size: var(--fs-caption); }
+#nav[data-density="compact"] .nav-row { height: var(--s6); }
+.nav-row { position: relative; padding-left: calc(var(--s2) + var(--depth) * var(--s4)); }
+.nav-row[data-nav^="nb:"] { padding-left: calc(var(--s5) + var(--depth) * var(--s4)); }
+.tree-fold { position: absolute; left: calc(var(--depth) * var(--s4)); width: var(--s5); height: var(--s5); border-radius: var(--r-xs); display: grid; place-items: center; color: var(--ink-faint); }
+.tree-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.nav-row.drop-target { background: var(--accent-soft); outline: thin solid var(--accent); }
+[draggable="true"] { -webkit-user-drag: element; }
+.meta-btn svg.st { color: var(--st); }
