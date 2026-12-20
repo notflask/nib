@@ -815,7 +815,6 @@ export default {
   "telescope.prefixHeadings": "Заголовки",
   "telescope.prefixTodos": "Задачи",
   "telescope.prefixThemes": "Темы",
-  "telescope.prefixBarHint": "> Кмд  # Тег  @ Блокнот  / Заголовок  ! Задача  ? Тема",
   "telescope.cmdOutline": "Показать/скрыть структуру",
   "telescope.cmdThemes": "Сменить тему…",
   "telescope.cmdHeadings": "Перейти к заголовку…",
@@ -1113,5 +1112,13 @@ export default {
   "ui.attachments_bxkpc7.few": "{n} вложения",
   "ui.attachments_bxkpc7.many": "{n} вложений",
   "ui.name_conflicts_will_be_renamed_8jb6n6.few": "{n} конфликта имён будут переименованы",
-  "ui.name_conflicts_will_be_renamed_8jb6n6.many": "{n} конфликтов имён будут переименованы"
+  "ui.name_conflicts_will_be_renamed_8jb6n6.many": "{n} конфликтов имён будут переименованы",
+  "telescope.pfxCmd": "Команды",
+  "telescope.pfxTag": "Теги",
+  "telescope.pfxBook": "Блокноты",
+  "telescope.pfxHead": "Заголовки",
+  "telescope.pfxTodo": "Задачи",
+  "telescope.pfxTheme": "Темы",
+  "ui.scrollbars_n3me4q": "Полосы прокрутки",
+  "ui.automatic_dfhf3s": "Автоматически"
 };

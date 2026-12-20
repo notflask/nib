@@ -31,7 +31,7 @@ export const TEXT = i18nObject("telescope", {
   prefixHeadings: "Headings",
   prefixTodos: "Todos",
   prefixThemes: "Themes",
-  prefixBarHint: "> Cmd  # Tag  @ Book  / Head  ! Todo  ? Theme",
+  pfxCmd: "Commands", pfxTag: "Tags", pfxBook: "Notebooks", pfxHead: "Headings", pfxTodo: "To-dos", pfxTheme: "Themes",
   cmdOutline: "Toggle outline",
   cmdThemes: "Switch theme…",
   cmdHeadings: "Go to heading…",
@@ -682,10 +682,15 @@ export function createTelescope(host) {
       return out;
     },
     addHints(foot) {
-      const hint = document.createElement("span");
-      hint.className = "p-foot-prefixes";
-      hint.textContent = TEXT.prefixBarHint;
-      foot.prepend(hint);
+      const bar = document.createElement("span");
+      bar.className = "p-foot-prefixes";
+      for (const [ch, label] of [[">", TEXT.pfxCmd], ["#", TEXT.pfxTag], ["@", TEXT.pfxBook], ["/", TEXT.pfxHead], ["!", TEXT.pfxTodo], ["?", TEXT.pfxTheme]]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "p-prefix"; b.dataset.prefix = ch; b.tabIndex = -1; b.title = label; b.setAttribute("aria-label", label);
+        b.innerHTML = `<kbd>${ch}</kbd><span>${label}</span>`;
+        bar.append(b);
+      }
+      foot.prepend(bar);
     },
     onOpen() {
       revertThemePreview();

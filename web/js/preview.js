@@ -39,6 +39,23 @@ function stripFront(md) {
   return md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 }
 
+/** Mark each top-level block with the source line it starts on, so split view can scroll in step with the editor. */
+function tagLines(host, body, md) {
+  try {
+    const toks = marked.lexer(body);
+    const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(md);
+    let line = 1 + (front ? front[0].split("\n").length - 1 : 0);
+    const starts = [];
+    for (const t of toks) {
+      if (t.type !== "space" && t.type !== "def") starts.push(line);
+      line += (t.raw.match(/\n/g) || []).length;
+    }
+    const kids = [...host.children];
+    if (kids.length !== starts.length && kids.length !== starts.length + 1) return;   // unknown extra blocks: fall back to proportional
+    starts.forEach((l, i) => { kids[i].dataset.line = String(l); });
+  } catch { /* scroll sync falls back to proportions */ }
+}
+
 export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false }) {
   let timer = 0;
   let token = 0;
@@ -60,6 +77,7 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
     html += renderFootnotesHtml(ctx, (s) => marked.parseInline(s));
     endParse();
     host.innerHTML = html;
+    tagLines(host, body, md);
     const pending = hydrateImages(host, md, staticView);
     for (const h of host.querySelectorAll("h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
     for (const a of host.querySelectorAll("a")) a.title ||= a.dataset.wiki || a.dataset.url || "";

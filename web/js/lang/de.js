@@ -815,7 +815,6 @@ export default {
   "telescope.prefixHeadings": "Überschriften",
   "telescope.prefixTodos": "Todos",
   "telescope.prefixThemes": "Themes",
-  "telescope.prefixBarHint": "> Befehl  # Tag  @ Buch  / Titel  ! Todo  ? Theme",
   "telescope.cmdOutline": "Gliederung umschalten",
   "telescope.cmdThemes": "Theme wechseln…",
   "telescope.cmdHeadings": "Zu Überschrift springen…",
@@ -1099,5 +1098,13 @@ export default {
   "ui.leave_input_1t8urmw": "Eingabe verlassen",
   "ui.settings_category_wc241c": "Einstellungskategorie",
   "ui.toggle_1hix0uv": "Umschalten",
-  "ui.s_yji4bi": "{n} s"
+  "ui.s_yji4bi": "{n} s",
+  "telescope.pfxCmd": "Befehle",
+  "telescope.pfxTag": "Tags",
+  "telescope.pfxBook": "Notizbücher",
+  "telescope.pfxHead": "Überschriften",
+  "telescope.pfxTodo": "To-dos",
+  "telescope.pfxTheme": "Themes",
+  "ui.scrollbars_n3me4q": "Scrollleisten",
+  "ui.automatic_dfhf3s": "Automatisch"
 };

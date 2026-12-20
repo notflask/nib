@@ -141,6 +141,7 @@ function applyScale(mode) {
 function applyAppearance() {
   const cfg = settings.get();
   applyScale(cfg.uiScale);
+  document.documentElement.dataset.scrollbars = cfg.scrollbars;
   const themed = applyTheme(cfg.theme, document.documentElement, themeDraft);
   const a = themed ? (themeDraft || THEMES[cfg.theme]).base : cfg.appearance;
   const t = a === "auto" ? (scheme.matches ? "dark" : "light") : a;
@@ -1308,6 +1309,16 @@ function renderPaletteFooter() {
   foot.innerHTML = hints.map((h) => `<span class="p-hint"><span>${esc(h.label)}</span><span class="p-hint-keys">${h.keys.map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span></span>`).join("");
   if (P.provider === paletteItems) telescope.addHints(foot);
 }
+// Clicking a prefix chip in the footer starts that kind of search.
+$("palette-foot").addEventListener("mousedown", (e) => e.target.closest(".p-prefix") && e.preventDefault());
+$("palette-foot").addEventListener("click", (e) => {
+  const b = e.target.closest(".p-prefix");
+  if (!b) return;
+  const q = $("palette-q");
+  q.value = b.dataset.prefix;
+  q.dispatchEvent(new Event("input", { bubbles: true }));
+  q.focus();
+});
 
 function renderPalette() {
   const box = $("palette-list");
@@ -2726,19 +2737,60 @@ async function boot() {
   await ext.init();
   extHost.refresh();
   telescope.init();
-  // split: keep both panes at the same relative scroll position
+  // split: keep both panes on the same part of the note. Blocks carry their source line (data-line); in between, interpolate.
   {
     const ed = editor.view.scrollDOM, pv = $("preview");
-    let lock = 0;
-    const sync = (from, to) => () => {
-      if (S.mode !== "split" || lock) return;
-      const max = from.scrollHeight - from.clientHeight;
-      lock = 1;
-      to.scrollTop = max > 0 ? (from.scrollTop / max) * (to.scrollHeight - to.clientHeight) : 0;
-      requestAnimationFrame(() => (lock = 0));
+    const anchors = () => {
+      const base = pv.getBoundingClientRect().top - pv.scrollTop;
+      const list = [...pv.querySelectorAll(":scope > [data-line]")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
+      return list.length >= 2 ? list : null;
     };
-    ed.addEventListener("scroll", sync(ed, pv));
-    pv.addEventListener("scroll", sync(pv, ed));
+    const edToPv = () => {
+      const view = editor.view, a = anchors();
+      const max = ed.scrollHeight - ed.clientHeight, pmax = pv.scrollHeight - pv.clientHeight;
+      if (!a) return max > 0 ? (ed.scrollTop / max) * pmax : 0;
+      const blk = view.lineBlockAtHeight(ed.scrollTop);
+      const L = view.state.doc.lineAt(blk.from).number + (blk.height ? (ed.scrollTop - blk.top) / blk.height : 0);
+      let i = a.length - 1;
+      while (i > 0 && a[i].line > L) i--;
+      const lo = a[i], hi = a[i + 1] || { line: view.state.doc.lines + 1, top: pv.scrollHeight };
+      return lo.top + Math.max(0, Math.min(1, (L - lo.line) / Math.max(1, hi.line - lo.line))) * (hi.top - lo.top);
+    };
+    const pvToEd = () => {
+      const view = editor.view, a = anchors();
+      const max = ed.scrollHeight - ed.clientHeight, pmax = pv.scrollHeight - pv.clientHeight;
+      if (!a) return pmax > 0 ? (pv.scrollTop / pmax) * max : 0;
+      let i = a.length - 1;
+      while (i > 0 && a[i].top > pv.scrollTop) i--;
+      const lo = a[i], hi = a[i + 1] || { line: view.state.doc.lines + 1, top: pv.scrollHeight };
+      const L = lo.line + Math.max(0, Math.min(1, (pv.scrollTop - lo.top) / Math.max(1, hi.top - lo.top))) * (hi.line - lo.line);
+      const n = Math.max(1, Math.min(view.state.doc.lines, Math.floor(L)));
+      const blk = view.lineBlockAt(view.state.doc.line(n).from);
+      return blk.top + (L - n) * blk.height;
+    };
+    // One update per frame with the newest position. Our own assignment echoes back as a scroll event: ignore that echo.
+    const echo = new Map();   // pane -> the scrollTop we just wrote to it
+    let frame = 0, latest = null;
+    const apply = () => {
+      frame = 0;
+      if (!latest || S.mode !== "split") return;
+      const { to, target } = latest;
+      latest = null;
+      const y = Math.round(target());
+      if (Math.abs(to.scrollTop - y) < 1) return;
+      echo.set(to, y);
+      to.scrollTop = y;
+      echo.set(to, to.scrollTop);   // the browser clamps and rounds
+    };
+    const sync = (from, to, target) => () => {
+      if (S.mode !== "split") return;
+      const e = echo.get(from);
+      if (e != null) { echo.delete(from); if (Math.abs(from.scrollTop - e) < 2) return; }
+      latest = { to, target };
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    ed.addEventListener("scroll", sync(ed, pv, edToPv), { passive: true });
+    pv.addEventListener("scroll", sync(pv, ed, pvToEd), { passive: true });
   }
   initImages(editor.view, () => byId(S.current), showMenu, () => { if (S.mode === "preview") previewNow(); });
   registerVimCommands({ get: settings.get, set: settings.set, save: flush });
@@ -2748,7 +2800,7 @@ async function boot() {
       renderNav(); renderList();
       $("meta").hidden = !cur.showMeta;
     }
-    if ("appearance" in changed || "theme" in changed || "uiScale" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
+    if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     if (settingsOpen() && !PREF.sliding) renderSettings();
@@ -3448,6 +3500,18 @@ async function selftest() {
       const handled = v.state.facet(EditorView.inputHandler).some((h) => h(v, 2, 2, tick, () => v.state.update({})));
       check("third backtick opens a complete fence", handled && editor.getDoc() === tick.repeat(3) + "\n\n" + tick.repeat(3) && v.state.selection.main.head === 3);
       v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
+    }
+    {
+      const v = editor.view, before = S.mode;
+      const long = Array.from({ length: 70 }, (_, i) => `## Part ${i}\n\nText of part ${i}, long enough to be a paragraph of its own.\n`).join("\n");
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: long } });
+      setMode("split"); await sleep(600);
+      const ed = v.scrollDOM, pv = $("preview");
+      ed.scrollTop = (ed.scrollHeight - ed.clientHeight) / 2; await sleep(200);
+      const down = pv.scrollTop > 100;
+      pv.scrollTop = 0; await sleep(200);
+      check("split view: preview follows the editor, and the editor follows the preview", down && ed.scrollTop < 10);
+      setMode(before); v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
     }
     key("s", mod);
     await S.saving;

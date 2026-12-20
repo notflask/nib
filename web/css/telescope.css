@@ -82,14 +82,11 @@
 
 /* Prefix hint on left side of palette footer */
 .palette-foot { justify-content: space-between; }
-.p-foot-prefixes {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+.p-foot-prefixes { display: inline-flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; }
+.p-prefix { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 4px; border-radius: 8px; color: var(--ink-faint); font-size: var(--fs-caption); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.p-prefix:hover { background: var(--hover); color: var(--ink); }
+.p-prefix kbd { min-width: 20px; height: 20px; padding: 0 5px; font-family: var(--font-ui); font-size: 12px; font-weight: var(--fw-medium); color: var(--ink-soft); }
+@container (max-width: 700px) { .p-prefix span { display: none; } .p-prefix { padding: 0 4px; } }
 .p-foot-hints {
   margin-left: auto;
   display: inline-flex;
@@ -222,3 +219,4 @@
 .scroller[hidden] ~ .outline { display: none; }
 .p-foot-prefixes { flex: 1 1 0; min-width: 0; }
 .outline { max-width: calc(100% - var(--s8)); }
+.palette-foot { container-type: inline-size; }

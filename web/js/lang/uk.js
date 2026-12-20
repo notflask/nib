@@ -815,7 +815,6 @@ export default {
   "telescope.prefixHeadings": "Заголовки",
   "telescope.prefixTodos": "Завдання",
   "telescope.prefixThemes": "Теми",
-  "telescope.prefixBarHint": "> Ком  # Тег  @ Блокнот  / Заг  ! Завд  ? Тема",
   "telescope.cmdOutline": "Показати/сховати структуру",
   "telescope.cmdThemes": "Змінити тему…",
   "telescope.cmdHeadings": "Перейти до заголовка…",
@@ -1113,5 +1112,13 @@ export default {
   "ui.attachments_bxkpc7.few": "{n} вкладення",
   "ui.attachments_bxkpc7.many": "{n} вкладень",
   "ui.name_conflicts_will_be_renamed_8jb6n6.few": "{n} конфлікти назв буде перейменовано",
-  "ui.name_conflicts_will_be_renamed_8jb6n6.many": "{n} конфліктів назв буде перейменовано"
+  "ui.name_conflicts_will_be_renamed_8jb6n6.many": "{n} конфліктів назв буде перейменовано",
+  "telescope.pfxCmd": "Команди",
+  "telescope.pfxTag": "Теги",
+  "telescope.pfxBook": "Блокноти",
+  "telescope.pfxHead": "Заголовки",
+  "telescope.pfxTodo": "Завдання",
+  "telescope.pfxTheme": "Теми",
+  "ui.scrollbars_n3me4q": "Смуги прокручування",
+  "ui.automatic_dfhf3s": "Автоматично"
 };

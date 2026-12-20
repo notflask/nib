@@ -259,9 +259,12 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     drawSelection(),
     EditorView.scrollHandler.of((v, range, options) => {
       if (options.y !== "center" && options.y !== "nearest") return false;
-      const rect = v.coordsAtPos(range.head);
-      if (!rect || v.scrollDOM.scrollWidth > v.scrollDOM.clientWidth + 1) return false;
-      return revealRect(v.contentDOM, {top: rect.top - options.yMargin, bottom: rect.bottom + options.yMargin}, options.y);
+      // Runs inside CodeMirror's measure phase, where reading layout (coordsAtPos) is forbidden: use the cached line blocks.
+      if (v.scrollDOM.scrollWidth > v.scrollDOM.clientWidth + 1) return false;
+      const blk = v.lineBlockAt(range.head);
+      if (blk.height > v.defaultLineHeight * 1.6) return false;   // wrapped line: let CodeMirror place the caret row exactly
+      const top = v.documentTop + blk.top;
+      return revealRect(v.contentDOM, {top: top - options.yMargin, bottom: top + blk.height + options.yMargin}, options.y);
     }),
     // restart the cursor blink whenever the caret moves or text changes, so it stays solid while you type
     ViewPlugin.fromClass(class {

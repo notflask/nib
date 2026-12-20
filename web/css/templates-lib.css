@@ -8,7 +8,7 @@ dialog.tpl[open] { display: flex; flex-direction: column; }
 .tpl::backdrop { background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 dialog.tpl-small { width: min(460px, 92vw); }
 .tpl h2, .tpl h3 { margin: 0; overflow-wrap: anywhere; }
-.tpl h2 { padding: var(--s5) var(--s6) 0; font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
+.tpl > h2 { padding: var(--s5) var(--s6) 0; font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
 .tpl h3 { font-size: var(--fs-h3); font-weight: var(--fw-semibold); }
 .tpl input { width: calc(100% - 2 * var(--s6)); margin: var(--s4) var(--s6); background: color-mix(in srgb, var(--sunken) 70%, transparent); padding: 0 var(--s4); height: 42px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hairline); font-size: var(--fs-label); transition: box-shadow var(--t-fast) var(--ease); }
 .tpl input:focus { box-shadow: inset 0 0 0 1.5px var(--focus-ring); outline: none; }
