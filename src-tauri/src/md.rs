@@ -4,13 +4,12 @@ pub fn excerpt(body: &str) -> String {
         if line.trim_start().starts_with('#') {
             continue;
         }
-        let t = line.trim().trim_start_matches(|c| matches!(c, '#' | '>' | '-' | '*' | ' ')).trim();
+        let t = line.trim().trim_start_matches(['#', '>', '-', '*', ' ']).trim();
         let t = t.trim_start_matches("[ ]").trim_start_matches("[x]").trim();
         if t.is_empty() || t.starts_with("```") {
             continue;
         }
-        let t: String = t.chars().filter(|c| !matches!(c, '`' | '*' | '_')).collect();
-        return t.chars().take(160).collect();
+        return t.chars().filter(|c| !matches!(c, '`' | '*' | '_')).take(160).collect();
     }
     String::new()
 }
@@ -21,6 +20,7 @@ mod tests {
 
     #[test]
     fn excerpt_skips_headings() {
+        assert_eq!(excerpt(&"é".repeat(200)), "é".repeat(160));
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
     }
 }

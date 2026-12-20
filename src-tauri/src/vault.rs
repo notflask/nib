@@ -106,6 +106,7 @@ fn split_front(text: &str) -> (Vec<(String, String)>, String) {
 /// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code.
 pub fn wikilinks(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut fenced = false;
     for line in body.lines() {
         if line.trim_start().starts_with("```") {
@@ -121,7 +122,7 @@ pub fn wikilinks(body: &str) -> Vec<String> {
             let Some(b) = after.find("]]") else { break };
             let inner = &after[..b];
             let target = inner.split(['|', '#']).next().unwrap_or("").trim();
-            if !target.is_empty() && !out.iter().any(|t| t.eq_ignore_ascii_case(target)) {
+            if !target.is_empty() && seen.insert(target.to_lowercase()) {
                 out.push(target.to_string());
             }
             rest = &after[b + 2..];
@@ -133,31 +134,43 @@ pub fn wikilinks(body: &str) -> Vec<String> {
 /// Rewrite links to `old` so they point to `new`. None if nothing changed.
 fn rewrite_links(body: &str, old: &str, new: &str) -> Option<String> {
     let mut out = String::with_capacity(body.len());
-    let mut rest = body;
     let mut changed = false;
-    while let Some(a) = rest.find("[[") {
-        out.push_str(&rest[..a + 2]);
-        let after = &rest[a + 2..];
-        let Some(b) = after.find("]]") else {
-            rest = after;
-            break;
-        };
-        let inner = &after[..b];
-        let (target, tail) = match inner.find(['|', '#']) {
-            Some(i) => (&inner[..i], &inner[i..]),
-            None => (inner, ""),
-        };
-        if target.trim().eq_ignore_ascii_case(old) {
-            out.push_str(new);
-            out.push_str(tail);
-            changed = true;
-        } else {
-            out.push_str(inner);
+    let mut fenced = false;
+    let old = old.to_lowercase();
+    for line in body.split_inclusive('\n') {
+        let marker = line.trim_start().starts_with("```");
+        if marker { fenced = !fenced; }
+        if fenced || marker {
+            out.push_str(line);
+            continue;
         }
-        out.push_str("]]");
-        rest = &after[b + 2..];
+        let mut rest = line;
+        while let Some(a) = rest.find("[[") {
+            out.push_str(&rest[..a + 2]);
+            let after = &rest[a + 2..];
+            let Some(b) = after.find("]]") else {
+                rest = after;
+                break;
+            };
+            let inner = &after[..b];
+            let (target, tail) = match inner.find(['|', '#']) {
+                Some(i) => (&inner[..i], &inner[i..]),
+                None => (inner, ""),
+            };
+            if target.trim().to_lowercase() == old {
+                if out.len() + new.len() > MAX_NOTE as usize { return None; }
+                out.push_str(new);
+                out.push_str(tail);
+                changed = true;
+            } else {
+                out.push_str(inner);
+            }
+            out.push_str("]]");
+            rest = &after[b + 2..];
+        }
+        out.push_str(rest);
+        if out.len() as u64 > MAX_NOTE { return None; }
     }
-    out.push_str(rest);
     changed.then_some(out)
 }
 
@@ -565,6 +578,8 @@ mod tests {
         assert_eq!(wikilinks(body), ["Alpha", "beta"]);
         let out = rewrite_links(body, "alpha", "Gamma").unwrap();
         assert!(out.contains("[[Gamma]]") && out.contains("[[Gamma#h]]") && out.contains("[[beta|the b]]"));
+        assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
+        assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B").unwrap(), "[[B]]\n```\n[[Ä]]\n```");
         assert!(rewrite_links("nothing here", "x", "y").is_none());
     }
 
