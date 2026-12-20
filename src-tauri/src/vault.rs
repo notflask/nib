@@ -518,7 +518,7 @@ impl Vault {
 
     pub fn write_body(&mut self, idx: usize, body: String) -> io::Result<()> {
         let old = std::mem::replace(&mut self.notes[idx].body, body);
-        self.save(idx).inspect_err(|_| self.notes[idx].body = old)?;
+        if let Err(e) = self.save(idx) { self.notes[idx].body = old; return Err(e); }
         let n = &self.notes[idx];
         crate::history::report(crate::history::changed(&self.root, &n.path, &old, &n.body));
         Ok(())

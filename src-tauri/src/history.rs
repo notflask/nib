@@ -21,7 +21,13 @@ pub fn config() -> io::Result<PathBuf> {
     Ok(root)
 }
 pub fn hash(p: &Path) -> String {
-    format!("{:x}", Sha256::digest(p.as_os_str().as_encoded_bytes()))
+    Sha256::digest(p.as_os_str().as_encoded_bytes())
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            use std::fmt::Write;
+            write!(s, "{b:02x}").unwrap();
+            s
+        })
 }
 pub fn read(root: &Path, path: &Path) -> io::Result<String> {
     let mut s = String::new();
