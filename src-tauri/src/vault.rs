@@ -23,6 +23,11 @@ pub struct Note {
     pub trashed: bool,
 }
 
+fn continues_value(line: &str) -> bool {
+    let item = line.trim();
+    line.starts_with([' ', '\t']) || item == "-" || item.starts_with("- ") || item == "]"
+}
+
 impl Note {
     fn front_get(&self, key: &str) -> Option<&str> {
         self.front.lines().find_map(|line| {
@@ -48,7 +53,7 @@ impl Note {
                 continue;
             }
             // YAML sequence items may start at the same indentation as their key.
-            if skipping_value && (line.starts_with([' ', '\t']) || item == "-" || item.starts_with("- ")) {
+            if skipping_value && continues_value(line) {
                 continue;
             }
             let own = line.split_once(':').is_some_and(|(k,_)| k == key);
@@ -93,15 +98,22 @@ impl Note {
     }
 
     pub fn tags(&self) -> Vec<String> {
-        self.front_get("tags")
-            .map(|v| {
-                v.trim_matches(|c| c == '[' || c == ']')
-                    .split(',')
-                    .map(|t| t.trim().trim_start_matches('#').to_string())
-                    .filter(|t| !t.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default()
+        let mut lines = self.front.lines();
+        let Some(first) = lines.find_map(|line| line.strip_prefix("tags:")) else {
+            return Vec::new();
+        };
+        let rest = lines.filter(|line| {
+            let item = line.trim();
+            !item.is_empty() && !item.starts_with('#')
+        }).take_while(|line| continues_value(line)).map(|line| {
+            let item = line.trim();
+            item.strip_prefix("- ").unwrap_or(item)
+        });
+        std::iter::once(first).chain(rest)
+            .flat_map(|line| line.trim().trim_start_matches('[').trim_end_matches(']').split(','))
+            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
     }
 
     fn serialize(&self) -> String {
@@ -114,16 +126,13 @@ fn split_front(text: &str) -> (String, String) {
     let mut lines = text.split_inclusive('\n');
     if let Some(open @ ("---\n" | "---\r\n")) = lines.next() {
         let mut end = open.len();
-        let mut mapping = false;
-        for (i, line) in lines.enumerate() {
+        for line in lines {
             end += line.len();
             if matches!(line, "---" | "---\n" | "---\r\n") {
-                if !mapping && i != 0 { break; }
                 let rest = &text[end..];
                 let body = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
                 return (text[..text.len()-body.len()].into(), body.into());
             }
-            mapping |= line.split_once(':').is_some_and(|(k,_)| !k.is_empty() && !k.contains(char::is_whitespace));
         }
     }
     (String::new(), text.into())
@@ -256,11 +265,18 @@ impl Vault {
             }
         }
         use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        // Seeded from the clock and process id so ids from an earlier run of the app never match this vault.
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as usize) ^ ((std::process::id() as usize) << 20);
-        // ids are `generation << 26` and must stay below 2^53 for JSON numbers, so the generation has 27 bits
-        let generation = (seed.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) & 0x7FF_FFFF).max(1);
+        // IDs reserve 26 bits for the note index and must stay below 2^53.
+        const MAX: usize = (1 << 27) - 1;
+        static NEXT: std::sync::LazyLock<AtomicUsize> = std::sync::LazyLock::new(|| {
+            let seed = getrandom::u32().unwrap_or_else(|_| {
+                SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos() as u32)
+            });
+            AtomicUsize::new((seed as usize & MAX).max(1))
+        });
+        let generation = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+            Some(if n == MAX { 1 } else { n + 1 })
+        }).unwrap();
         Ok(Vault { generation, root: root.to_path_buf(), notes })
     }
 
@@ -657,6 +673,44 @@ mod tests {
     }
 
     #[test]
+    fn add_tag_preserves_existing_tags() {
+        let root = tmp("add-tag");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        for value in [" a, b", " [a, b]", " [\n  a,\n  b\n]", "\n  - a\n  - b", "\n- a\n- b"] {
+            let n = &mut v.notes[i];
+            (n.front, n.body) = split_front(&format!("---\ntags:{value}\nx: keep\n---\nBody"));
+            let mut tags = n.tags();
+            assert_eq!(tags, ["a", "b"]);
+            tags.push("new".into());
+            v.set_tags(i, &tags).unwrap();
+            assert_eq!(v.notes[i].serialize(), "---\ntags: a, b, new\nx: keep\n---\nBody");
+        }
+    }
+
+    #[test]
+    fn unpin_preserves_non_mapping_front() {
+        let root = tmp("unpin");
+        let mut v = Vault::load(&root).unwrap();
+        let i = v.create("").unwrap();
+        let n = &mut v.notes[i];
+        for line in ["# keep", "prose"] {
+            (n.front, n.body) = split_front(&format!("---\n{line}\npinned: true\n---\nBody"));
+            n.front_set("pinned", None);
+            assert_eq!(split_front(&n.serialize()), (format!("---\n{line}\n---\n"), "Body".into()));
+        }
+    }
+
+    #[test]
+    fn successive_generations_are_distinct_and_in_range() {
+        let root = tmp("generations");
+        let a = Vault::load(&root).unwrap().generation;
+        let b = Vault::load(&root).unwrap().generation;
+        assert_ne!(a, b);
+        assert!([a, b].iter().all(|n| (1..(1 << 27)).contains(n)));
+    }
+
+    #[test]
     fn replace_or_clear_block_tags() {
         let root = tmp("block-tags");
         let mut v = Vault::load(&root).unwrap();
@@ -675,7 +729,7 @@ mod tests {
         let root = tmp("raw");
         let mut v = Vault::load(&root).unwrap();
         let i = v.create("").unwrap();
-        for text in ["---\nprose\n---\nbody", "---\nx: y\n----\n", "---\r\nx:\r\n - a\r\n# c\r\ny: |\r\n  foo\r\nplain\r\nstatus: active\r\n---\r\nbody"] {
+        for text in ["---\nx: y\n----\n", "---\r\nx:\r\n - a\r\n# c\r\ny: |\r\n  foo\r\nplain\r\nstatus: active\r\n---\r\nbody"] {
             let n = &mut v.notes[i];
             (n.front,n.body) = split_front(text);
             assert_eq!(n.serialize(), text);
