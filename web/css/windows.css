@@ -1,0 +1,8 @@
+/* Native caption owns the system controls. Tint Acrylic with the active theme. */
+.platform-win .app.no-sidebar .list .toolbar,
+.platform-win .app.focus .pane-bar { padding-left: var(--s4); }
+.platform-win body { background-color: color-mix(in srgb, var(--sidebar-c) 35%, transparent); }
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .platform-win body { background-color: var(--paper-c); }
+}
+.platform-win.solid-window body { background-color: var(--paper-c); }

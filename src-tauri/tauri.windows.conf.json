@@ -1,0 +1,27 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Nib",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 560,
+        "transparent": true,
+        "decorations": true,
+        "windowEffects": {
+          "effects": [
+            "acrylic"
+          ]
+        },
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "nsis"
+    ]
+  }
+}

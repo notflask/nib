@@ -1,6 +1,7 @@
 import { agentTest } from "./agent-test.js";
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
+import { platformTest } from "./platform.js";
 import * as org from "./organize.js";
 import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
@@ -2474,6 +2475,7 @@ let season = null;
 
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
+  if (flags.solidWindow) document.documentElement.classList.add("solid-window");
   if (flags.selftest) localStorage.setItem(OB_KEY, "1");
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
   if (flags.codetheme) settings.set({ codeTheme: flags.codetheme });
@@ -2595,6 +2597,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  platformTest(check, MOD_KEY_CAP);
   templates.templateSelftest(check);
   await importSelftest(check);
   powerTests(check);

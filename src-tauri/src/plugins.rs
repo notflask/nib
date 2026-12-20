@@ -3,7 +3,7 @@ use serde_json::{json, Value as V};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    fs::{self, File},
+    fs,
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -37,7 +37,7 @@ fn valid_id(id: &str) -> Result<()> {
 }
 fn relative(s: &str) -> Result<()> {
     check(
-        !s.contains(['\\', ':', '\0']) && s.split('/').all(|p| !matches!(p, "" | "." | "..")),
+        !s.contains(['\\', ':', '\0']) && s.split('/').all(|p| crate::paths::component(p) && !matches!(p, "" | "." | "..")),
         "invalid plugin path",
     )
 }
@@ -50,7 +50,7 @@ fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     let p = root.join(name);
     fs::create_dir_all(&p).map_err(err)?;
     check(
-        p.symlink_metadata().map_err(err)?.is_dir(),
+        !crate::paths::linked(&p) && p.symlink_metadata().map_err(err)?.is_dir(),
         "unsafe directory",
     )?;
     Ok(p)
@@ -73,7 +73,7 @@ fn read(dir: &Path, path: &str, max: usize) -> Result<Vec<u8>> {
     let f = {
         use std::os::fd::{AsRawFd, FromRawFd};
         use std::os::unix::fs::OpenOptionsExt;
-        let mut f = File::options()
+        let mut f = fs::File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
             .open(dir)
@@ -92,28 +92,12 @@ fn read(dir: &Path, path: &str, max: usize) -> Result<Vec<u8>> {
                 return Err(err(std::io::Error::last_os_error()));
             }
             // SAFETY: openat returned a new owned descriptor.
-            f = unsafe { File::from_raw_fd(fd) };
+            f = unsafe { fs::File::from_raw_fd(fd) };
         }
         f
     };
     #[cfg(not(unix))]
-    let f = {
-        let mut p = dir.to_owned();
-        for part in path.split('/') {
-            p.push(part);
-            check(
-                !p.symlink_metadata().map_err(err)?.is_symlink(),
-                "unsafe path",
-            )?;
-        }
-        check(
-            p.canonicalize()
-                .map_err(err)?
-                .starts_with(dir.canonicalize().map_err(err)?),
-            "unsafe path",
-        )?;
-        File::open(p).map_err(err)?
-    };
+    let f = crate::files::read(dir, &dir.join(path)).map_err(err)?;
     check(
         f.metadata().map_err(err)?.is_file(),
         "expected regular file",
@@ -294,14 +278,20 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
     // Fails closed: a path inside the plugin folder that exists but cannot be read (too large, unsafe) is an error.
     if let Some(args) = m["exec"].as_array() {
         for arg in args.iter().filter_map(V::as_str) {
+            #[cfg(windows)]
+            let arg = arg.replace('\\', "/");
+            #[cfg(windows)]
+            let arg = arg.as_str();
             let rel = arg.strip_prefix("./").unwrap_or(arg);
             if rel.is_empty() || rel.starts_with('/') || rel.split('/').any(|p| p == "..") || rel.contains('\\') { continue; }
+            #[cfg(windows)]
+            relative(rel)?;
             let path = dir.join(id).join(rel);
             // no component of the path may be a link
             let mut walk = dir.join(id);
             for part in rel.split('/') {
                 walk.push(part);
-                if walk.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) { return Err("unsafe exec path".into()); }
+                if crate::paths::linked(&walk) { return Err("unsafe exec path".into()); }
             }
             let meta = match path.symlink_metadata() {
                 Ok(m) => m,
@@ -375,10 +365,11 @@ fn tree_files(root: &Path, rel: &str, sink: &mut dyn FnMut(&str, &[u8])) -> Resu
     }
     walk(&cur, rel, 0, &mut Budget { entries: 0, bytes: 0 }, sink)
 }
+#[cfg(any(not(unix), test))]
+#[path = "plugin_tree.rs"]
+mod plugin_tree;
 #[cfg(not(unix))]
-fn tree_files(_root: &Path, _rel: &str, _sink: &mut dyn FnMut(&str, &[u8])) -> Result<()> {
-    Err("folder entry points are not supported on this platform".into())
-}
+use plugin_tree::tree_files;
 fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {
     check(expected.is_none_or(|h| h == current), "manifest changed, review again")
 }

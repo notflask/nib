@@ -203,7 +203,7 @@ fn safe(v: &Vault, folder: &str) -> Result<()> {
     }
     let mut p = v.root.clone();
     for part in folder.split('/') {
-        if part.trim() != part
+        if !crate::paths::component(part) || part.trim() != part
             || part.is_empty()
             || part.starts_with('.')
             || part.contains(['\\', ':', '\0'])
@@ -212,7 +212,7 @@ fn safe(v: &Vault, folder: &str) -> Result<()> {
             return Err("Invalid notebook or title".into());
         }
         p.push(part);
-        if p.is_symlink() {
+        if crate::paths::linked(&p) {
             return Err("Symlinks not allowed".into());
         }
     }
@@ -344,7 +344,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         .filter(|n| !n.trashed)
         .ok_or("Unknown note")?;
     safe(v, &n.folder)?;
-    if n.path.is_symlink() {
+    if crate::paths::linked(&n.path) {
         return Err("Invalid note path".into());
     }
     e.note = Some(n.title.clone());
@@ -360,7 +360,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         "create_note" => Ok(()),
         "move_note" => v.move_to(id, string(a, "notebook")?),
         "trash_note" => {
-            if v.root.join(".trash").is_symlink() {
+            if crate::paths::linked(&v.root.join(".trash")) {
                 return Err("Unsafe trash".into());
             }
             v.trash(id)
@@ -981,12 +981,12 @@ fn client_path(client: &str) -> Result<PathBuf> {
     }
     Ok(std::env::home_dir()
         .ok_or("No home directory")?
-        .join(relative))
+        .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR)))
 }
 fn binary_found(name: &str) -> bool {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|p| {
-        p.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
+        p.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)).is_file()
+            || (cfg!(windows) && p.join(format!("{name}.cmd")).is_file())
     })
 }
 // None inspects, Some(true) installs and Some(false) removes. Only manage
@@ -999,7 +999,11 @@ fn configure(file: &Path, change: Option<bool>, token: Option<&str>) -> Result<b
         .map_err(err)?
         .to_string_lossy()
         .into_owned();
-    if file.is_symlink() {
+    configure_exe(file, change, token, &exe)
+}
+
+fn configure_exe(file: &Path, change: Option<bool>, token: Option<&str>, exe: &str) -> Result<bool> {
+    if crate::paths::linked(file) {
         return Err("Refusing symlinked client configuration".into());
     }
     let exists = file.try_exists().map_err(err)?;
@@ -1019,7 +1023,7 @@ fn configure(file: &Path, change: Option<bool>, token: Option<&str>) -> Result<b
         let mut doc = raw.parse::<DocumentMut>().map_err(err)?;
         let current = doc.get("mcp_servers").and_then(|t| t.get("notes"));
         let ours = current.is_some_and(|n| {
-            n.get("command").and_then(|v| v.as_str()) == Some(&exe)
+            n.get("command").and_then(|v| v.as_str()) == Some(exe)
                 && n.get("args").and_then(|v| v.as_array()).is_some_and(|a| {
                     a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
                 })
@@ -1469,5 +1473,17 @@ mod tests {
             "unexpected: {refused}"
         );
         thread.join().unwrap()
+    }
+}
+
+#[test]
+fn windows_client_paths_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = r"C:\Program Files\Nib\notes.exe";
+    for name in [".claude.json", "mcp.json", "config.toml"] {
+        let path = dir.path().join(name);
+        configure_exe(&path, Some(true), Some("test"), exe).unwrap();
+        assert!(configure_exe(&path, None, None, exe).unwrap());
+        assert!(!configure_exe(&path, Some(false), None, exe).unwrap());
     }
 }

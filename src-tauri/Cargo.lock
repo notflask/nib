@@ -2189,6 +2189,7 @@ dependencies = [
  "tempfile",
  "time",
  "toml_edit",
+ "window-vibrancy",
  "zip",
 ]
 
