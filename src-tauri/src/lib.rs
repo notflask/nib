@@ -1,3 +1,4 @@
+mod search;
 mod images;
 mod files;
 mod github_snippet;
@@ -369,7 +370,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
-            vault_path, folders, change_folder, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
+            vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, resolve_link, pick_vault, open_url, flags, log,
             github_snippet::fetch_github_snippet,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,

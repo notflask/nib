@@ -10,6 +10,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub struct Note {
+    pub(crate) index: crate::search::Document,
     pub path: PathBuf,
     /// Folder relative to the vault root, `/`-separated. Empty for the root.
     pub folder: String,
@@ -296,6 +297,7 @@ impl Vault {
         let generation = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
             Some(if n == MAX { 1 } else { n + 1 })
         }).unwrap();
+        for n in &mut notes { n.reindex(); }
         Ok(Vault { generation, root: root.to_path_buf(), notes })
     }
 
@@ -320,6 +322,7 @@ impl Vault {
         note.revision = Sha256::digest(&data).into();
         note.modified = m;
         note.disk_mtime = m;
+        note.reindex();
         Ok(())
     }
 
@@ -351,6 +354,7 @@ impl Vault {
             front: String::new(),
             created: SystemTime::now(),
             modified: SystemTime::now(),
+            index: Default::default(),
             revision: [0; 32],
             disk_mtime: SystemTime::UNIX_EPOCH,
             trashed: false,
@@ -377,6 +381,7 @@ impl Vault {
         }
         note.path = target;
         let old = std::mem::replace(&mut note.title, title.clone());
+        note.reindex();
         if self.find_title(&old).is_some_and(|i| i != idx) { return Ok(true); }
         let mut failed = Vec::new();
         for i in 0..self.notes.len() {
@@ -463,6 +468,7 @@ impl Vault {
         }
         note.path = dest;
         note.trashed = false;
+        note.reindex();
         Ok(())
     }
 
@@ -503,6 +509,7 @@ impl Vault {
             self.notes.push(n);
             changed.push(self.notes.len() - 1);
         }
+        for &i in &changed { self.notes[i].reindex(); }
         changed
     }
 
@@ -565,6 +572,7 @@ impl Vault {
                 if to.is_some() {
                     n.folder = n.path.parent().unwrap().strip_prefix(&self.root).unwrap()
                         .to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+                    n.reindex();
                 } else {
                     n.trashed = true;
                 }
@@ -585,6 +593,7 @@ impl Vault {
         crate::files::relocate(&self.root, &self.notes[idx].path, &dest)?;
         self.notes[idx].path = dest;
         self.notes[idx].folder = folder.to_owned();
+        self.notes[idx].reindex();
         Ok(())
     }
 
@@ -653,6 +662,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
                 created: e.metadata().and_then(|m| m.created()).unwrap_or(mtime),
                 modified: mtime,
                 disk_mtime: mtime,
+                index: Default::default(),
                 revision: Sha256::digest(&text).into(),
                 trashed: false,
                 path,
