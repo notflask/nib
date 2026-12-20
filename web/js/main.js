@@ -3219,6 +3219,7 @@ async function selftest() {
   }
   closeSettings(); settings.set({ vim: false, vimNavigation: false }); await sleep(600);
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
+  await templates.templateVaultSelftest(check, templateContext());
   await log("DONE");
 }
 

@@ -11,7 +11,7 @@ export const TEXT = {
   clipboard: "Insert clipboard text", paste: "Clipboard unavailable. Paste text here to continue.",
   empty: "An empty notebook with no notes or tags.", invalid: "Enter a single notebook name.",
   changed: "The active note changed. Reopen the picker.", failed: "Could not finish. Check the vault before retrying.",
-  unsaved: "Save the current note first.", untitled: "Untitled", official: "Built-in",
+  unsaved: "Save the current note first.", untitled: "Untitled",
 };
 export const templateCategory = { id: "templates", label: TEXT.settings, icon: "template" };
 const folder = "Templates";
@@ -110,7 +110,8 @@ function picker(items, title, apply, starter = false) {
   const cancel = add(foot, "button", TEXT.cancel);
   cancel.onclick = () => d.close();
   const submit = add(foot, "button", starter ? TEXT.create : TEXT.insert, "tpl-primary");
-  let rows, index, busy = false;
+  const search = items.map(item => [item, [item.name, item.category, item.description].join(" ").toLowerCase()]);
+  let rows, index, previewed, busy = false;
   function select(i) {
     if (!rows.length) return;
     if (rows[index]) {
@@ -122,6 +123,8 @@ function picker(items, title, apply, starter = false) {
     button.setAttribute("aria-pressed", "true");
     button.tabIndex = 0;
     button.scrollIntoView({block:"nearest"});
+    if (previewed === item) return;
+    previewed = item;
     pane.replaceChildren();
     pane.scrollTop = 0;
     add(pane, "h3", item.name);
@@ -142,8 +145,8 @@ function picker(items, title, apply, starter = false) {
     index = -1;
     const q = input.value.trim().toLowerCase();
     let previous;
-    for (const item of items) {
-      if (![item.name,item.category,item.description].join(" ").toLowerCase().includes(q)) continue;
+    for (const [item, keywords] of search) {
+      if (!keywords.includes(q)) continue;
       if (previous !== item.category) add(list, "h4", item.category);
       previous = item.category;
       const button = add(list, "button", item.name);
@@ -152,7 +155,7 @@ function picker(items, title, apply, starter = false) {
       button.ondblclick = () => submit.click();
     }
     submit.disabled = !rows.length;
-    if (!rows.length) pane.textContent = TEXT.none;
+    if (!rows.length) { previewed = null; pane.textContent = TEXT.none; }
     else select(0);
   }
   if (!starter) input.oninput = render;
@@ -200,7 +203,7 @@ export async function choose(ctx, fresh) {
   if (S.dirty) return ctx.error(TEXT.unsaved);
   const title = fresh ? TEXT.untitled : ctx.title();
   const mine = await custom(S.notes);
-  picker([...mine.sort((a,b) => a.category.localeCompare(b.category)), ...library], title, async item => {
+  return picker([...mine.sort((a,b) => a.category.localeCompare(b.category)), ...library], title, async item => {
     const values = new Map();
     for (const [,key] of item.body.matchAll(tokens)) {
       if (!(key.startsWith("prompt:") || key === "clipboard") || values.has(key)) continue;
@@ -286,4 +289,36 @@ export function templateSelftest(check) {
   for (const key of ["ArrowDown","Enter"]) input.dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
   check("template search, preview and Enter", selected === library[1] && !!d.querySelector("article h2") && d.querySelectorAll(".tpl-list button").length === 3);
   d.close();
+}
+
+export async function templateVaultSelftest(check, ctx) {
+  const name = "Starter " + Date.now();
+  const starter = startNotebook(ctx, "");
+  starter.querySelector("input").value = name;
+  starter.querySelectorAll(".tpl-list button")[1].click();
+  check("starter previews sub-notebooks", starter.querySelectorAll("strong").length === 2);
+  await starter.querySelector(".tpl-primary").onclick();
+  const notes = () => ctx.S.notes.filter(n => n.folder.startsWith(name + "/"));
+  check("starter creates tagged notes", notes().length === 2 && notes().every(n => n.tags.length && n.excerpt));
+  const duplicate = startNotebook(ctx, "");
+  duplicate.querySelector("input").value = name;
+  await duplicate.querySelector(".tpl-primary").onclick();
+  check("duplicate starter rejected", duplicate.open && !!duplicate.querySelector("[role=alert]").textContent);
+  duplicate.close();
+
+  const id = await api.create(folder, name);
+  await api.write(id, "Before{{cursor}}After {{prompt:Subject}}");
+  await ctx.refreshAll();
+  await ctx.newNote();
+  const dialog = await choose(ctx, false);
+  const input = dialog.querySelector("input");
+  input.value = name;
+  input.dispatchEvent(new Event("input"));
+  const applying = dialog.querySelector(".tpl-primary").onclick();
+  const prompt = document.querySelector(".tpl-small[open]");
+  prompt.querySelector("input").value = "<tag>";
+  prompt.querySelector(".tpl-primary").click();
+  await applying;
+  check("custom template prompts and positions caret", ctx.editor.getDoc() === "BeforeAfter &lt;tag\\>" &&
+    ctx.editor.view.state.selection.main.head === 6);
 }
