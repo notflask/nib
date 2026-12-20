@@ -1,3 +1,4 @@
+import * as org from "./organize.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
@@ -71,6 +72,7 @@ function relTime(ms) {
 }
 
 function inNav(n, nav) {
+  if (!org.includesFolder(n.folder)) return false;
   if (nav === "trash") return n.trashed;
   if (n.trashed) return false;
   if (nav === "all") return true;
@@ -120,7 +122,7 @@ const joinFolder = (parent, name) => parent ? parent + "/" + name : name;
 function compareFolders(a, b) {
   const left = a.split("/"), right = b.split("/");
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (left[i] !== right[i]) return left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+    if (left[i] !== right[i]) return org.rank(left.slice(0,i+1).join("/")) - org.rank(right.slice(0,i+1).join("/")) || left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
   }
   return left.length - right.length;
 }
@@ -140,6 +142,7 @@ async function changeFolder(from, to) {
     return;
   }
   if (from) {
+    await org.renamed(from, to);
     renameNotebookIcons(from, to);
     for (const key of Object.keys(S.fold)) {
       if (!key.startsWith("nb:") || !within(key.slice(3), from)) continue;
@@ -187,7 +190,7 @@ function renameNotebook(anchor, folder) {
 function createItems(anchor, folder) {
   const prompt = parent => notebookPrompt(anchor, parent);
   return [
-    { shortcut: "book", label: "New notebook", icon: icon("plus"), run: () => prompt("") },
+    { shortcut: "book", label: "New notebook", icon: icon("plus"), run: () => prompt(org.workspace) },
     { label: "New sub-notebook", icon: icon("notebook"), run: () => {
       if (folder) prompt(folder);
       else if (S.folders.length) showMenu(anchor, [{ head: "Choose parent notebook" }, ...folderChoices(prompt)]);
@@ -199,6 +202,7 @@ function createItems(anchor, folder) {
 function manageItems(anchor, folder) {
   return [
     ...createItems(anchor, folder),
+    ...org.bookItems(folder),
     { label: IMPORT_TEXT.command, icon: icon("folder"), run: () => openImport(S.folders, folder, () => syncExternal(true)) },
     { sep: true },
     { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
@@ -216,10 +220,11 @@ function manageItems(anchor, folder) {
 
 function wireNotebookDrag() {
   let drag, over;
-  function highlight(row) {
+  function highlight(row, edge) {
+    if (over) delete over.dataset.edge;
     over?.classList.remove("drop-target");
     over = row;
-    over?.classList.add("drop-target");
+    if (edge) row.dataset.edge = edge; else over?.classList.add("drop-target");
   }
   document.addEventListener("dragstart", e => {
     const row = e.target.closest('#nav [draggable="true"], #rows [draggable="true"]');
@@ -235,7 +240,7 @@ function wireNotebookDrag() {
     if (!row || (drag.folder && within(row.dataset.nav.slice(3), drag.folder))) return highlight(null);
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    highlight(row);
+    highlight(row, org.edge(drag.folder, row, e.clientY));
   });
   $("nav").addEventListener("dragleave", e => {
     if (!over?.contains(e.relatedTarget)) highlight(null);
@@ -246,7 +251,9 @@ function wireNotebookDrag() {
     e.preventDefault();
     const parent = target.dataset.nav.slice(3);
     if (drag.folder && within(parent, drag.folder)) return;
-    if (drag.folder) changeFolder(drag.folder, joinFolder(parent, leaf(drag.folder)));
+    const edge = org.edge(drag.folder, target, e.clientY);
+    if (edge) org.reorder(drag.folder, parent, edge);
+    else if (drag.folder) changeFolder(drag.folder, joinFolder(parent, leaf(drag.folder)));
     else moveTo(parent, drag.id);
     highlight(null);
     drag = null;
@@ -289,14 +296,14 @@ function notebookTree() {
     for (let f = n.folder; f; f = parentOf(f)) counts.set(f, (counts.get(f) || 0) + 1);
   }
   const parents = new Set(S.folders.map(parentOf));
-  return S.folders.map(folder => ({
-    folder, name: leaf(folder), indent: folder.split("/").length - 1,
+  return S.folders.filter(org.includesFolder).map(folder => ({
+    folder, name: leaf(folder), indent: folder.split("/").length - (org.workspace || ".").split("/").length,
     count: counts.get(folder) || 0, branch: parents.has(folder),
   }));
 }
 
 function hiddenByFold(folder) {
-  for (let f = parentOf(folder); f; f = parentOf(f)) if (S.fold["nb:" + f]) return true;
+  for (let f = parentOf(folder); f && org.includesFolder(f); f = parentOf(f)) if (S.fold["nb:" + f]) return true;
   return false;
 }
 
@@ -304,7 +311,7 @@ function hiddenByFold(folder) {
 function vaultTags() {
   const counts = new Map();
   for (const n of S.notes) {
-    if (n.trashed) continue;
+    if (!inNav(n, "all")) continue;
     for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
   }
   return [...counts]
@@ -314,8 +321,8 @@ function vaultTags() {
 function renderNav() {
   const c = settings.get();
   $("nav").dataset.density = c.sidebarDensity;
-  const live = S.notes.filter((n) => !n.trashed);
-  const trash = S.notes.length - live.length;
+  const live = S.notes.filter(n => inNav(n, "all"));
+  const trash = S.notes.filter(n => inNav(n, "trash")).length;
   let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
   if (c.showTemplates) h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
   if (c.showPinned) h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
@@ -347,6 +354,7 @@ function renderNav() {
   }
   if (c.showTrash) h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
   $("nav").innerHTML = h;
+  org.chip();
 }
 
 // ── Note list ─────────────────────────────────────────────
@@ -604,6 +612,7 @@ function showEmpty(on) {
 
 async function refreshAll() {
   [S.notes, S.folders] = await Promise.all([api.list(""), api.folders()]);
+  await org.load(S.folders);
   S.folders.sort(compareFolders);
   S.titles = S.notes.filter((n) => !n.trashed).map((n) => n.title).sort((a, b) => a.localeCompare(b));
   S.titleLower = new Set(S.titles.map((t) => t.toLowerCase()));
@@ -756,7 +765,7 @@ async function pickNav(key) {
 
 async function newNote() {
   await flush();
-  const folder = S.nav.startsWith("nb:") ? S.nav.slice(3) : "";
+  const folder = S.nav.startsWith("nb:") ? S.nav.slice(3) : org.workspace;
   const id = await api.create(folder, null);
   if (!S.nav.startsWith("nb:")) S.nav = "all";
   S.query = "";
@@ -981,6 +990,7 @@ function paletteItems(q, notesOnly = false) {
   const commands = [
     { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
+    ...org.commands(),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
@@ -1012,7 +1022,7 @@ function paletteItems(q, notesOnly = false) {
     .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
 
   const notes = S.notes
-    .filter((n) => !n.trashed && fuzzyMatch(n.title, trimmed).ok)
+    .filter((n) => inNav(n, "all") && fuzzyMatch(n.title, trimmed).ok)
     .sort((a, b) => b.modified - a.modified)
     .slice(0, trimmed ? 25 : 12)
     .map((n) => ({
@@ -2091,6 +2101,7 @@ function navigationKey(e) {
 }
 
 function wire() {
+  org.wire({ state: S, compare: compareFolders, render: renderNav, pick: pickNav, menu: showMenu, report: setState, refresh: () => syncExternal(true) });
   wireNotebookDrag();
   $("sort-chip").onclick = sortMenu;
   $("nav").addEventListener("contextmenu", (e) => {
@@ -2143,6 +2154,7 @@ function wire() {
     if (!m) return;
     showMenu(b, [
       ...noteItems(m),
+      ...org.noteItems(id),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
       !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
@@ -2448,6 +2460,7 @@ async function boot() {
   settings.applyCss();
   scheme.addEventListener("change", () => { applyAppearance(); requestAnimationFrame(renderPluginSections); });
   applyAppearance();
+  if (org.isDraft()) return org.editDraft();
 
   $("btn-sidebar").innerHTML = icon("sidebar");
   $("btn-sidebar-open").innerHTML = icon("sidebar");
