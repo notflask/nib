@@ -23,7 +23,7 @@ pub struct Config {
     read_only: bool,
     agents: HashMap<String, Permission>,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Settings {
     token: String,
     port: u16,
@@ -87,7 +87,7 @@ pub struct Entry {
 struct Log {
     entries: VecDeque<Entry>,
     seen: HashMap<String, u64>,
-    sessions: HashMap<String, String>,
+    sessions: HashMap<String, (String, u64)>,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -110,7 +110,7 @@ fn display(name: &str) -> String {
         "antigravity" | "agy" | "gemini-cli" => "Antigravity",
         "cursor" => "Cursor",
         "" => "agent",
-        _ => name,
+        _ => return name.chars().take(128).collect(),
     }
     .into()
 }
@@ -402,10 +402,14 @@ fn handle(
         }
         let p = &r["params"];
         let method = r["method"].as_str().unwrap_or_default();
+        let at = now();
         let mut agent = l
             .sessions
-            .get(session)
-            .cloned()
+            .get_mut(session)
+            .map(|(name, last)| {
+                *last = at;
+                name.clone()
+            })
             .unwrap_or_else(|| display(ua));
         if method == "initialize" {
             agent = display(
@@ -417,12 +421,18 @@ fn handle(
             let Ok(key) = random() else {
                 return error(id, -32603, "Session unavailable");
             };
-            l.sessions.insert(key.clone(), agent.clone());
+            l.sessions
+                .retain(|_, (_, last)| at.saturating_sub(*last) < 86_400_000);
+            if l.sessions.len() >= 1024 {
+                return error(id, -32000, "Session limit reached");
+            }
+            l.sessions.insert(key.clone(), (agent.clone(), at));
             reply.session = Some(key);
         }
-        let at = now();
         l.seen.retain(|_, t| at.saturating_sub(*t) < 300_000);
-        l.seen.insert(agent.clone(), at);
+        if l.seen.len() < 1024 || l.seen.contains_key(&agent) {
+            l.seen.insert(agent.clone(), at);
+        }
         if r.get("id").is_none() {
             return V::Null;
         }
@@ -434,6 +444,13 @@ fn handle(
             "tools/list" => tools(),
             "tools/call" => {
                 let name = p["name"].as_str().unwrap_or_default();
+                if !tools()["tools"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|t| t["name"] == name))
+                    || p.get("arguments").is_some_and(|a| !a.is_object())
+                {
+                    return error(id, -32602, "Invalid tool or arguments");
+                }
                 let action = match name {
                     "read_note" => "read",
                     "search_notes" => "search",
@@ -451,7 +468,7 @@ fn handle(
                         .iter()
                         .any(|(n, a)| display(n) == agent && !a.write);
                 let mut entry = Entry {
-                    id: l.entries.front().map_or(1, |e| e.id + 1),
+                    id: l.entries.front().map_or(1, |e| e.id.wrapping_add(1)),
                     agent,
                     at,
                     action,
@@ -490,53 +507,131 @@ pub struct Server {
     running: bool,
 }
 fn authorized(value: &str, token: &str) -> bool {
-    value.strip_prefix("Bearer ") == Some(token)
+    use subtle::ConstantTimeEq;
+    value
+        .strip_prefix("Bearer ")
+        .is_some_and(|s| bool::from(s.as_bytes().ct_eq(token.as_bytes())))
+}
+
+const MAX_BODY: usize = 16 * 1024 * 1024;
+fn request(
+    stream: &mut TcpStream,
+    s: &Settings,
+) -> std::result::Result<(Vec<u8>, String, String), u16> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut read = |buf: &mut [u8]| {
+        stream
+            .set_read_timeout(Some(
+                deadline.saturating_duration_since(std::time::Instant::now()),
+            ))
+            .map_err(|_| 408u16)?;
+        match stream.read(buf) {
+            Ok(0) => Err(400u16),
+            Ok(n) => Ok(n),
+            Err(_) => Err(408u16),
+        }
+    };
+    let mut buf = [0; 16384];
+    let mut used = 0;
+    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut req = httparse::Request::new(&mut headers);
+    loop {
+        if used == buf.len() {
+            return Err(431);
+        }
+        let old = used;
+        used += read(&mut buf[used..])?;
+        if buf[old.saturating_sub(3)..used]
+            .windows(4)
+            .any(|w| w == b"\r\n\r\n")
+        {
+            break;
+        }
+    }
+    let httparse::Status::Complete(start) = req.parse(&buf[..used]).map_err(|_| 400u16)? else {
+        return Err(400);
+    };
+    if req.path != Some("/mcp") {
+        return Err(404);
+    }
+    if req.method != Some("POST") {
+        return Err(405);
+    }
+    let header = |key: &str| {
+        let mut values = req
+            .headers
+            .iter()
+            .filter(|h| h.name.eq_ignore_ascii_case(key));
+        let v = values
+            .next()
+            .map(|h| std::str::from_utf8(h.value))
+            .transpose()
+            .map_err(|_| 400u16)?;
+        if values.next().is_some() {
+            return Err(400u16);
+        }
+        Ok(v)
+    };
+    let host = header("Host")?.ok_or(400u16)?;
+    if !(host == format!("127.0.0.1:{}", s.port) || host == format!("localhost:{}", s.port))
+        || header("Origin")?.is_some()
+    {
+        return Err(403);
+    }
+    if !authorized(header("Authorization")?.unwrap_or_default(), &s.token) {
+        return Err(401);
+    }
+    if header("Transfer-Encoding")?.is_some() {
+        return Err(400);
+    }
+    let len = header("Content-Length")?
+        .ok_or(411u16)?
+        .parse::<usize>()
+        .map_err(|_| 400u16)?;
+    if len > MAX_BODY {
+        return Err(413);
+    }
+    let mut data = buf[start..used].to_vec();
+    if data.len() > len {
+        return Err(400);
+    }
+    let mut pos = data.len();
+    data.resize(len, 0);
+    while pos < len {
+        pos += read(&mut data[pos..])?
+    }
+    Ok((
+        data,
+        header("Mcp-Session-Id")?.unwrap_or_default().into(),
+        header("User-Agent")?.unwrap_or_default().into(),
+    ))
 }
 fn serve(
     state: &Server,
     app_state: &App,
-    mut req: tiny_http::Request,
+    mut stream: TcpStream,
     emit: impl FnOnce(bool, Entry),
 ) -> Result<()> {
-    use tiny_http::Response;
-
-    let header = |key: &'static str| {
-        req.headers()
-            .iter()
-            .find(|h| h.field.equiv(key))
-            .map(|h| h.value.as_str().to_owned())
-            .unwrap_or_default()
-    };
-    let token = state
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(err)?;
+    let settings = state
         .settings
         .lock()
         .map_err(err)?
         .as_ref()
         .map_err(Clone::clone)?
-        .token
         .clone();
-    let status = if req.url() != "/mcp" {
-        404
-    } else if req.method() != &tiny_http::Method::Post {
-        405
-    } else if !authorized(&header("Authorization"), &token) {
-        401
-    } else {
-        200
+    let (data, sid, ua) = match request(&mut stream, &settings) {
+        Ok(r) => r,
+        Err(code) => {
+            return write!(
+                stream,
+                "HTTP/1.1 {code} Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+            )
+            .map_err(err)
+        }
     };
-    if status != 200 {
-        return req.respond(Response::empty(status)).map_err(err);
-    }
-    let sid = header("Mcp-Session-Id");
-    let ua = header("User-Agent");
-    let mut data = vec![];
-    req.as_reader()
-        .take(16_777_217)
-        .read_to_end(&mut data)
-        .map_err(err)?;
-    if data.len() > 16_777_216 {
-        return req.respond(Response::empty(413)).map_err(err);
-    }
     let reply = {
         let mut vault = app_state.vault.lock().map_err(err)?;
         let settings = state.settings.lock().map_err(err)?;
@@ -553,29 +648,25 @@ fn serve(
     if let Some(e) = reply.entry {
         emit(reply.changed, e)
     }
-    let Some(body) = reply.body else {
-        return req.respond(Response::empty(202)).map_err(err);
+    let status = if reply.body.is_some() {
+        "200 OK"
+    } else {
+        "202 Accepted"
     };
-    let mut response = Response::from_string(body.to_string())
-        .with_chunked_threshold(usize::MAX)
-        .with_header(
-            tiny_http::Header::from_bytes("Content-Type", "application/json")
-                .map_err(|_| "Invalid header")?,
-        );
-    if let Some(key) = reply.session {
-        response.add_header(
-            tiny_http::Header::from_bytes("Mcp-Session-Id", key).map_err(|_| "Invalid session")?,
-        )
-    }
-    req.respond(response).map_err(err)
+    let body = reply.body.map(|b| b.to_string()).unwrap_or_default();
+    let session = reply
+        .session
+        .map(|s| format!("Mcp-Session-Id: {s}\r\n"))
+        .unwrap_or_default();
+    write!(stream,"HTTP/1.1 {status}\r\nConnection: close\r\n{session}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).map_err(err)
 }
-fn bind(s: &mut Settings) -> Result<tiny_http::Server> {
+fn bind(s: &mut Settings) -> Result<TcpListener> {
     let listener = TcpListener::bind(("127.0.0.1", s.port))
         .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
         .map_err(err)?;
     s.port = listener.local_addr().map_err(err)?.port();
     s.save()?;
-    tiny_http::Server::from_listener(listener, None).map_err(err)
+    Ok(listener)
 }
 pub fn start(app: AppHandle) {
     let mut settings = Settings::load();
@@ -590,21 +681,30 @@ pub fn start(app: AppHandle) {
     });
     if let Some(http) = http {
         std::thread::spawn(move || {
-            for req in http.incoming_requests() {
-                let result = serve(
-                    &app.state::<Server>(),
-                    &app.state::<App>(),
-                    req,
-                    |changed, e| {
-                        if changed {
-                            let _ = app.emit("vault-changed", ());
-                        }
-                        let _ = app.emit("agent-activity", e);
-                    },
-                );
-                if let Err(e) = result {
-                    eprintln!("MCP: {e}")
+            let slots = std::sync::Arc::new(());
+            for req in http.incoming().flatten() {
+                if std::sync::Arc::strong_count(&slots) > 16 {
+                    continue;
                 }
+                let slot = slots.clone();
+                let app = app.clone();
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let _slot = slot;
+                    let result = serve(
+                        &app.state::<Server>(),
+                        &app.state::<App>(),
+                        req,
+                        |changed, e| {
+                            if changed {
+                                let _ = app.emit("vault-changed", ());
+                            }
+                            let _ = app.emit("agent-activity", e);
+                        },
+                    );
+                    if let Err(e) = result {
+                        eprintln!("MCP: {e}")
+                    }
+                });
             }
         });
     }
@@ -706,8 +806,20 @@ pub fn stdio() -> Result<()> {
     let mut sid = String::new();
     let mut vault = None;
     let mut proxied = false;
-    for line in io::stdin().lock().lines() {
-        let line = line.map_err(err)?;
+    let mut stdin = io::stdin().lock();
+    loop {
+        let mut line = String::new();
+        let n = stdin
+            .by_ref()
+            .take(MAX_BODY as u64 + 1)
+            .read_line(&mut line)
+            .map_err(err)?;
+        if n == 0 {
+            break;
+        }
+        if n > MAX_BODY {
+            return Err("Request too large".into());
+        }
         if line.trim().is_empty() {
             continue;
         }
@@ -1020,6 +1132,36 @@ mod tests {
         }
     }
     #[test]
+    fn unknown_tool_is_invalid_params() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(d.path()).unwrap();
+        let r = handle(
+            &mut v,
+            &settings(),
+            &mut Log::default(),
+            call("unknown", json!({})).as_bytes(),
+            "",
+            "",
+        );
+        assert_eq!(r.body.unwrap()["error"]["code"], -32602);
+        assert!(r.entry.is_none());
+    }
+    #[test]
+    fn rejects_unsafe_http() {
+        let s = settings();
+        for (host, extra, len, code) in [
+            ("evil", "", 0, 403),
+            ("127.0.0.1", "Origin: null\r\n", 0, 403),
+            ("localhost", "Host: evil\r\n", 0, 400),
+            ("localhost", "", MAX_BODY + 1, 413),
+        ] {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+            write!(c,"POST /mcp HTTP/1.1\r\nHost: {host}:{}\r\n{extra}Authorization: Bearer {}\r\nContent-Length: {len}\r\n\r\n",s.port,s.token).unwrap();
+            assert_eq!(request(&mut l.accept().unwrap().0, &s).unwrap_err(), code);
+        }
+    }
+    #[test]
     fn loopback() {
         let dir = tempfile::tempdir().unwrap();
         let app = App {
@@ -1031,14 +1173,14 @@ mod tests {
         let mut remote = settings();
         remote.token = s.token.clone();
         remote.port = s.port;
-        let http = tiny_http::Server::from_listener(listener, None).unwrap();
+        let http = listener;
         let thread = std::thread::spawn(move || {
             let server = Server {
                 settings: Mutex::new(Ok(remote)),
                 running: true,
                 log: Mutex::default(),
             };
-            for req in http.incoming_requests().take(5) {
+            for req in http.incoming().flatten().take(5) {
                 serve(&server, &app, req, |_, e| assert_eq!(e.agent, "Codex")).unwrap()
             }
         });
