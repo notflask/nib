@@ -152,8 +152,7 @@ async function doReload() {
 }
 
 export async function setState(id, enabled, granted, expectedHash) {
-  await invoke("plugins_set_state", { id, enabled, granted, expectedHash: expectedHash ?? null });
-  await reload();
+  try { await invoke("plugins_set_state", { id, enabled, granted, expectedHash: expectedHash ?? null }); } finally { await reload(); }
 }
 
 /** host: object with listNotes, searchNotes, readNote, createNote, appendNote, updateNote, moveNote, trashNote, setTags, toast, confirm */

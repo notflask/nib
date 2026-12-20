@@ -376,9 +376,11 @@ async function openNote(id, { push = true } = {}) {
   const seq = ++openSeq;
   await flush();
   if (seq !== openSeq) return;
+  if (S.dirty) { setState("Save failed. Staying on this note so nothing is lost"); return; }
   const o = await api.read(id);
   if (seq !== openSeq) return; // a newer open won
   S.current = id;
+  S.base = o.body;
   S.dirty = false;
   $("title").value = o.meta.title;
   upsert(o.meta);
@@ -400,6 +402,29 @@ async function openNote(id, { push = true } = {}) {
   $("scroller").scrollTop = 0;
 }
 
+// The file changed outside the editor while there is unsaved text: keep the typed text as its own note,
+// then show what is on disk. Anything typed while this runs stays in the editor.
+async function recoverConflict(id) {
+  const cur = byId(id);
+  const title = `${(cur?.title || "Untitled").slice(0, 90)} (conflict)`;
+  let text = editor.getDoc();
+  const copy = await api.create(cur?.folder || "", title);
+  await api.write(copy, text);
+  if (editor.getDoc() !== text) { text = editor.getDoc(); await api.write(copy, text); }
+  await api.rescan(null); // pull the disk version into the vault
+  await refreshAll();
+  if (S.current !== id) return;
+  if (editor.getDoc() !== text) { S.dirty = true; setState("Changed elsewhere. Your earlier text is in a “(conflict)” note"); return; }
+  const m = byId(id);
+  if (!m || m.trashed) { S.dirty = false; await showFirstOrEmpty(); setState("This note was removed elsewhere. Your text is in a “(conflict)” note"); return; }
+  const o = await api.read(id);
+  S.dirty = false; S.base = o.body;
+  S.patching = true; editor.patchDoc(o.body); S.patching = false;
+  if (S.mode !== "source") previewNow();
+  renderMeta(o.meta); renderBacklinks(o.backlinks);
+  setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
+}
+
 function flush() {
   clearTimeout(S.timer);
   S.saving = S.saving.then(async () => {
@@ -409,26 +434,14 @@ function flush() {
     S.dirty = false;
     try {
       upsert(await api.write(id, body));
+      if (S.current === id) S.base = body;
       setState("Saved");
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
       console.error(e);
       if (/conflict/i.test(String(e)) && S.current === id) {
-        // The file changed on disk while we were typing: keep the typed text as its own note, then show the disk version.
-        try {
-          const cur = byId(id);
-          const copy = await api.create(cur?.folder || "", `${cur?.title || "Untitled"} (conflict)`);
-          await api.write(copy, body);
-          S.dirty = false;
-          await api.rescan(null); // pull the disk version into the vault
-          await refreshAll();
-          const o = await api.read(id);
-          S.patching = true; editor.patchDoc(o.body); S.patching = false;
-          renderMeta(o.meta); renderBacklinks(o.backlinks);
-          setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
-          return;
-        } catch (x) { console.error(x); }
+        try { await recoverConflict(id); return; } catch (x) { console.error(x); }
       }
       S.dirty = true;
       setState("Save failed");
@@ -884,7 +897,7 @@ function wireHotkeys() {
     e.preventDefault(); e.stopPropagation();
     if (e.key === "Escape") return stop();
     const combo = comboOf(e);
-    if (!combo) { if (!["Meta", "Control", "Shift", "Alt"].includes(e.key)) { HK.error = "Include ⌘, ⌃ or ⌥ so it does not clash with typing."; renderSettings(); } return; }
+    if (!combo) { if (!["Meta", "Control", "Shift", "Alt"].includes(e.key)) { HK.error = `Include ${isMac ? "⌘ or ⌃" : "Ctrl"} so it does not clash with typing.`; renderSettings(); } return; }
     if ([...RESERVED].some((r) => r.toLowerCase() === combo.toLowerCase())) { HK.error = "Reserved for copy, paste and system actions."; renderSettings(); return; }
     const clash = ACTIONS.find((x) => x.id !== HK.recording && keysOf(x).toLowerCase() === combo.toLowerCase());
     if (clash) { HK.error = `Already used by “${clash.label}”.`; renderSettings(); return; }
@@ -1117,16 +1130,28 @@ function wire() {
 // ── Boot ──────────────────────────────────────────────────
 // Pick up changes made outside the editor (agents, other apps).
 let syncing = false;
-async function syncExternal() {
-  if (P.open || syncing || document.hidden) return;
+async function syncExternal(force = false) {
+  if (syncing || (!force && (P.open || document.hidden))) return;
   syncing = true;
-  try { await syncExternal1(); } finally { syncing = false; }
+  try { await syncExternal1(force); } finally { syncing = false; }
 }
-async function syncExternal1() {
+async function syncExternal1(force) {
   const changed = await api.rescan(S.dirty ? S.current : null).catch(() => []);
-  if (!changed.length) return;
+  if (!changed.length && !force) return;
   await refreshAll();
   const cur = S.current != null ? byId(S.current) : null;
+  // in-app writers (agents, plugins) keep the vault in step, so a rescan sees nothing: compare with what the editor loaded
+  if (force && cur && !cur.trashed) {
+    const o = await api.read(cur.id);
+    if (S.current !== cur.id) return;
+    if (S.dirty) { if (o.body !== S.base) await recoverConflict(cur.id); return; }
+    if (o.body !== editor.getDoc()) {
+      S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
+      if (S.mode !== "source") previewNow();
+      renderMeta(o.meta); renderBacklinks(o.backlinks);
+    }
+    return;
+  }
   if (cur && cur.trashed && S.nav !== "trash") await showFirstOrEmpty();
   else if (cur && changed.includes(cur.id) && !S.dirty) {
     const o = await api.read(cur.id);
@@ -1158,8 +1183,8 @@ const pluginHost = {
     const m = byId(id);
     return { id, title: m?.title, folder: m?.folder, tags: m?.tags };
   },
-  appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(); },
-  updateNote: async (id, body) => { await api.write(id, body); await syncExternal(); },
+  appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(true); },
+  updateNote: async (id, body) => { await api.write(id, body); await syncExternal(true); },
   moveNote: async (id, folder) => { await api.moveNote(id, folder); await refreshAll(); },
   trashNote: async (id) => { await api.trash(id); await refreshAll(); },
   setTags: async (id, tags) => { upsert(await api.setTags(id, tags)); await refreshAll(); },
@@ -1194,7 +1219,7 @@ async function boot() {
   if (flags.codetheme) settings.set({ codeTheme: flags.codetheme });
   try { if (flags.set) settings.set(JSON.parse(flags.set)); } catch {}
   settings.applyCss();
-  scheme.addEventListener("change", applyAppearance);
+  scheme.addEventListener("change", () => { applyAppearance(); requestAnimationFrame(renderPluginSections); });
   applyAppearance();
 
   $("btn-sidebar").innerHTML = icon("sidebar");
@@ -1252,7 +1277,7 @@ async function boot() {
   wireSettings();
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
-  initAgents({ openNote: (id) => openNote(id), onChanged: syncExternal, openSettings: () => { PREF.cat = "agents"; openSettings(); } });
+  initAgents({ openNote: (id) => openNote(id), onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
@@ -1408,6 +1433,16 @@ async function selftest() {
     const denied = await plg.setState("word-count", true, []).then(() => plg.pluginCommands().length === 0 || true);
     await plg.setState("word-count", false, []); await sleep(200);
     check("disabling removes its commands and sections", plg.pluginCommands().length === 0 && !document.querySelector("iframe.plg-sec"));
+  }
+  const aprobe = S.notes.find((n) => n.title === "Agent probe");
+  if (aprobe) { // an agent edits the open note through MCP while it is open
+    await openNote(aprobe.id); await sleep(200);
+    log("AGENT-READY"); await sleep(5000);
+    check("agent edit of the open note shows up in the editor", editor.getDoc().includes("AGENT-WROTE"));
+    editor.focus(); editor.insert("typed after "); clearTimeout(S.timer);
+    log("AGENT2-READY"); await sleep(5000);
+    await flush(); await sleep(800);
+    check("agent edit during typing is not overwritten", S.notes.some((n) => /^Agent probe \(conflict\)$/.test(n.title)) && editor.getDoc().includes("AGENT-AGAIN"));
   }
   const probe = S.notes.find((n) => n.title === "Conflict probe");
   if (probe) { // an outside program edits the file while we have unsaved text
