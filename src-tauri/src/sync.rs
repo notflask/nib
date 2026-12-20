@@ -783,6 +783,16 @@ fn run_once(root: &Path) -> Res<Report> {
     rep
 }
 
+/// Whether Drive sync is switched on globally (used once to migrate the vault registry).
+pub fn is_enabled() -> bool {
+    let c = load_config();
+    c.enabled && !c.refresh_token.is_empty()
+}
+
+pub fn force_now() {
+    FORCE.store(true, Ordering::SeqCst);
+}
+
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last: Option<Instant> = None;
@@ -805,6 +815,10 @@ pub fn start(app: AppHandle) {
                 r
             };
             let Some(root) = root else { continue };
+            if !crate::vaults::sync_on(&root) {
+                status_update(|s| if s.state != "local" { s.state = "local".into() });
+                continue;
+            }
             status_update(|s| s.state = "syncing".into());
             match run_once(&root) {
                 Ok(r) => status_update(|s| {
@@ -833,8 +847,9 @@ fn only_main(w: &Window) -> Res<()> {
 }
 
 #[tauri::command]
-pub fn sync_status(window: Window) -> Res<Value> {
+pub fn sync_status(window: Window, app: State<crate::App>) -> Res<Value> {
     only_main(&window)?;
+    let vault_sync = app.vault.lock().map(|v| crate::vaults::sync_on(&v.root)).unwrap_or(false);
     let c = load_config();
     let s = lock(&STATUS).clone().unwrap_or_else(|| Status { state: "off".into(), ..Default::default() });
     Ok(json!({
@@ -844,6 +859,7 @@ pub fn sync_status(window: Window) -> Res<Value> {
         "connected": !c.refresh_token.is_empty(),
         "connecting": CONNECTING.load(Ordering::SeqCst),
         "enabled": c.enabled,
+        "vaultSync": vault_sync,
         "interval": c.interval(),
         "email": c.email,
         "name": c.name,

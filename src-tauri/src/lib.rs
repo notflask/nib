@@ -18,6 +18,7 @@ mod tray;
 mod plugins;
 mod md;
 mod vault;
+mod vaults;
 mod links;
 mod sync;
 
@@ -349,6 +350,7 @@ pub fn run() {
         eprintln!("cannot open vault {}: {e}", root.display());
         std::process::exit(1);
     });
+    vaults::migrate(&root, sync::is_enabled());
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -378,7 +380,7 @@ pub fn run() {
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
             vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
-            rescan, sync::sync_status, sync::sync_set, sync::sync_now, sync::config_read, sync::config_write, sync::sync_connect, sync::sync_disconnect, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
+            rescan, sync::sync_status, sync::sync_set, sync::sync_now, sync::config_read, sync::config_write, sync::sync_connect, sync::sync_disconnect, vaults::vaults_list, vaults::vault_switch, vaults::vault_create, vaults::vault_set_sync, vaults::vault_rename, vaults::vault_forget, vaults::vault_new_window, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
             github_snippet::fetch_github_snippet,
             agent_activity::template_body,
             note_links::take_note_link,

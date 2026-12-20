@@ -34,7 +34,7 @@ export function startConfigSync(settings, onApplied = () => {}) {
     busy = true;
     try {
       const st = await invoke("sync_status");
-      if (!st.connected || !st.enabled) return;
+      if (!st.connected || !st.enabled || !st.vaultSync) return;
       const meta = readMeta();
       const cur = await snapshot(), h = hash(cur);
       let remote = null;

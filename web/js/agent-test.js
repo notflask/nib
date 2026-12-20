@@ -14,7 +14,7 @@ export async function agentTest({check, editor, note, noteRow, navRow, dragOnto,
   div.innerHTML = feed({connected:[],activity:events}, () => "", String, () => "");
   check("feed shows newest first and all 200", div.querySelectorAll("button").length === 200 && div.firstElementChild.dataset.event === "200");
   togglePanel(true);
-  check("activity panel focuses close", document.activeElement.id === "agents-close");
+  check("activity panel opens inline under its button", !document.getElementById("agents-panel").hidden && document.getElementById("agents-btn").getAttribute("aria-expanded") === "true");
   document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}));
   check("activity panel Escape restores focus", document.getElementById("agents-panel").hidden && document.activeElement.id === "agents-btn");
   const html = await agentsPageHtml();

@@ -45,15 +45,13 @@ function renderBar() {
   if (!b) return;
   b.dataset.live = n > 0;
   b.setAttribute("aria-expanded", A.panelOpen);
-  b.innerHTML = `<span class="ag-stack">${A.connected.slice(0, 3).map((c) => agentGlyph(c.agent, 20)).join("")}</span><span class="ag-text">${n ? txn(n, "{n} agent connected", "{n} agents connected") : tx("Agents")}</span>${icon("chevronDown", 16)}`;
+  b.innerHTML = `<span class="ag-stack">${n ? A.connected.slice(0, 3).map((c) => agentGlyph(c.agent, 20)).join("") : `<span class="ag-idle">${icon("bot", 20)}</span>`}</span><span class="ag-text">${n ? txn(n, "{n} agent connected", "{n} agents connected") : tx("Agents")}</span>${icon("chevronDown", 16)}`;
 }
 
 function renderPanel() {
   const p = $("agents-panel");
-  p.innerHTML = `<div class="ag-head"><span>${TEXT.activity}</span><button class="icon-btn" id="agents-close" aria-label="${TEXT.close}">${icon("close", 16)}</button></div>
-    <div class="ag-list" id="panel-feed">${activityHtml()}</div>
-    <button class="btn quiet" id="agents-setup">${TEXT.settings}</button>`;
-  $("agents-close").onclick = () => togglePanel(false);
+  p.innerHTML = `<div class="ag-list" id="panel-feed">${activityHtml()}</div>
+    <button class="ag-setup" id="agents-setup">${TEXT.settings}</button>`;
   const setup = $("agents-setup");
   if (setup) setup.onclick = () => { togglePanel(false); A.openSettings?.(); };
 }
@@ -62,7 +60,7 @@ export function togglePanel(open = !A.panelOpen) {
   A.panelOpen = open;
   const p = $("agents-panel");
   p.hidden = !open;
-  if (open) { renderPanel(); $("agents-close").focus(); }
+  if (open) renderPanel();
   else $("agents-btn").focus();
   renderBar();
 }
@@ -74,7 +72,6 @@ export async function initAgents({ openNote, onChanged, openSettings }) {
     const it = e.target.closest(".ag-item");
     if (it && it.dataset.id) { A.onOpen(Number(it.dataset.id)); togglePanel(false); }
   });
-  document.addEventListener("mousedown", (e) => { if (A.panelOpen && !e.target.closest("#agents-panel, #agents-btn")) togglePanel(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && A.panelOpen) { e.stopPropagation(); togglePanel(false); } }, true);
   try {
     let synced;

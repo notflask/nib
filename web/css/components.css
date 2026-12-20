@@ -404,7 +404,7 @@
 .dot { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 1.6px solid var(--hue); background: color-mix(in srgb, var(--hue) 20%, transparent); }
 
 /* ── Agents: footer button, activity panel, settings ──── */
-.agents-wrap { position: relative; padding: 0 var(--s3); }
+.agents-wrap { position: relative; flex: none; padding: 0 var(--s3); border-top: 1px solid var(--hairline); }
 .agents-btn { width: 100%; height: 34px; padding: 0 var(--s2) 0 var(--s3); display: flex; align-items: center; gap: var(--s2); border-radius: var(--r-md); color: var(--ink-soft); font-size: var(--fs-body); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
 .agents-btn:hover { background: var(--hover); color: var(--ink); }
 .agents-btn .ag-text { flex: 1; text-align: left; }
@@ -417,9 +417,10 @@
 .ag-stack .ag-glyph + .ag-glyph { margin-left: -6px; }
 .ag-glyph { flex: none; display: inline-grid; place-items: center; border-radius: 30%; font-size: 12px; font-weight: var(--fw-semibold); color: oklch(0.38 0.1 var(--h)); background: oklch(0.9 0.06 var(--h)); box-shadow: 0 0 0 1.5px var(--raised-glass, var(--paper-c)); }
 :root[data-theme="dark"] .ag-glyph { color: oklch(0.86 0.09 var(--h)); background: oklch(0.34 0.07 var(--h)); }
-.agents-panel { position: absolute; left: var(--s3); right: var(--s3); bottom: calc(100% + var(--s1)); max-height: min(60vh, 420px); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); overflow: hidden; animation: pop-in var(--t-fast) var(--ease) backwards; transform-origin: bottom center; z-index: 20; }
+.agents-panel { display: flex; flex-direction: column; max-height: min(38vh, 280px); padding-bottom: var(--s2); }
 .agents-panel[hidden] { display: none; }
-.ag-head { display: flex; align-items: center; justify-content: space-between; padding: var(--s2) var(--s2) var(--s2) var(--s4); font-weight: var(--fw-semibold); }
+.ag-setup { align-self: flex-start; margin: var(--s1) var(--s3) 0; padding: var(--s1) var(--s2); border-radius: var(--r-md); color: var(--ink-faint); font-size: var(--fs-caption); }
+.ag-setup:hover { color: var(--ink); background: var(--hover); }
 .ag-list { overflow-y: auto; padding: 0 var(--s2) var(--s2); }
 .ag-item { width: 100%; display: flex; align-items: center; gap: var(--s3); padding: var(--s2); border-radius: var(--r-md); text-align: left; }
 .ag-item:not(:disabled):hover { background: var(--hover); }
@@ -522,10 +523,14 @@
 .nav > .sec-head:first-child { margin-top: var(--s1); }
 .nav .nav-gap { height: var(--s3); }
 .side-foot { height: 52px; border-top: 1px solid var(--hairline); padding: 0 var(--s4) 0 var(--s5); }
-.agents-wrap { padding: var(--s2) var(--s3); }
+.agents-wrap { padding: var(--s1) var(--s3) 0; }
 
 /* "Update Nib" pill in the sidebar footer: only shown when a newer version exists */
 .update-btn { margin-left: var(--s3); margin-right: auto; padding: 4px 12px; border: 0; border-radius: var(--r-pill, 999px); background: var(--accent); color: var(--on-accent, #fff); font: inherit; font-size: var(--fs-small, 12px); font-weight: var(--fw-semibold, 600); cursor: pointer; white-space: nowrap; transition: filter 120ms var(--ease); }
 .update-btn:hover { filter: brightness(1.1); }
 .update-btn:disabled { opacity: .7; cursor: default; }
 .update-btn[hidden] { display: none; }
+
+.ag-idle { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--ink-faint); }
+.agents-btn { padding-left: var(--s2); }
+.ag-setup { margin-left: var(--s2); }

@@ -12,6 +12,7 @@ import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, 
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { syncPage, TEXT as SYNC } from "./sync-ui.js";
 import { updatesPage, silentCheck, initUpdateButton } from "./updater-ui.js";
+import { vaultsPage, TEXT as VAULTS } from "./vaults-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
@@ -33,6 +34,7 @@ import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon, renameNotebookIcon
 import { editTheme } from "./theme-editor.js";
 import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
 import * as ext from "./extensions.js";
@@ -854,13 +856,26 @@ async function pickVault() {
   await flush();
   const p = await api.pickVault();
   if (!p) return null;
+  await afterVaultSwitch(p);
+  return p;
+}
+
+/** The backend already switched; reset everything that belongs to the previous vault. */
+function syncWindowTitle() {
+  const name = String(PREF.vault || "").split(/[\\/]/).filter(Boolean).pop();
+  const title = name ? `${name} – Nib` : "Nib";
+  document.title = title;
+  getCurrentWindow().setTitle(title).catch(() => {});
+}
+
+async function afterVaultSwitch(p) {
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
   PREF.vault = p;
   await refreshAgents();
   await refreshAll();
   await showFirstOrEmpty();
-  return p;
+  syncWindowTitle();
 }
 
 // While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
@@ -1030,6 +1045,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "sidebar", title: tx("Toggle sidebar"), keys: actionKeys("sidebar"), icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
+    { id: "vaults", title: VAULTS.title + "…", icon: "folder", run: () => { PREF.cat = "vaults"; localStorage.setItem("pref.cat", "vaults"); openSettings(); } },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
@@ -1398,6 +1414,7 @@ const CATS = [
   { id: "files", label: N("Files"), icon: "folder" },
   { id: "activity", get label() { return STATS.title; }, icon: "clock" },
   { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder" },
+  { id: "vaults", get label() { return VAULTS.title; }, icon: "folder" },
   { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
   { id: "agents", label: N("Agents"), icon: "bot" },
   { id: "plugins", label: N("Plugins"), icon: "puzzle" },
@@ -1672,6 +1689,7 @@ function renderSettings({ animate = false } = {}) {
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
   if (!q && PREF.cat === "sync") syncPage(body);
+  if (!q && PREF.cat === "vaults") vaultsPage(body, { ask: askText, pick: pickVault, switched: (p) => { closeSettings(); flush().then(() => afterVaultSwitch(p)); } });
   if (!q && PREF.cat === "about") updatesPage(body);
   body.classList.remove("enter");
   if (animate) { void body.offsetWidth; body.classList.add("enter"); }
@@ -2590,6 +2608,7 @@ async function boot() {
   try { if (flags.set) settings.set(JSON.parse(flags.set)); } catch {}
   await setLanguage(settings.get().language);
   setState("Saved");
+  api.vaultPath().then((p) => { PREF.vault = p; syncWindowTitle(); }).catch(() => {});
   if (flags.solidWindow) document.documentElement.classList.add("solid-window");
   if (flags.selftest) localStorage.setItem(OB_KEY, "1");
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });

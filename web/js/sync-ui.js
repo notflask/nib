@@ -34,6 +34,7 @@ export const TEXT = i18nObject("sync-ui", {
   saved: "Saved",
   folderHint: "Only notes (.md) and images are synced. Edits on both sides keep both versions; deletions move to the trash.",
   error: "Sync failed",
+  localVault: "This vault does not sync. Turn it on under Vaults.",
 });
 const T = TEXT;
 const INTERVALS = [[15, "s15"], [30, "s30"], [60, "m1"], [300, "m5"], [900, "m15"]];
@@ -70,6 +71,7 @@ function note(text) {
 }
 
 function summary(s) {
+  if (s.state === "local") return T.localVault;
   if (s.state === "syncing") return T.syncing;
   if (s.state === "error") return s.lastError || T.error;
   if (!s.lastSync) return s.state === "off" ? T.off : T.never;
