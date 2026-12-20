@@ -249,12 +249,12 @@ fn notebook(root: &Path, folder: &str) -> io::Result<PathBuf> {
     let mut dir = root.to_owned();
     if !folder.is_empty() {
         for part in folder.split('/') {
-            if part.is_empty() || part.starts_with('.') || part.contains(['\\', ':', '\0'])
+            if !crate::paths::component(part) || part.is_empty() || part.starts_with('.') || part.contains(['\\', ':', '\0'])
                 || part.ends_with('.') || part.trim() != part {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             dir.push(part);
-            if dir.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
+            if crate::paths::linked(&dir) { return Err(io::ErrorKind::InvalidInput.into()); }
         }
     }
     Ok(dir)
@@ -273,7 +273,7 @@ impl Vault {
         let mut notes = Vec::new();
         walk(root, root, &mut notes)?;
         let trash = root.join(".trash");
-        if !trash.is_symlink() && trash.is_dir() {
+        if !crate::paths::linked(&trash) && trash.is_dir() {
             let mut t = Vec::new();
             walk(&trash, &trash, &mut t)?;
             for mut n in t {
@@ -307,7 +307,7 @@ impl Vault {
 
     fn persist(&mut self, idx: usize, new: bool) -> io::Result<()> {
         let note = &mut self.notes[idx];
-        if note.trashed || note.path.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
+        if note.trashed || crate::paths::linked(&note.path) { return Err(io::ErrorKind::InvalidInput.into()); }
         notebook(&self.root, &note.folder)?;
         let data = note.serialize();
         if data.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
@@ -433,7 +433,7 @@ impl Vault {
     pub fn trash(&mut self, idx: usize) -> io::Result<()> {
         let dir = self.root.join(".trash");
         let note = &mut self.notes[idx];
-        if note.trashed || dir.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
+        if note.trashed || crate::paths::linked(&dir) { return Err(io::ErrorKind::InvalidInput.into()); }
         let name = note.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         let mut dest = dir.join(name);
         if !note.folder.is_empty() || dest.try_exists()? {
@@ -454,7 +454,7 @@ impl Vault {
 
     pub fn restore(&mut self, idx: usize) -> io::Result<()> {
         let note = &mut self.notes[idx];
-        if !note.trashed || !note.path.starts_with(self.root.join(".trash")) || self.root.join(".trash").is_symlink() {
+        if !note.trashed || !note.path.starts_with(self.root.join(".trash")) || crate::paths::linked(&self.root.join(".trash")) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let dir = notebook(&self.root, &note.folder)?;
@@ -568,7 +568,7 @@ impl Vault {
             path
         } else {
             let trash = self.root.join(".trash");
-            if trash.is_symlink() { return Err(invalid.into()); }
+            if crate::paths::linked(&trash) { return Err(invalid.into()); }
             trash.join(format!("tree-{}", getrandom::u64().map_err(|e| io::Error::other(e.to_string()))?)).join(folder)
         };
         crate::files::move_directory(&self.root, &src, &dst)?;
@@ -649,13 +649,13 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
         let path = e.path();
         let name = e.file_name().to_string_lossy().to_string();
         // hidden files, and symlinks (they can loop back into the vault)
-        if name.starts_with('.') || e.file_type().map(|t| t.is_symlink()).unwrap_or(true) {
+        if name.starts_with('.') || !crate::paths::component(&name) || crate::paths::linked(&path) {
             continue;
         }
         if path.is_dir() {
             // an unreadable folder must not take the whole vault down
             let _ = walk(root, &path, out);
-        } else if path.extension().is_some_and(|x| x == "md") {
+        } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) {
             // same for a file that is not valid UTF-8 or cannot be read
             let Ok(text) = read_note(root, &path) else { continue };
             let (front, body) = split_front(&text);

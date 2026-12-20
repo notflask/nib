@@ -33,8 +33,8 @@ fn mirror(root: &Path, dst: &Path, path: &Path, data: &str) -> io::Result<()> {
     for name in images::candidates(data) {
         if !dst.join(".attachments").join(&name).try_exists()? {
             export::copy_image(root, dst, &name)?;
-        } else if dst.join(".attachments").is_symlink()
-            || dst.join(".attachments").join(&name).is_symlink()
+        } else if crate::paths::linked(&dst.join(".attachments"))
+            || crate::paths::linked(&dst.join(".attachments").join(&name))
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }

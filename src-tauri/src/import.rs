@@ -29,11 +29,13 @@ fn ext(p: &Path) -> String {
 }
 fn valid(p: &Path) -> Result<()> {
     let s = p.to_str().unwrap_or("");
+    #[cfg(windows)]
+    let s = s.replace('\\', "/");
     require(
         s.len() <= 1024
             && s.split('/').count() <= 32
             && s.split('/').all(|c| {
-                !c.is_empty()
+                crate::paths::component(c) && !c.is_empty()
                     && !c.starts_with('.')
                     && !c.contains([':', '\\', '\0'])
                     && !c.ends_with('.')
@@ -112,6 +114,7 @@ impl Sources {
         self.count()?;
         let rel = p.strip_prefix(root).map_err(io::Error::other)?;
         valid(rel)?;
+        require(!crate::paths::linked(p))?;
         let m = p.symlink_metadata()?;
         if m.is_dir() {
             for child in fs::read_dir(p)? {
@@ -602,7 +605,7 @@ impl Plan {
                     out.push_str(&"../".repeat(dir.iter().count() - shared));
                     out.push_str(&url(&rest
                         .to_string_lossy()
-                        .replace('%', "%25")
+                        .replace('\\', "/").replace('%', "%25")
                         .replace('#', "%23")));
                     out.push_str(anchor);
                     last = m.end();
@@ -700,7 +703,7 @@ fn build_preview(
     for handle in paths {
         let p = handle.path();
         if p.is_dir() && ext(p) != "textbundle" {
-            require(!p.is_symlink())?;
+            require(!crate::paths::linked(p))?;
             for child in fs::read_dir(p)? {
                 let child = child?;
                 if child.file_name().to_string_lossy().starts_with('.') {

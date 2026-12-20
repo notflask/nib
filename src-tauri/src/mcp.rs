@@ -195,7 +195,7 @@ fn safe(v: &Vault, folder: &str) -> Result<()> {
     }
     let mut p = v.root.clone();
     for part in folder.split('/') {
-        if part.trim() != part
+        if !crate::paths::component(part) || part.trim() != part
             || part.is_empty()
             || part.starts_with('.')
             || part.contains(['\\', ':', '\0'])
@@ -204,7 +204,7 @@ fn safe(v: &Vault, folder: &str) -> Result<()> {
             return Err("Invalid notebook or title".into());
         }
         p.push(part);
-        if p.is_symlink() {
+        if crate::paths::linked(&p) {
             return Err("Symlinks not allowed".into());
         }
     }
@@ -330,7 +330,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         .filter(|n| !n.trashed)
         .ok_or("Unknown note")?;
     safe(v, &n.folder)?;
-    if n.path.is_symlink() {
+    if crate::paths::linked(&n.path) {
         return Err("Invalid note path".into());
     }
     e.note = Some(n.title.clone());
@@ -343,7 +343,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         "create_note" => Ok(()),
         "move_note" => v.move_to(id, string(a, "notebook")?),
         "trash_note" => {
-            if v.root.join(".trash").is_symlink() {
+            if crate::paths::linked(&v.root.join(".trash")) {
                 return Err("Unsafe trash".into());
             }
             v.trash(id)
@@ -973,7 +973,7 @@ fn configure(file: &Path, change: Option<bool>, token: Option<&str>) -> Result<b
         .map_err(err)?
         .to_string_lossy()
         .into_owned();
-    if file.is_symlink() {
+    if crate::paths::linked(file) {
         return Err("Refusing symlinked client configuration".into());
     }
     let exists = file.try_exists().map_err(err)?;

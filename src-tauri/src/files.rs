@@ -135,7 +135,10 @@ pub fn create_directory(root: &Path, dst: &Path) -> io::Result<()> {
         Mode::RWXU,
     )?);
     #[cfg(not(unix))]
-    fs::create_dir(dst)
+    {
+        let _parents = crate::paths::guard(root, dst, false)?;
+        fs::create_dir(dst)
+    }
 }
 
 #[cfg(unix)]
@@ -162,22 +165,24 @@ fn relocate_entry(root: &Path, src: &Path, dst: &Path, directory: bool) -> io::R
 }
 
 #[cfg(not(unix))]
-pub fn read(_: &Path, path: &Path) -> io::Result<fs::File> {
-    fs::File::open(path)
+pub fn read(root: &Path, path: &Path) -> io::Result<fs::File> {
+    crate::paths::read(root, path)
 }
 #[cfg(not(unix))]
 pub fn write_checked(
-    _: &Path,
+    root: &Path,
     path: &Path,
     data: &[u8],
     new: bool,
     check: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    fs::create_dir_all(dir)?;
+    let _parents = crate::paths::guard(root, path, true)?;
     let mut f = tempfile::NamedTempFile::new_in(dir)?;
     f.write_all(data)?;
+    f.as_file().sync_all()?;
     check()?;
+    if crate::paths::linked(path) { return Err(io::ErrorKind::InvalidInput.into()); }
     if new {
         f.persist_noclobber(path)
     } else {
@@ -187,8 +192,9 @@ pub fn write_checked(
     Ok(())
 }
 #[cfg(not(unix))]
-pub fn relocate(_: &Path, src: &Path, dst: &Path) -> io::Result<()> {
-    fs::create_dir_all(dst.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+pub fn relocate(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    let _from = crate::paths::guard(root, src, false)?;
+    let _to = crate::paths::guard(root, dst, true)?;
     if dst.exists() && src.canonicalize()? != dst.canonicalize()? {
         return Err(io::ErrorKind::AlreadyExists.into());
     }

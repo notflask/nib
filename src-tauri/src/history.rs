@@ -15,7 +15,7 @@ pub fn config() -> io::Result<PathBuf> {
         .ok_or(io::ErrorKind::NotFound)?
         .with_file_name("revisions");
     fs::create_dir_all(&root)?;
-    if root.is_symlink() {
+    if crate::paths::linked(&root) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     Ok(root)
@@ -74,7 +74,7 @@ pub fn report(result: io::Result<()>) {
     }
 }
 fn list(dir: &Path) -> io::Result<Vec<u64>> {
-    if dir.is_symlink() {
+    if crate::paths::linked(dir) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     if !dir.try_exists()? {

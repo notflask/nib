@@ -115,6 +115,7 @@ fn protect(root: &Path, dir: &Path, skip: &Path, set: &mut BTreeSet<String>) -> 
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
+        if crate::paths::linked(&path) { continue; }
         let kind = entry.file_type()?;
         if kind.is_dir() && path != root.join(DIR) {
             protect(root, &path, skip, set)?
@@ -174,7 +175,10 @@ fn cleanup(v: &crate::Vault, id: usize, remove: Vec<String>) -> Result<Vec<Strin
         )
         .map_err(err)?;
         #[cfg(not(unix))]
-        std::fs::remove_file(path).map_err(err)?;
+        {
+            let _parents = crate::paths::guard(&v.root, &path, false).map_err(err)?;
+            std::fs::remove_file(path).map_err(err)?;
+        }
     }
     Ok(set.into_iter().collect())
 }
