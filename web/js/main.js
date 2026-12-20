@@ -11,6 +11,7 @@ import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
 import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
+import { createOnboarding, TEXT as OB_TEXT, STORAGE_KEY as OB_KEY, TOUR_STEPS, resolveTourTarget } from "./onboarding.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -575,10 +576,12 @@ function setMode(m) {
 async function pickVault() {
   await flush();
   const p = await api.pickVault();
-  if (!p) return;
+  if (!p) return null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.hpos = -1;
+  PREF.vault = p;
   await refreshAll();
   await showFirstOrEmpty();
+  return p;
 }
 
 // While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
@@ -632,6 +635,7 @@ function paletteItems(q) {
     { id: "sidebar", title: "Toggle sidebar", hint: hotHint("sidebar"), icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: "Focus on the editor", hint: hotHint("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: "Open vault folder…", hint: "Vault", icon: "folder", run: pickVault },
+    { id: "welcome", title: OB_TEXT.paletteEntry, hint: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean).concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, hint: c.plugin, icon: "puzzle", run: c.run }))).filter((c) => !q || c.title.toLowerCase().includes(q));
   const notes = S.notes
     .filter((n) => !n.trashed && (!q || n.title.toLowerCase().includes(q)))
@@ -785,6 +789,7 @@ const ROWS = [
 
   { cat: "about", section: "Notes" },
   { cat: "about", label: "Version", hint: "Local-first Markdown notes. Your files stay plain .md.", type: "text", text: "0.1.0" },
+  { cat: "about", label: OB_TEXT.settingsRowLabel, hint: OB_TEXT.settingsRowHint, type: "welcome" },
 ];
 
 const PREF = { cat: CATS.some((c) => c.id === localStorage.getItem("pref.cat")) ? localStorage.getItem("pref.cat") : "general", q: "", vault: "" };
@@ -808,6 +813,7 @@ function controlFor(r, cur) {
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "reset") return `<button class="btn quiet" id="s-reset">Reset…</button>`;
   if (r.type === "vault") return `<button class="btn quiet" id="s-vault">Change folder…</button>`;
+  if (r.type === "welcome") return `<button class="btn quiet" id="s-welcome">${esc(OB_TEXT.settingsRowBtn)}</button>`;
   if (r.type === "hotkey") {
     const a = ACTIONS.find((x) => x.id === r.id);
     const rec = HK.recording === r.id;
@@ -830,7 +836,7 @@ const ROW_ICON = {
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
 };
-const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0] };
+const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
 const rowGlyph = (r) => {
   const [name, hue] = ROW_ICON[r.key] || TYPE_ICON[r.type] || ["sliders", 0];
   return `<span class="s-ico" style="--hue:var(--tag-${hue})">${icon(name, 16)}</span>`;
@@ -997,6 +1003,7 @@ function wireSettings() {
     if (seg) settings.set({ [seg.dataset.set]: seg.dataset.v });
     else if (tog) settings.set({ [tog.dataset.toggle]: !settings.get()[tog.dataset.toggle] });
     else if (e.target.id === "s-vault") { closeSettings(); pickVault(); }
+    else if (e.target.id === "s-welcome") { closeSettings(); onboarding.open(); }
     else if (e.target.id === "s-reset") {
       const b = e.target;
       if (armed) { clearTimeout(armed); armed = 0; settings.reset(); return; }
@@ -1259,8 +1266,27 @@ async function tagMenu() {
   ], { align: "right", width: 220 });
 }
 
+const onboarding = createOnboarding({
+  getVaultPath: () => api.vaultPath(),
+  pickVault,
+  isVaultEmpty: () => S.notes.filter((n) => !n.trashed).length === 0,
+  createSampleNote: async (title, body) => {
+    const id = await api.create("", title);
+    await api.write(id, body);
+    await refreshAll();
+    await openNote(id);
+  },
+  getHotkey: (id) => hotHint(id),
+  closeOverlays: () => { closePalette(); closeMenu(); closeSettings(); agentsPanel(false); },
+  ensureTourChrome: () => {
+    if ($("app").classList.contains("focus")) toggleFocus();
+    if ($("app").classList.contains("no-sidebar")) toggleSidebar();
+  },
+});
+
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
+  if (flags.selftest) localStorage.setItem(OB_KEY, "1");
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
   if (flags.codetheme) settings.set({ codeTheme: flags.codetheme });
   try { if (flags.set) settings.set(JSON.parse(flags.set)); } catch {}
@@ -1342,6 +1368,12 @@ async function boot() {
   if (flags.palette) openPalette();
   if (flags.settings) { if (catOf(flags.settings)) { PREF.cat = flags.settings; } openSettings(); }
   if (flags.palette_q) { $("palette-q").value = flags.palette_q; P.items = P.provider(flags.palette_q); renderPalette(); }
+  if (flags.welcome) {
+    if (flags.welcome === "tour") { onboarding.open(); onboarding.startTour(); }
+    else onboarding.open({ step: Number(flags.welcome) >= 1 && Number(flags.welcome) <= 3 && flags.welcome !== "1" ? Number(flags.welcome) : 0 });
+  } else if (!flags.selftest && !flags.settings && !flags.palette && !onboarding.isOnboarded()) {
+    onboarding.open();
+  }
 
   if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
@@ -1636,6 +1668,55 @@ async function selftest() {
   check("vim panel inside pane", !!vp && vp.getBoundingClientRect().left >= pb.left && vp.getBoundingClientRect().right <= pb.right + 1);
   settings.set({ vim: false });
   check("reset restores defaults", settings.get().vim === false && $("vim-badge").hidden);
+
+  { // onboarding: welcome when unset, Next/Back/Skip, all tour targets exist, confetti starts & cleans up, flag set
+    localStorage.removeItem(OB_KEY);
+    check("onboarding flag unset before first run", !onboarding.isOnboarded());
+    if (!onboarding.isOnboarded()) onboarding.open();
+    await sleep(80);
+    check("welcome appears when flag is unset", onboarding.isOpen() && !!document.querySelector("#onboarding .ob-sheet") && !!document.querySelector("#onboarding .app-mark"));
+    // Next / Back across stepper steps (never call agents_install)
+    document.querySelector("[data-ob-next]").click(); await sleep(60);
+    check("welcome Next goes to vault step", onboarding.state().step === 1 && !!document.getElementById("ob-vault-path"));
+    document.querySelector("[data-ob-next]").click(); await sleep(120);
+    check("welcome Next goes to AI step with 5 agents", onboarding.state().step === 2 && document.querySelectorAll(".ob-agent-row").length === 5);
+    document.querySelector("[data-ob-back]").click(); await sleep(60);
+    check("welcome Back returns to vault step", onboarding.state().step === 1);
+    document.querySelector("[data-ob-back]").click(); await sleep(60);
+    check("welcome Back returns to welcome step", onboarding.state().step === 0);
+    // Skip from welcome step sets flag with no confetti
+    document.querySelector("[data-ob-skip]").click(); await sleep(60);
+    check("skip on welcome step closes, sets flag, no confetti", !onboarding.isOpen() && onboarding.isOnboarded() && !document.getElementById("ob-confetti"));
+    // Spotlight tour: all targets exist, Next/Back work, skip mid-tour triggers confetti + ready card
+    localStorage.removeItem(OB_KEY);
+    onboarding.open();
+    onboarding.startTour();
+    await sleep(80);
+    let allTargetsOk = true;
+    for (let i = 0; i < TOUR_STEPS.length; i++) {
+      const el = resolveTourTarget(TOUR_STEPS[i]);
+      const r = el?.getBoundingClientRect();
+      if (!el || !r || r.width <= 0 || r.height <= 0) { allTargetsOk = false; break; }
+      if (i < TOUR_STEPS.length - 1) {
+        document.querySelector(".ob-tip [data-ob-next]").click();
+        await sleep(30);
+      }
+    }
+    check(`all ${TOUR_STEPS.length} tour spotlight targets exist`, allTargetsOk && onboarding.state().tourIdx === TOUR_STEPS.length - 1);
+    document.querySelector(".ob-tip [data-ob-back]").click(); await sleep(40);
+    check("tour Back steps backward", onboarding.state().tourIdx === TOUR_STEPS.length - 2);
+    // Skip mid-tour -> confetti starts + ready card shown + flag set
+    document.querySelector(".ob-tip [data-ob-skip]").click(); await sleep(80);
+    const confettiStarted = !!document.getElementById("ob-confetti");
+    const readyShown = onboarding.state().phase === "ready" && document.querySelector(".ob-ready h2")?.textContent === OB_TEXT.readyTitle;
+    check("mid-tour skip shows confetti + ready card + sets flag", confettiStarted && readyShown && onboarding.isOnboarded());
+    await sleep(2700);
+    check("confetti cleans up in < 3 s", !document.getElementById("ob-confetti"));
+    document.querySelector("[data-ob-done]").click(); await sleep(60);
+    check("finishing ready card closes onboarding", !onboarding.isOpen() && !document.getElementById("onboarding"));
+    localStorage.setItem(OB_KEY, "1");
+  }
+
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
   await sleep(900);
   await log("DONE");

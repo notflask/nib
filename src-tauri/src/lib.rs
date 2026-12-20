@@ -261,7 +261,7 @@ async fn pick_vault(app: State<'_, App>) -> Result<Option<String>, String> {
 /// NOTES_PALETTE, NOTES_PALETTE_Q, NOTES_SIDEBAR. Lets screenshots start in a given state.
 #[tauri::command]
 fn flags() -> std::collections::HashMap<String, String> {
-    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu"]
+    ["theme", "mode", "select", "nav", "palette", "palette_q", "sidebar", "selftest", "settings", "codetheme", "set", "focus", "picker", "agents", "tagmenu", "welcome"]
         .iter()
         .filter_map(|k| std::env::var(format!("NOTES_{}", k.to_uppercase())).ok().map(|v| (k.to_string(), v)))
         .collect()
