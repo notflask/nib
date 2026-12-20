@@ -2086,6 +2086,7 @@ dependencies = [
  "hmac",
  "httparse",
  "libc",
+ "memchr",
  "reqwest",
  "rfd",
  "rustix",
