@@ -257,11 +257,13 @@ impl Vault {
         notebook(&self.root, &note.folder)?;
         let data = note.serialize();
         if data.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
-        if !new && !read_note(&self.root, &note.path)
-            .is_ok_and(|text| Sha256::digest(text)[..] == note.revision) {
-            return Err(io::Error::other("save conflict: disk version changed or unavailable"));
-        }
-        crate::files::write(&self.root, &note.path, data.as_bytes(), new)?;
+        crate::files::write_checked(&self.root, &note.path, data.as_bytes(), new, || {
+            if !new && !read_note(&self.root, &note.path)
+                .is_ok_and(|text| Sha256::digest(text)[..] == note.revision) {
+                return Err(io::Error::other("save conflict: disk version changed or unavailable"));
+            }
+            Ok(())
+        })?;
         let m = fs::metadata(&note.path).and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
         note.revision = Sha256::digest(&data).into();
         note.modified = m;
