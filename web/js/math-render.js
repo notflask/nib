@@ -72,7 +72,10 @@ const typstSource = (expr, display, cfg, px, color) => {
 
 function typstMessage(e) {
   const first = Array.isArray(e) ? e[0] : e;
-  return String(first?.message || first?.diagnostics?.[0]?.message || first || "Typst error").split("\n")[0];
+  const raw = typeof first === "string" ? first : first?.message || first?.diagnostics?.[0]?.message || String(first ?? "");
+  // The compiler reports "[SourceDiagnostic { …, message: "unknown variable: x", … }]": keep only the message.
+  const m = /message:\s*"((?:[^"\\]|\\.)*)"/.exec(raw);
+  return (m ? m[1].replace(/\\"/g, '"') : raw).split("\n")[0].slice(0, 160) || "Typst error";
 }
 
 async function renderTypst(expr, display, cfg, host) {
