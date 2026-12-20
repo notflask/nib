@@ -151,14 +151,25 @@
   padding-inline: 10px;
   color: var(--ink-soft);
 }
+/* Expanded view: centred in the window, one title, the graph fills the dialog without a second frame. */
+.ext-scrim:has(.np-overlay) { align-items: center; padding: 28px 0 0; }
+.np-overlay.ext-overlay.wide { height: calc(100vh - 76px); }
 .np-overlay .np-root {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-height: 0;
   margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
+.np-overlay .np-title { display: none; }
+.np-overlay .np-bar { padding: 8px 12px; border-bottom: 1px solid var(--hairline); }
 .np-overlay .np-box {
   flex: 1;
+  height: auto;
+  min-height: 0;
 }
 @media print {
   .np-bar,
