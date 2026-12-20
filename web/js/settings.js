@@ -88,7 +88,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("codeTheme", (v) => v in CODE_THEMES);
   if (input.defaultMode === "live") input = { ...input, defaultMode: "source" };
   pick("defaultMode", (v) => ["source", "split", "preview"].includes(v));
-  pick("theme", (v) => v in THEMES);
+  pick("theme", (v) => typeof v === "string" && Object.hasOwn(THEMES, v));
   for (const t of ["ui", "editor", "code", "preview", "previewHead"]) {
     pick(t + "Font", (v) => v in FAMILIES || v === "custom");
     if (typeof input[t + "Custom"] === "string") o[t + "Custom"] = input[t + "Custom"].replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 48).trim();

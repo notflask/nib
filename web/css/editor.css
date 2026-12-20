@@ -6,7 +6,7 @@
 .cm-editor .cm-content { padding: 0 var(--s4) !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
 .cm-editor .cm-line { padding: 0 !important; }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
-.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--accent-soft) !important; }
+.cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--selection, var(--accent-soft)) !important; }
 .cm-placeholder { color: var(--ink-ghost); }
 .cm-marker { color: var(--syntax-marker); }
 

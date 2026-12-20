@@ -5,7 +5,8 @@ import { createPreview } from "./preview.js";
 import * as settings from "./settings.js";
 import { CODE_THEMES, DEFAULTS, FAMILIES, WEIGHTS } from "./settings.js";
 import { GLYPHS, GLYPH_GROUPS, notebookIcon, setNotebookIcon } from "./glyphs.js";
-import { THEMES, themeVars, applyTheme } from "./themes.js";
+import { editTheme } from "./theme-editor.js";
+import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
@@ -82,10 +83,11 @@ function setState(text) { $("save-state").textContent = text; }
 const scheme = matchMedia("(prefers-color-scheme: dark)");
 const isMac = /Mac/i.test(navigator.platform);
 
+let themeDraft;
 function applyAppearance() {
   const cfg = settings.get();
-  const themed = applyTheme(cfg.theme);
-  const a = themed ? "dark" : cfg.appearance;
+  const themed = applyTheme(cfg.theme, document.documentElement, themeDraft);
+  const a = themed ? (themeDraft || THEMES[cfg.theme]).base : cfg.appearance;
   const t = a === "auto" ? (scheme.matches ? "dark" : "light") : a;
   S.theme = t;
   document.documentElement.dataset.theme = t;
@@ -802,11 +804,17 @@ function controlFor(r, cur) {
     const o = r.options.find(([k]) => String(k) === String(v)) || r.options[0];
     return `<button class="dd" data-dd="${r.key}" aria-haspopup="listbox" aria-label="${r.label}" style="${o[2] ? `font-family:${o[2].replace(/"/g, "&quot;")}` : ""}"><span>${esc(o[1])}</span>${icon("chevronDown", 14)}</button>`;
   }
-  if (r.type === "themes") return `<div class="theme-grid" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([k, t]) => {
-    const tv = themeVars(k);
-    const st = tv ? Object.entries(tv).map(([n, x]) => `${n}:${x}`).join(";") + `;--paper:${tv["--paper-c"]}` : "";
-    return `<button class="theme-card" role="radio" data-set="theme" data-v="${k}" aria-checked="${v === k}"><span class="tc-view" style="${st}"><span class="tc-h"># Notes</span><span class="tc-t">Plain text, <b>bold</b></span><span class="tc-c">\`code\`</span><span class="tc-dot"></span></span><span class="tc-name">${t.label}${v === k ? icon("check", 16) : ""}</span></button>`;
-  }).join("")}</div>`;
+  if (r.type === "themes") {
+    const grid = (user) => `<div class="theme-grid" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).filter(([k]) => !!custom[k] === user).map(([k, t]) => {
+        const tv = themeVars(k) || { "--paper-c": "#FDFCFA", "--ink": "#1D1B18", "--accent": "#D6451F", "--syntax-heading": "#8C5A10", "--syntax-strong": "#C23B1A", "--syntax-code": "#A5461F" };
+        const st = Object.entries(tv).map(([n, x]) => `${n}:${x}`).join(";") + `;--paper:${tv["--paper-c"]}`;
+        return `<button class="theme-card" role="radio" data-set="theme" data-v="${k}" aria-checked="${v === k}"><span class="tc-view" style="${st}"><span class="tc-h"># Notes</span><span class="tc-t">Plain text, <b>bold</b></span><span class="tc-c">\`code\`</span><span class="tc-dot"></span></span><span class="tc-name">${esc(t.label)}${v === k ? icon("check", 16) : ""}</span></button>`;
+      }).join("")}</div>`;
+    return `<div class="theme-actions"><button class="btn quiet" id="theme-new">New theme…</button>
+      ${custom[v] ? '<button class="btn quiet" id="theme-edit">Edit theme…</button>' : ""}</div>
+      ${Object.keys(custom).length ? '<div class="s-section">Custom</div>' + grid(true) : ""}
+      <div class="s-section">Built-in</div>${grid(false)}`;
+  }
   if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
   if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># Morning notes</b></div><div>- ship the settings window</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>Morning notes</h3><p>Ship the settings window, then call <code>a != b</code> done.</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
@@ -856,7 +864,14 @@ function renderCats() {
   $("pref-cats").innerHTML = CATS.map((c) => `<button class="pref-cat" role="tab" data-cat="${c.id}" aria-selected="${!searching && c.id === PREF.cat}">${icon(c.icon, 22)}<span>${c.label}</span></button>`).join("");
 }
 
+function endPreview() {
+  if (!themeDraft) return;
+  themeDraft = undefined;
+  applyAppearance();
+}
+
 function renderSettings({ animate = false } = {}) {
+  endPreview();
   const cur = settings.get();
   const body = $("settings-body");
   const keep = body.scrollTop;
@@ -911,6 +926,7 @@ async function openSettings() {
   el.hidden = false;
 }
 function closeSettings() {
+  endPreview();
   HK.recording = null; HK.error = "";
   const el = $("settings");
   if (el.hidden || el.classList.contains("out")) return;
@@ -984,6 +1000,20 @@ function wireSettings() {
     sl.parentElement.querySelector("output").textContent = row.fmt(settings.get()[row.key]);
   });
   body.addEventListener("click", (e) => {
+    if (e.target.id === "theme-new" || e.target.id === "theme-edit") {
+      const id = e.target.id === "theme-edit" ? settings.get().theme : undefined;
+      $("pref-title").textContent = id ? "Edit theme" : "New theme";
+      editTheme(body, id, S.theme, draft => {
+        themeDraft = draft;
+        if (S.theme === draft.base) applyTheme(settings.get().theme, document.documentElement, draft);
+        else applyAppearance();
+      }, theme => {
+        themeDraft = undefined;
+        if (theme && theme !== settings.get().theme) settings.set({ theme });
+        else { applyAppearance(); renderSettings(); }
+      });
+      return;
+    }
     const dd = e.target.closest("[data-dd]");
     if (dd) {
       const row = ROWS.find((r) => r.key === dd.dataset.dd);
@@ -1146,6 +1176,7 @@ function wire() {
       if (!$("agents-panel").hidden) return; // its own handler closes it
       if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
       if (settingsOpen()) {
+        if (themeDraft) { renderSettings(); e.preventDefault(); return; }
         if (e.target === $("pref-search") && $("pref-search").value) { $("pref-search").value = ""; PREF.q = ""; renderSettings(); e.preventDefault(); return; }
         closeSettings(); e.preventDefault(); e.stopPropagation(); return;
       }
@@ -1571,7 +1602,56 @@ async function selftest() {
   settings.set({ editorFont: "geistmono", editorCustom: "", codeFont: "geistmono", ligatures: true, previewFont: "geist", previewSize: 17, uiFont: "geist", editorWeight: 400, previewWeight: 400 });
   document.querySelector('[data-cat="themes"]').click();
   await sleep(100);
-  check("themes: 6 cards", document.querySelectorAll(".theme-card").length === 6);
+  {
+    const paper = {
+      vague: "141415", gruvbox: "282828", osaka: "001419", kanagawa: "1f1f28", mono: "0f0f0f",
+      tokyoDay: "e1e2e7", tokyoStorm: "24283b", tokyoNight: "1a1b26", monokaiLight: "faf4f2",
+      monokai: "272822", lightOwl: "fbfbfb", nightOwl: "011627", latte: "eff1f5", mocha: "1e1e2e",
+      dawn: "faf4ed", rosePine: "191724", nordLight: "eceff4", nord: "2e3440", oneLight: "fafafa", oneDark: "282c34",
+    };
+    const root = document.documentElement;
+    const token = key => root.style.getPropertyValue("--" + key);
+    check("themes: all cards", document.querySelectorAll(".theme-card").length === 21 + Object.keys(custom).length);
+    for (const [id, bg] of Object.entries(paper)) {
+      document.querySelector(`.theme-card[data-v="${id}"]`).click();
+      check("palette " + id, token("paper-c") === "#" + bg && root.dataset.theme === THEMES[id].base &&
+        token("code-fn") === token("tag-0") && token("status-3") === token("tag-1") &&
+        Object.keys(themeVars("vague")).every(k => root.style.getPropertyValue(k)));
+    }
+    const action = key => document.querySelector(`[data-theme-action="${key}"]`).click();
+    $("theme-new").click();
+    const color = document.querySelector('[data-color="accent"]');
+    color.value = "#abcdef";
+    color.dispatchEvent(new Event("input", { bubbles: true }));
+    check("custom live preview", token("accent") === "#abcdef" && settings.get().theme === "oneDark");
+    action("duplicate");
+    action("save");
+    const saved = settings.get().theme;
+    check("custom saved", JSON.parse(localStorage.getItem("themes.custom.v1"))[saved].accent === "#abcdef");
+    $("theme-edit").click();
+    const edited = document.querySelector('[data-color="accent"]');
+    edited.value = "#123456";
+    edited.dispatchEvent(new Event("input", { bubbles: true }));
+    action("cancel");
+    check("cancel restores saved theme", token("accent") === "#abcdef" && custom[saved].name.endsWith(" copy"));
+    $("theme-new").click();
+    action("import");
+    const paste = document.querySelector(".theme-editor textarea");
+    paste.value = JSON.stringify({ ...custom[saved], bg: "red;} body{display:none" });
+    action("load");
+    check("reject CSS injection", document.querySelector(".theme-editor output").textContent.includes("bg") && token("paper-c") !== "red;} body{display:none");
+    paste.value = JSON.stringify({ ...custom[saved], name: "Imported", done: "#11cc88" });
+    action("load");
+    action("save");
+    check("import custom", settings.get().theme !== saved && token("status-3") === "#11cc88");
+    for (const id of [settings.get().theme, saved]) {
+      settings.set({ theme: id });
+      $("theme-edit").click();
+      action("delete");
+      action("delete");
+    }
+    check("custom removed", !custom[saved] && settings.get().theme === "default");
+  }
   document.querySelector('.theme-card[data-v="gruvbox"]').click();
   await sleep(100);
   check("theme applies palette + forces dark", document.documentElement.dataset.palette === "gruvbox" && document.documentElement.dataset.theme === "dark" && getComputedStyle(document.documentElement).getPropertyValue("--paper-c").trim() === "#282828" && !document.querySelector('[data-set="appearance"]'));

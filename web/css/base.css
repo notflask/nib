@@ -15,7 +15,7 @@ button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: default; }
 input { background: none; border: 0; outline: 0; user-select: text; -webkit-user-select: text; }
 svg { display: block; flex: none; }
-::selection { background: var(--accent-soft); color: inherit; }
+::selection { background: var(--selection, var(--accent-soft)); color: inherit; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
