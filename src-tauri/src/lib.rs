@@ -8,6 +8,7 @@ mod files;
 mod github_snippet;
 mod mcp;
 mod agent_activity;
+mod note_links;
 mod plugins;
 mod md;
 mod vault;
@@ -389,6 +390,7 @@ pub fn run() {
             rescan, resolve_link, pick_vault, open_url, flags, log,
             github_snippet::fetch_github_snippet,
             agent_activity::template_body,
+            note_links::take_note_link,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
             mcp::agents_install, mcp::agents_uninstall,
@@ -410,6 +412,8 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event { note_links::opened(app, urls); }
             if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); history::flush(); }
         });
 }

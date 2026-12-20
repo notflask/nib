@@ -1,3 +1,4 @@
+import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders, templateBody } from "./agent-activity.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
@@ -217,6 +218,7 @@ function manageItems(anchor, folder) {
 
 function wireNotebookDrag() {
   let drag, over;
+  editorDrop(editor, () => drag, () => S.current != null && !byId(S.current)?.trashed);
   function highlight(row) {
     over?.classList.remove("drop-target");
     over = row;
@@ -226,8 +228,7 @@ function wireNotebookDrag() {
     const row = e.target.closest('#nav [draggable="true"], #rows [draggable="true"]');
     if (!row) return;
     drag = row.dataset.nav ? { folder: row.dataset.nav.slice(3) } : { id: Number(row.dataset.id) };
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("application/x-nib", "move");
+    transfer(e.dataTransfer, drag, byId(drag.id));
   });
   document.addEventListener("dragend", () => { drag = null; highlight(null); });
   $("nav").addEventListener("dragover", e => {
@@ -625,7 +626,14 @@ let preview;
 const previewNow = () => preview.set(editor.getDoc(), true);
 
 // Only web and mail links leave the app.
-const openSafeUrl = (u) => (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState("Link not opened"));
+function revealNote(id) {
+  if (settingsOpen()) closeSettings();
+  S.query = ""; $("filter").value = ""; S.matches = null;
+  S.nav = byId(id)?.trashed ? "trash" : "all";
+  renderNav();
+  return openNote(id);
+}
+const openSafeUrl = (u) => u.startsWith("nib:") ? routeLink(u, S, revealNote, setState) : (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState("Link not opened"));
 
 let openSeq = 0;
 async function openNote(id, { push = true, fragment = "" } = {}) {
@@ -2519,7 +2527,7 @@ async function boot() {
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
-  initAgents({ openNote: (id) => { if (settingsOpen()) closeSettings(); openNote(id); }, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
+  initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
@@ -2535,6 +2543,7 @@ async function boot() {
   const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
   if (pick) await openNote(pick.id); else showEmpty(true);
   if (flags.nav) await pickNav(flags.nav);
+  await listenLinks(openSafeUrl);
   if (flags.palette) {
     if (flags.palette === "tags") openTagPicker();
     else if (flags.palette === "move") openMovePicker();
