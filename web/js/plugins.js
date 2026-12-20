@@ -14,7 +14,7 @@ const NEED = {
   "settings.get": null, "events.on": null, "events.off": null, "log": null,
 };
 
-const P = { list: [], runtimes: new Map(), commands: new Map(), sections: new Map(), host: null, logs: new Map(), subs: new Set() };
+const P = { list: [], runtimes: new Map(), commands: new Map(), sections: new Map(), procs: new Set(), host: null, logs: new Map(), subs: new Set() };
 export const plugins = () => P.list;
 export const pluginCommands = () => [...P.commands.values()];
 export const pluginSections = () => [...P.sections.values()];
@@ -100,8 +100,42 @@ async function handle(e) {
   try { reply(await fn(Array.isArray(d.a) ? d.a : [])); } catch (x) { log(rt.pl.id, "error in", d.m, String(x)); reply(null, x); }
 }
 
+// Process plugins: the Rust side runs the program and checks permissions; requests that reach the app arrive here.
+const PROC = {
+  "notes.list": () => P.host.listNotes(),
+  "notes.search": (p) => P.host.searchNotes(String(p.query ?? p.q ?? "")),
+  "notes.read": (p) => P.host.readNote(p.id),
+  "notes.create": (p) => P.host.createNote(p || {}),
+  "notes.append": (p) => P.host.appendNote(p.id, String(p.text)),
+  "notes.update": (p) => P.host.updateNote(p.id, String(p.body)),
+  "notes.move": (p) => P.host.moveNote(p.id, String(p.folder)),
+  "notes.trash": (p) => P.host.trashNote(p.id),
+  "notes.setTags": (p) => P.host.setTags(p.id, (p.tags || []).map(String)),
+  "storage.get": (p, id) => invoke("plugins_storage_get", { id, key: String(p.key) }),
+  "storage.set": (p, id) => invoke("plugins_storage_set", { id, key: String(p.key), value: p.value }),
+  "storage.delete": (p, id) => invoke("plugins_storage_delete", { id, key: String(p.key) }),
+  "toast": (p) => P.host.toast(String(p.message ?? p.text ?? "").slice(0, 300)),
+  "log": (p, id) => log(id, p.message ?? p.text ?? JSON.stringify(p)),
+};
+async function onProc(e) {
+  const { id, method, params, requestId } = e.payload;
+  const fn = PROC[method];
+  const answer = (body) => requestId != null && invoke("plugins_proc_call", { id, method: "$response", params: { id: requestId, ...body } }).catch(() => {});
+  if (!fn) return answer({ error: { code: -32601, message: "unknown method " + method } });
+  try { answer({ result: (await fn(params || {}, id)) ?? null }); } catch (x) { log(id, "error in", method, String(x)); answer({ error: { code: -32000, message: String(x.message || x) } }); }
+}
+async function startProc(pl) {
+  try {
+    await invoke("plugins_proc_start", { id: pl.id });
+    await invoke("plugins_proc_call", { id: pl.id, method: "initialize", params: { apiVersion: API_VERSION, settings: await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) } });
+  } catch (x) { log(pl.id, "cannot start:", String(x)); return; }
+  P.procs.add(pl.id);
+  for (const c of pl.contributes?.commands || []) P.commands.set(pl.id + ":" + c.id, { id: pl.id + ":" + c.id, plugin: pl.name, title: String(c.title), run: () => invoke("plugins_proc_call", { id: pl.id, method: "command", params: { id: c.id, args: {} } }).catch((x) => log(pl.id, "command failed:", String(x))) });
+}
+
 async function start(pl) {
-  if (!pl.main) return; // process plugins are driven from Rust
+  if (pl.exec?.length) return startProc(pl);
+  if (!pl.main) return;
   let code;
   try { code = await invoke("plugins_read_file", { id: pl.id, path: pl.main }); } catch (e) { log(pl.id, "cannot load", pl.main, String(e)); return; }
   const frame = document.createElement("iframe");
@@ -122,6 +156,7 @@ async function start(pl) {
 }
 
 function stop(id) {
+  if (P.procs.delete(id)) invoke("plugins_proc_stop", { id }).catch(() => {});
   const rt = P.runtimes.get(id);
   if (rt) { rt.frame.remove(); P.runtimes.delete(id); }
   for (const m of [P.commands, P.sections]) for (const k of [...m.keys()]) if (k.startsWith(id + ":")) m.delete(k);
@@ -132,7 +167,7 @@ function emitTo(rt, name, payload) { if (name === "app-ready" || rt.events.has(n
 export function emit(name, payload) { for (const rt of P.runtimes.values()) emitTo(rt, name, payload); }
 
 export async function reload() {
-  for (const id of [...P.runtimes.keys()]) stop(id);
+  for (const id of [...P.runtimes.keys(), ...P.procs]) stop(id);
   try { P.list = await invoke("plugins_list"); } catch { P.list = []; }
   for (const pl of P.list) {
     if (pl.error || !pl.enabled || pl.needsApproval) continue;
@@ -152,6 +187,7 @@ export async function initPlugins(host) {
   P.host = host;
   window.addEventListener("message", handle);
   try {
+    await listen("plugin-proc", onProc);
     await listen("plugin-log", (e) => log(e.payload.id, e.payload.line));
   } catch { /* outside Tauri */ }
   await reload();
