@@ -1,0 +1,6 @@
+{
+  "identifier": "tray",
+  "description": "Menu-bar popup: events only. App commands tray_status / tray_action check the window label themselves; no fs, vault, shell or window-control permissions.",
+  "windows": ["tray"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
