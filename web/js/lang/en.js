@@ -57,6 +57,7 @@ export default {
   "ui.dense_3galdo": "Dense",
   "ui.standard_1faua66": "Standard",
   "ui.scales_the_whole_app_compact_fits_the_mo_i3wnip": "Scales the whole app. Compact fits the most on screen.",
+  "ui.smooth_scrolling_1mb2v8q": "Smooth scrolling",
   "ui.sidebar_1hg2erz": "Sidebar",
   "ui.templates_1a0xpmu": "Templates",
   "ui.pinned_1jx2yl9": "Pinned",

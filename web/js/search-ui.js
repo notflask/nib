@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 export function fuzzyMatch(text, query) {
   const q = query.trim().toLowerCase();
   if (!q) return { ok: true, score: 0, indices: [] };
@@ -103,7 +104,7 @@ export function installSearch(input, state, apply, open) {
       el.setAttribute("aria-selected", String(i === active));
     });
     input.setAttribute("aria-activedescendant", pop.children[index].id);
-    pop.children[index].scrollIntoView({ block: "nearest" });
+    reveal(pop.children[index]);
   }
   function accept(index) {
     input.value = choices[index].next;

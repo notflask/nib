@@ -51,7 +51,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .cm-editor .cm-numbers .cm-gutterElement { line-height: calc(var(--editor-size) * var(--editor-lh)); }
 
 /* Vim ----------------------------------------------------- */
-.cm-editor .cm-cursor.cm-fat-cursor, .cm-editor:not(.cm-focused) .cm-cursor.cm-fat-cursor { border: 0 !important; margin-left: 0; background: color-mix(in srgb, var(--accent) 55%, transparent) !important; outline: none; }
+.cm-editor .cm-fat-cursor, .cm-editor:not(.cm-focused) .cm-fat-cursor { border: 0 !important; margin-left: 0; background: color-mix(in srgb, var(--accent) 55%, transparent) !important; outline: none; }
 .cm-editor .cm-panels { position: fixed; left: var(--pane-left, 560px); right: 0; bottom: var(--s4); background: transparent; border: 0; display: flex; justify-content: center; pointer-events: none; z-index: 20; }
 .cm-editor .cm-panels-bottom { border: 0; }
 .cm-editor .cm-vim-panel { pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 360px; padding: 8px 14px; border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); font-family: var(--font-mono); font-size: 13px; color: var(--ink); }
@@ -120,23 +120,23 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 
 /* Smooth caret + selection ---------------------------------- */
 [data-smooth="on"] .cm-editor .cm-cursorLayer { animation: none !important; }
-[data-smooth="on"] .cm-editor .cm-cursor {
-  animation: cur-a 1.3s ease-in-out infinite;
-  transition: left 90ms var(--ease), top 90ms var(--ease), width 90ms var(--ease), height 90ms var(--ease), background-color 140ms var(--ease);
+[data-smooth="on"] .cm-editor :is(.cm-cursor, .cm-fat-cursor) {
+  animation: cur-a 1.1s ease-in-out infinite;
+  transition: left 95ms ease-out, top 95ms ease-out, width 95ms ease-out, height 95ms ease-out, background-color 140ms var(--ease);
 }
-[data-smooth="on"] .cm-editor[data-kick="b"] .cm-cursor { animation-name: cur-b; }
-@keyframes cur-a { 0%, 38% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
-@keyframes cur-b { 0%, 38% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
+[data-smooth="on"] .cm-editor[data-kick="b"] :is(.cm-cursor, .cm-fat-cursor) { animation-name: cur-b; }
+@keyframes cur-a { 0%, 46% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
+@keyframes cur-b { 0%, 46% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
 [data-smooth="on"] .cm-editor .cm-selectionBackground {
-  transition: left 90ms var(--ease), top 90ms var(--ease), width 90ms var(--ease), height 90ms var(--ease);
+  transition: left 95ms ease-out, top 95ms ease-out, width 95ms ease-out, height 95ms ease-out;
   animation: sel-in 160ms var(--ease);
 }
 @keyframes sel-in { from { opacity: 0; } }
 /* block caret (Vim normal mode) glows a little more than the thin one */
-[data-smooth="on"] .cm-editor .cm-cursor.cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--accent); }
+[data-smooth="on"] .cm-editor .cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--accent); }
 
 /* Cursor style: Vim normal-mode .cm-fat-cursor keeps its own block */
-[data-cursor="block"] .cm-editor .cm-cursor:not(.cm-fat-cursor) {
+[data-cursor="block"] .cm-editor:not(:has(.cm-vimCursorLayer)) .cm-cursor {
   border-left: 0 !important;
   margin-left: 0;
   font-size: var(--editor-size);
@@ -144,7 +144,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
   background: color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 1.5px;
 }
-[data-cursor="underline"] .cm-editor .cm-cursor:not(.cm-fat-cursor) {
+[data-cursor="underline"] .cm-editor:not(:has(.cm-vimCursorLayer)) .cm-cursor {
   border-left: 0 !important;
   margin-left: 0;
   font-size: var(--editor-size);
@@ -172,3 +172,10 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 
 /* One box per line: side padding lives on .cm-content, so the selection layer, the active-line band and the line itself share the same left and right edges. */
 .cm-editor .cm-activeLine { box-shadow: none; background: var(--hover); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor :is(.cm-cursorLayer, .cm-cursor, .cm-fat-cursor, .cm-selectionBackground) {
+    animation: none !important;
+    transition: none !important;
+  }
+}

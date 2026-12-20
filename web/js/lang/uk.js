@@ -1,5 +1,6 @@
 // Українська
 export default {
+  "ui.smooth_scrolling_1mb2v8q": "Плавне прокручування",
   "agent-activity.settings": "Налаштування",
   "agent-activity.close": "Закрити",
   "agent-activity.activity": "Активність агентів",

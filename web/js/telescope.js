@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 // Telescope++ (multi-source command palette with prefixes, live theme preview,
 // recent notes, headings, todos, plugin sources) and Document Outline with scroll-spy.
 import { EditorView } from "@codemirror/view";
@@ -250,7 +251,6 @@ export function createTelescope(host) {
   function jumpToLine(lineNum, { headingIndex = -1, taskIndex = -1 } = {}) {
     const editor = host.getEditor();
     const mode = host.getMode();
-    const scroller = host.getScroller();
     const previewEl = host.getPreviewEl();
 
     if (editor && editor.view && lineNum >= 1) {
@@ -261,16 +261,6 @@ export function createTelescope(host) {
         selection: { anchor: line.from },
         effects: EditorView.scrollIntoView(line.from, { y: "center" }),
       });
-      if (mode === "source" && scroller) {
-        requestAnimationFrame(() => {
-          const coords = editor.view.coordsAtPos(line.from);
-          if (coords) {
-            const sr = scroller.getBoundingClientRect();
-            const target = scroller.scrollTop + (coords.top - sr.top) - sr.height * 0.28;
-            scroller.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
-          }
-        });
-      }
       if (mode !== "preview") editor.focus();
     }
 
@@ -284,7 +274,7 @@ export function createTelescope(host) {
         targetEl = ts[taskIndex] || null;
       }
       if (targetEl) {
-        targetEl.scrollIntoView({ block: "center", behavior: "smooth" });
+        reveal(targetEl, "center");
         targetEl.classList.remove("tl-flash");
         void targetEl.offsetWidth;
         targetEl.classList.add("tl-flash");
@@ -573,7 +563,7 @@ export function createTelescope(host) {
       if (next) {
         next.classList.add("active");
         next.setAttribute("aria-current", "location");
-        next.scrollIntoView({ block: "nearest" });
+        reveal(next);
       }
     }
   }
@@ -738,7 +728,7 @@ export function createTelescope(host) {
       list.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
       const row = list.querySelector(`[data-i="${index}"]`);
       row?.setAttribute("aria-selected", "true");
-      row?.scrollIntoView({ block: "nearest" });
+      reveal(row);
     },
   };
 }

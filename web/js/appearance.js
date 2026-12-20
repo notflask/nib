@@ -8,6 +8,7 @@ const select = (key, label, options, glyph, type = "dd") => ({ key, label, optio
 export const appearanceRows = [
   { section: N("Display") },
   { ...select("uiScale", N("Interface scale"), [["compact", N("Compact")], ["dense", N("Dense")], ["standard", N("Standard")]], "sliders", "seg"), initial: "standard", hint: N("Scales the whole app. Compact fits the most on screen.") },
+  toggle("smoothScroll", N("Smooth scrolling"), "sliders"),
   { section: N("Sidebar") },
   toggle("showTemplates", N("Templates"), "template"),
   toggle("showPinned", N("Pinned"), "pin"),

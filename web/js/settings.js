@@ -218,5 +218,6 @@ export function applyCss(s = state, root = document.documentElement) {
   set("--a-list", Math.round(100 - s.glass * 0.85) + "%");
   set("--a-sidebar", Math.max(14, 85 - s.glass) + "%");
   set("--a-pop", Math.round(100 - s.glass * 0.2) + "%");
+  root.dataset.smoothScroll = s.smoothScroll ? "on" : "off";
   root.dataset.motion = s.animations ? "on" : "off";
 }

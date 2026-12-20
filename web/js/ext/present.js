@@ -1,3 +1,4 @@
+import { reveal } from "../smooth-scroll.js";
 // Presentations (extension): turn the current note into full-screen slides.
 // Slides are split at `---` lines (else at H1/H2 headings) and rendered with the app's own Markdown renderer.
 import { icon } from "../icons.js";
@@ -172,7 +173,7 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
       b.addEventListener("click", () => { nav.go(i); closeGrid(); });
       grid.append(b); io.observe(b);
     });
-    grid.querySelector(".is-current")?.scrollIntoView({ block: "center" });
+    reveal(grid.querySelector(".is-current"), "center");
     grid.querySelector(".is-current")?.focus();
     grid._io = io;
   }

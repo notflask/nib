@@ -1,3 +1,4 @@
+import { revealRect } from "./smooth-scroll.js";
 import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
@@ -227,12 +228,44 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     history(),
     EditorState.allowMultipleSelections.of(true),
     drawSelection(),
+    EditorView.scrollHandler.of((v, range, options) => {
+      if (options.y !== "center" && options.y !== "nearest") return false;
+      const rect = v.coordsAtPos(range.head);
+      if (!rect || v.scrollDOM.scrollWidth > v.scrollDOM.clientWidth + 1) return false;
+      return revealRect(v.contentDOM, {top: rect.top - options.yMargin, bottom: rect.bottom + options.yMargin}, options.y);
+    }),
     // restart the cursor blink whenever the caret moves or text changes, so it stays solid while you type
     ViewPlugin.fromClass(class {
       constructor(v) { this.flip = false; this.v = v; }
       update(u) { if (u.selectionSet || u.docChanged) { this.flip = !this.flip; this.v.dom.dataset.kick = this.flip ? "b" : "a"; } }
     }),
     vimSlot.of(cfg.vim ? vim() : []),
+    // Vim sizes blocks from a copied glyph and substitutes a space for tabs.
+    // Measure the actual primary cell after Vim schedules its cursor draw.
+    ViewPlugin.fromClass(class {
+      constructor(view) {
+        this.measure = {
+          read(v) {
+            const {head, empty} = v.state.selection.main;
+            const rect = empty && v.coordsForChar(head);
+            if (!rect || !rect.width) return null;
+            return {left: (rect.left - v.scrollDOM.getBoundingClientRect().left) / v.scaleX + v.scrollDOM.scrollLeft,
+              width: rect.width / v.scaleX};
+          },
+          write(cell, v) {
+            const block = v.dom.querySelector(".cm-fat-cursor.cm-cursor-primary");
+            if (!block) return;
+            block.style.width = cell ? cell.width + "px" : "";
+            if (cell) block.style.left = cell.left + "px";
+          },
+        };
+        if (getCM(view)) view.requestMeasure(this.measure);
+      }
+      update(u) {
+        if (getCM(u.view) && (u.selectionSet || u.docChanged || u.geometryChanged || u.viewportChanged || u.startState !== u.state && u.transactions.some(t => t.reconfigured)))
+          u.view.requestMeasure(this.measure);
+      }
+    }),
     numSlot.of(numbers(cfg.lineNumbers)),
     imageSlot.of(cfg.inlineImages ? imageWidgets : []),
     wrapSlot.of(cfg.wordWrap ? EditorView.lineWrapping : []),

@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 // Preview Power: inline color swatches, enhanced code
 // blocks (lang badge, filename/title, line highlights, line numbers, hover copy),
 // explicit-click GitHub snippet cards, find-in-preview (cross-element), image viewer,
@@ -611,7 +612,7 @@ function createFindInPreview(host) {
       for (const el of hits[i]) el.classList.toggle("is-active", i === activeIdx);
     }
     if (scroll && activeIdx >= 0 && hits[activeIdx]?.[0]) {
-      hits[activeIdx][0].scrollIntoView({ block: "center", behavior: "smooth" });
+      reveal(hits[activeIdx][0], "center");
     }
     updateCount();
   }
@@ -846,7 +847,7 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
       e.preventDefault();
       e.stopPropagation();
       const target = host.querySelector(`[id="${CSS.escape(fnLink.dataset.fnJump)}"]`);
-      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      reveal(target, "center");
       return;
     }
 

@@ -19,7 +19,7 @@ svg { display: block; flex: none; }
 :focus { outline: none; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.title:focus-visible, .filter input:focus-visible, .palette-input input:focus-visible, .tag-add input:focus-visible, .menu-input input:focus-visible, .s-input:focus-visible, #pref-search:focus-visible, .sec-search input:focus-visible { outline: none; }
+.filter input:focus-visible, .palette-input input:focus-visible, .menu-input input:focus-visible, .s-input:focus-visible, #pref-search:focus-visible, .sec-search input:focus-visible { outline: none; }
 
 /* Thin quiet scrollbars */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

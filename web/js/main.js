@@ -1,3 +1,4 @@
+import { reveal, destination, scrollToY } from "./smooth-scroll.js";
 import { agentTest } from "./agent-test.js";
 import { i18nSelftest } from "./i18n-test.js";
 import { i18nObject, tx, txn, N, locale, setLanguage, onLanguageChange, getLanguage, LANGUAGES } from "./i18n.js";
@@ -492,7 +493,7 @@ function showMenu(anchor, items, opts = {}) {
     : `<button role="menuitem" class="menu-item${it.checked ? " checked" : ""}" data-i="${i}" style="padding-left:${10 + (it.indent || 0) * 14}px${it.font ? `;font-family:${it.font.replace(/"/g, "&quot;")}` : ""}"><span class="m-icon">${it.icon || ""}</span><span class="m-label">${esc(it.label)}</span>${it.shortcut ? keysHtml(actionKeys(it.shortcut)) : ""}${it.checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}</button>`).join("");
   if (opts.width) m.style.minWidth = opts.width + "px";
   document.body.appendChild(m);
-  m.querySelector(".checked")?.scrollIntoView({ block: "center" });
+  reveal(m.querySelector(".checked"), "center");
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.max(12, Math.min(opts.align === "right" ? r.right - m.offsetWidth : r.left, innerWidth - m.offsetWidth - 12)) + "px";
   m.style.top = (r.bottom + 4 + m.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - 4 - m.offsetHeight) : r.bottom + 4) + "px";
@@ -523,7 +524,7 @@ function openIconPicker(anchor, folder) {
   m.innerHTML = GLYPH_GROUPS.map((g) => `<div class="menu-head">${esc(tx(g))}</div><div class="ip-grid">${GLYPHS.filter((x) => x.group === g).map((x) => `<button class="ip-btn" data-id="${x.id}" aria-pressed="${x.id === cur}" aria-label="${x.id.slice(3)}">${icon(x.id, 22)}</button>`).join("")}</div>`).join("")
     + `<div class="menu-sep"></div><button class="menu-item ip-reset" data-id=""><span class="m-icon">${icon("notebook", 17)}</span><span class="m-label">${tx("Default icon")}</span></button>`;
   document.body.appendChild(m);
-  m.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+  reveal(m.querySelector('[aria-pressed="true"]'), "center");
   const r = anchor.getBoundingClientRect();
   m.style.left = Math.max(12, Math.min(r.left, innerWidth - m.offsetWidth - 12)) + "px";
   m.style.top = Math.max(12, Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 12)) + "px";
@@ -689,7 +690,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   renderList();
   renderChrome();
   plg.emit("note-opened", { id });
-  document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
+  reveal(document.querySelector(`.row[data-id="${id}"]`));
   $("scroller").scrollTop = 0;
   jump(editor, S, setMode, fragment);
   extHost?.refresh();
@@ -1332,7 +1333,7 @@ function renderPalette() {
   }
   box.innerHTML = html;
   renderPaletteFooter();
-  box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  reveal(box.querySelector('[aria-selected="true"]'));
 }
 
 function openPalette(opts = {}, legacyPlaceholder) {
@@ -1652,7 +1653,7 @@ function renderCats() {
   const tabs = $("pref-tabs"), g = !searching && cur;
   tabs.hidden = !g;
   tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
-  $("pref-cats").querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  reveal($("pref-cats").querySelector('[aria-selected="true"]'));
 }
 
 function endPreview() {
@@ -2002,7 +2003,7 @@ function zoneFocus(zone) {
   if (zone === "edit" && S.current != null && S.mode !== "preview") editor.focus();
   else host.focus({ preventScroll: true });
   pendingKeys();
-  document.querySelector(".vim-row")?.scrollIntoView({ block: "nearest" });
+  reveal(document.querySelector(".vim-row"));
 }
 function wireNavigation() {
   const badge = document.createElement("div");
@@ -2193,14 +2194,14 @@ function navigationKey(e) {
     const index = i => first ? count - 1 : k === "G" ? (prior ? count - 1 : Infinity) : i + delta;
     if (z === "list") stepNote(index(0), first || k === "G");
     else if (z === "picker") { P.index = clampIndex(index(P.index), P.items.length); renderPalette(); }
-    else if (z === "edit") host.scrollTop = first ? 0 : k === "G" ? host.scrollHeight : host.scrollTop + delta * lineHeight;
+    else if (z === "edit") scrollToY(host, first ? 0 : k === "G" ? host.scrollHeight : destination(host) + delta * lineHeight);
     else {
       navKeys.index = clampIndex(index(navKeys.index), rows.length);
       const next = rows[navKeys.index];
       if (z === "menu") next?.focus();
       else if (z === "cats" && next) setCat(next.dataset.cat);
       paintZone();
-      document.querySelector(".vim-row")?.scrollIntoView({ block: "nearest" });
+      reveal(document.querySelector(".vim-row"));
     }
     return true;
   }
@@ -2693,7 +2694,10 @@ async function boot() {
   $("btn-empty-new").innerHTML = icon("plus", 14) + tx("New note");
   const [bs, bp, bv] = $("modes").children;
   bs.innerHTML = icon("edit"); bp.innerHTML = icon("split"); bv.innerHTML = icon("eye");
-  if ((flags.sidebar || localStorage.getItem("sidebar")) === "off") $("app").classList.add("no-sidebar");
+  if ((flags.sidebar || localStorage.getItem("sidebar")) === "off") {
+    $("app").classList.add("no-sidebar");
+    document.querySelector(".sidebar").inert = true;
+  }
 
   preview = createPreview($("preview"), {
     onOpenWiki: openWiki,
@@ -3285,13 +3289,25 @@ async function selftest() {
   await sleep(100);
   editor.view.dispatch({ selection: { anchor: 1 } });
   await sleep(250);
-  const x0 = document.querySelector(".cm-cursor").getBoundingClientRect().left;
+  const bar = editor.view.dom.querySelector(".cm-cursor");
+  const x0 = bar.getBoundingClientRect().left;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   editor.view.dispatch({ selection: { anchor: 6 } });
-  await sleep(35);
-  const xMid = document.querySelector(".cm-cursor").getBoundingClientRect().left;
-  await sleep(300);
-  const x1 = document.querySelector(".cm-cursor").getBoundingClientRect().left;
-  check("caret moves with an animation (mid " + Math.round(xMid - x0) + " of " + Math.round(x1 - x0) + " px)", xMid > x0 + 0.5 && xMid < x1 - 0.5);
+  // Wait for CM's measure pass, then sample the transition on its own clock.
+  let glide;
+  for (let frame = 0; frame < 12 && !glide; frame++) {
+    await new Promise(requestAnimationFrame);
+    glide = bar.getAnimations().find(a => a.transitionProperty === "left");
+    if (reduced && bar.getBoundingClientRect().left !== x0) break;
+  }
+  if (glide) {
+    glide.pause();
+    glide.currentTime = glide.effect.getTiming().duration / 2;
+  }
+  const xMid = bar.getBoundingClientRect().left;
+  glide?.finish();
+  const x1 = bar.getBoundingClientRect().left;
+  check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3301,9 +3317,9 @@ async function selftest() {
   const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
   settings.set({ smoothCursor: true });
   await sleep(50);
-  const cur = document.querySelector(".cm-cursor");
+  const cur = editor.view.dom.querySelector(".cm-fat-cursor");
   const cs = cur && getComputedStyle(cur);
-  check("caret glides and breathes", !!cs && cs.transitionProperty.includes("left") && cs.animationName.startsWith("cur-") && document.documentElement.dataset.smooth === "on");
+  check("caret glides and breathes", !!cs && (reduced ? cs.animationName === "none" : cs.transitionProperty.includes("left") && cs.animationName.startsWith("cur-")) && document.documentElement.dataset.smooth === "on");
   check("vim panel inside pane", !!vp && vp.getBoundingClientRect().left >= pb.left && vp.getBoundingClientRect().right <= pb.right + 1);
   settings.set({ vim: false });
   check("reset restores defaults", settings.get().vim === false && $("vim-badge").hidden);

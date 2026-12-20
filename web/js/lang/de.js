@@ -1,5 +1,6 @@
 // Deutsch
 export default {
+  "ui.smooth_scrolling_1mb2v8q": "Sanftes Scrollen",
   "agent-activity.settings": "Einstellungen",
   "agent-activity.close": "Schließen",
   "agent-activity.activity": "Agent-Aktivität",

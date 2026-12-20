@@ -72,3 +72,5 @@
   -webkit-user-select: none;
 }
 [data-preview-code-numbers="on"] .preview pre.pv-code code { flex: 1; min-width: 0; }
+/* In split mode the outer pane is clipped. CM owns the synced viewport. */
+.column[data-mode="split"] .editor-host .cm-scroller { overflow: auto !important; }

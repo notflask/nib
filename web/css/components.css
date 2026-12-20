@@ -622,3 +622,8 @@ body:has(.pr-root) #zone-badge { display: none; }
 .ag-event[data-kind="delete"] .ag-act { color: var(--status-4, var(--tag-4)); }
 .ag-event .ag-what { flex: 1; min-width: 0; color: var(--ink); font-size: var(--fs-body); }
 .ag-event .ag-time { flex: none; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+
+#zone-badge .zb-mode, #vim-badge {
+  transition: color 100ms ease-out, background-color 100ms ease-out;
+  white-space: nowrap;
+}

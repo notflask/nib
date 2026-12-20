@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 import { fuzzyMatch } from "./search-ui.js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -246,7 +247,7 @@ export function suggest(input, tags, mine) {
     selected = (index + rows.length) % rows.length;
     Array.from(popup.children).forEach((el,i) => el.setAttribute("aria-selected", i === selected));
     input.setAttribute("aria-activedescendant", popup.children[selected].id);
-    popup.children[selected].scrollIntoView({block:"nearest"});
+    reveal(popup.children[selected]);
   }
   function accept(index) {
     input.value = rows[index].tag;

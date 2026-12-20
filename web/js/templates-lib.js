@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 import { templateBody } from "./agent-activity.js";
 import { Marked } from "marked";
 import { api } from "./api.js";
@@ -124,7 +125,7 @@ function picker(items, title, apply, starter = false) {
     const {item, button} = rows[index];
     button.setAttribute("aria-pressed", "true");
     button.tabIndex = 0;
-    button.scrollIntoView({block:"nearest"});
+    reveal(button);
     if (previewed === item) return;
     previewed = item;
     pane.replaceChildren();

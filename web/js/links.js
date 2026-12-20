@@ -1,3 +1,4 @@
+import { reveal } from "./smooth-scroll.js";
 import { invoke } from "@tauri-apps/api/core";
 import { hoverTooltip, EditorView, tooltips } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
@@ -126,7 +127,7 @@ export function jump(editor, S, setMode, fragment) {
     if (S.mode === "source") setMode("split");
     const section = sections(document.getElementById("preview")).find(h => h.name === slug(fragment));
     section?.node.focus({preventScroll: true});
-    section?.node.scrollIntoView({block: "center"});
+    reveal(section?.node, "center");
     return;
   }
   view.dispatch({selection: {anchor, head}, effects: EditorView.scrollIntoView(anchor, {y:"center"})});

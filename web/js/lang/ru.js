@@ -1,5 +1,6 @@
 // Русский
 export default {
+  "ui.smooth_scrolling_1mb2v8q": "Плавная прокрутка",
   "agent-activity.settings": "Настройки",
   "agent-activity.close": "Закрыть",
   "agent-activity.activity": "Активность агентов",
