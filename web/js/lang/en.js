@@ -1125,6 +1125,7 @@ export default {
   "vaults-ui.local": "Only on this computer",
   "vaults-ui.syncOn": "Sync with Google Drive",
   "vaults-ui.syncOff": "Stop syncing",
+  "vaults-ui.syncAll": "Sync all vaults",
   "vaults-ui.missing": "Folder not found",
   "vaults-ui.newLocal": "New vault…",
   "vaults-ui.newSynced": "New synced vault…",

@@ -1149,5 +1149,6 @@ export default {
   "sync-ui.nibAuto": "Mit dem Nib-Server synchronisieren",
   "sync-ui.usage": "{used} von {quota} belegt",
   "sync-ui.googleSection": "Google Drive",
-  "sync-ui.needBoth": "E-Mail und Passwort eingeben."
+  "sync-ui.needBoth": "E-Mail und Passwort eingeben.",
+  "vaults-ui.syncAll": "Alle Vaults synchronisieren"
 };

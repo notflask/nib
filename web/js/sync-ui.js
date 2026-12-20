@@ -98,9 +98,12 @@ export async function syncPage(body) {
   let timer = 0;
   const vault = String(await invoke("vault_path").catch(() => "")).split(/[\\/]/).filter(Boolean).pop() || "Vault";
   let connecting = false;
+  let seq = 0;
+  // Two renders can overlap (timer + click). Fetch everything first, then build synchronously, and let only the newest one draw.
   async function render(force = false) {
-    const s = await state();
-    if (!host.isConnected) return;
+    const mine = ++seq;
+    const [s, a] = await Promise.all([state(), invoke("account_status").catch(() => ({ signedIn: false }))]);
+    if (mine !== seq || !host.isConnected) return;
     const cur = host.querySelector("input:focus");
     if (cur && !connecting && !force) { // do not rebuild under a field the user is typing in
       paint(s, true);
@@ -109,20 +112,18 @@ export async function syncPage(body) {
     host.replaceChildren();
     flash = el(host, "p", "", "sync-note plg-err");
     flash.hidden = true;
-    if (!s.connected) nib(card(host, T.nibTitle, "nib-card"), await invoke("account_status"));
+    nib(card(host, T.nibTitle, "nib-card"), a);
     const g = card(host, T.googleSection, "g-card");
     if (!s.connected) disconnected(g, s);
     else connected(g, s);
     paint(s, false);
   }
   function paint(s, light) {
-    const line = host.querySelector(".sync-status");
-    if (line) {
+    for (const line of host.querySelectorAll(".sync-status")) {
       line.textContent = summary(s.status);
       line.classList.toggle("plg-err", s.status.state === "error");
     }
-    const detail = host.querySelector(".sync-detail");
-    if (detail) {
+    for (const detail of host.querySelectorAll(".sync-detail")) {
       const st = s.status;
       const bits = [];
       if (st.uploaded || st.downloaded) bits.push(t("sync-ui.counts", { up: st.uploaded, down: st.downloaded }));

@@ -1163,5 +1163,6 @@ export default {
   "sync-ui.nibAuto": "Синхронізувати із сервером Nib",
   "sync-ui.usage": "Використано {used} із {quota}",
   "sync-ui.googleSection": "Google Drive",
-  "sync-ui.needBoth": "Введіть е-пошту й пароль."
+  "sync-ui.needBoth": "Введіть е-пошту й пароль.",
+  "vaults-ui.syncAll": "Синхронізувати всі сховища"
 };

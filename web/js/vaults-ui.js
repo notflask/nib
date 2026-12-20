@@ -15,6 +15,7 @@ export const TEXT = i18nObject("vaults-ui", {
   local: "Only on this computer",
   syncOn: "Sync with Google Drive",
   syncOff: "Stop syncing",
+  syncAll: "Sync all vaults",
   missing: "Folder not found",
   newLocal: "New vault…",
   newSynced: "New synced vault…",
@@ -60,6 +61,16 @@ export async function vaultsPage(body, ctl) {
   mk(T.newSynced, true);
   const of = el(bar, "button", T.openFolder, "btn quiet");
   of.onclick = async () => { try { await ctl.pick(); } catch (x) { fail(x); } };
+  const all = el(bar, "button", T.syncAll, "btn quiet");
+  all.onclick = async () => {
+    try {
+      say("");
+      for (const v of await invoke("vaults_list")) if (!v.sync && v.exists) await invoke("vault_set_sync", { path: v.path, on: true });
+      const st = await invoke("sync_status").catch(() => null);
+      if (st && !st.connected) say(T.needAccount);
+      await paint();
+    } catch (x) { fail(x); }
+  };
   el(host, "p", T.newHint, "sync-fine");
 
   const list = el(host, "div", "", "vault-list");
