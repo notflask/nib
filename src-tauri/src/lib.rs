@@ -1,6 +1,4 @@
 mod paths;
-#[cfg(any(windows, target_os = "macos"))]
-pub mod secrets;
 mod organize;
 mod templates;
 mod search;

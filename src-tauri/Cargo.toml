@@ -45,8 +45,5 @@ panic = "abort"
 codegen-units = 1
 strip = true
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
-
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.8"
