@@ -178,6 +178,48 @@ fn run(
 mod tests {
     use super::*;
     #[test]
+    fn backup_round_trip_includes_attachments() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let c = tempfile::tempdir().unwrap();
+        let src = a.path().canonicalize().unwrap();
+        let dst = b.path().canonicalize().unwrap();
+        let recovered = c.path().canonicalize().unwrap();
+        let data = b"GIF89atest";
+        let name = images::save(&src, data).unwrap().unwrap();
+        let body = format!("![test](../.attachments/{name})");
+        let p = src.join("sub/test.md");
+        mirror(&src, &dst, &p, &body).unwrap();
+        let file = dst.join("sub/test.md");
+        let before = file.metadata().unwrap().modified().unwrap();
+        mirror(&src, &dst, &p, &body).unwrap();
+        assert_eq!(before, file.metadata().unwrap().modified().unwrap());
+        let plan = restore(&recovered, &dst, None).unwrap();
+        assert!(!recovered.join("sub/test.md").exists());
+        restore(&recovered, &dst, Some(plan.token)).unwrap();
+        assert_eq!(images::load(&recovered, &name).unwrap(), data);
+        assert_eq!(
+            history::read(&recovered, &recovered.join("sub/test.md")).unwrap(),
+            body
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mirror_and_restore_reject_symlink_parents() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let c = tempfile::tempdir().unwrap();
+        let root = a.path().canonicalize().unwrap();
+        let dst = b.path().canonicalize().unwrap();
+        let path = root.join("sub/test.md");
+        files::write(&root, &path, b"test", true).unwrap();
+        std::os::unix::fs::symlink(c.path(), dst.join("sub")).unwrap();
+        assert!(mirror(&root, &dst, &path, "test").is_err());
+        assert!(restore(&dst, &root, None).is_err());
+        assert!(!c.path().join("test.md").exists());
+    }
+    #[test]
     fn restore_requires_current_preview() {
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
