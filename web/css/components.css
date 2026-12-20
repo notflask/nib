@@ -513,3 +513,13 @@
 .key-help p { white-space: pre-line; line-height: 2; margin-block: var(--s4); font-size: var(--fs-body); }
 .key-help button { margin-right: var(--s2); }
 .vim-badge.save-notice { position: fixed; bottom: var(--s12); pointer-events: none; }
+
+/* Sidebar rhythm: roomier rows, one scroll area for notebooks, statuses, tags and plugin sections, fixed footer */
+.nav-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-bottom: var(--s3); }
+.nav-scroll > .nav { flex: none; overflow: visible; padding-bottom: var(--s2); gap: 2px; }
+.nav-scroll > .nav-plugins { max-height: none; overflow: visible; padding: 0 var(--s3) var(--s2); }
+.nav .sec-head { margin-top: var(--s4); min-height: var(--row-h); }
+.nav > .sec-head:first-child { margin-top: var(--s1); }
+.nav .nav-gap { height: var(--s3); }
+.side-foot { height: 52px; border-top: 1px solid var(--hairline); padding: 0 var(--s4) 0 var(--s5); }
+.agents-wrap { padding: var(--s2) var(--s3); }

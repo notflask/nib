@@ -1,4 +1,6 @@
 import { platformTest } from "./platform.js";
+import * as org from "./organize.js";
+import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
@@ -73,6 +75,7 @@ function relTime(ms) {
 }
 
 function inNav(n, nav) {
+  if (!org.includesFolder(n.folder)) return false;
   if (nav === "trash") return n.trashed;
   if (n.trashed) return false;
   if (nav === "all") return true;
@@ -122,7 +125,10 @@ const joinFolder = (parent, name) => parent ? parent + "/" + name : name;
 function compareFolders(a, b) {
   const left = a.split("/"), right = b.split("/");
   for (let i = 0; i < Math.min(left.length, right.length); i++) {
-    if (left[i] !== right[i]) return left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+    if (left[i] !== right[i]) {
+      const rank = parts => org.rank(parts.slice(0, i + 1).join("/"));
+      return rank(left) - rank(right) || left[i].localeCompare(right[i]) || (left[i] < right[i] ? -1 : 1);
+    }
   }
   return left.length - right.length;
 }
@@ -142,6 +148,7 @@ async function changeFolder(from, to) {
     return;
   }
   if (from) {
+    await org.renamed(from, to);
     renameNotebookIcons(from, to);
     for (const key of Object.keys(S.fold)) {
       if (!key.startsWith("nb:") || !within(key.slice(3), from)) continue;
@@ -172,11 +179,8 @@ function folderChoices(run) {
   }));
 }
 
-function notebookPrompt(anchor, parent = "") {
-  showMenu(anchor, [
-    { head: folderLabel(parent) },
-    { input: "Notebook name", onSubmit: name => changeFolder(null, joinFolder(parent, name)) },
-  ]);
+function notebookPrompt(anchor, parent = org.workspace) {
+  templates.startNotebook(templateContext(), parent);
 }
 
 function renameNotebook(anchor, folder) {
@@ -189,7 +193,7 @@ function renameNotebook(anchor, folder) {
 function createItems(anchor, folder) {
   const prompt = parent => notebookPrompt(anchor, parent);
   return [
-    { shortcut: "book", label: "New notebook", icon: icon("plus"), run: () => prompt("") },
+    { shortcut: "book", label: "New notebook", icon: icon("plus"), run: () => prompt(org.workspace) },
     { label: "New sub-notebook", icon: icon("notebook"), run: () => {
       if (folder) prompt(folder);
       else if (S.folders.length) showMenu(anchor, [{ head: "Choose parent notebook" }, ...folderChoices(prompt)]);
@@ -201,6 +205,7 @@ function createItems(anchor, folder) {
 function manageItems(anchor, folder) {
   return [
     ...createItems(anchor, folder),
+    ...org.bookItems(folder),
     { label: IMPORT_TEXT.command, icon: icon("folder"), run: () => openImport(S.folders, folder, () => syncExternal(true)) },
     { sep: true },
     { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
@@ -218,10 +223,11 @@ function manageItems(anchor, folder) {
 
 function wireNotebookDrag() {
   let drag, over;
-  function highlight(row) {
+  function highlight(row, edge) {
+    if (over) delete over.dataset.edge;
     over?.classList.remove("drop-target");
     over = row;
-    over?.classList.add("drop-target");
+    if (edge) row.dataset.edge = edge; else over?.classList.add("drop-target");
   }
   document.addEventListener("dragstart", e => {
     const row = e.target.closest('#nav [draggable="true"], #rows [draggable="true"]');
@@ -237,7 +243,7 @@ function wireNotebookDrag() {
     if (!row || (drag.folder && within(row.dataset.nav.slice(3), drag.folder))) return highlight(null);
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
-    highlight(row);
+    highlight(row, org.edge(drag.folder, row, e.clientY));
   });
   $("nav").addEventListener("dragleave", e => {
     if (!over?.contains(e.relatedTarget)) highlight(null);
@@ -248,7 +254,9 @@ function wireNotebookDrag() {
     e.preventDefault();
     const parent = target.dataset.nav.slice(3);
     if (drag.folder && within(parent, drag.folder)) return;
-    if (drag.folder) changeFolder(drag.folder, joinFolder(parent, leaf(drag.folder)));
+    const edge = org.edge(drag.folder, target, e.clientY);
+    if (edge) org.reorder(drag.folder, parent, edge);
+    else if (drag.folder) changeFolder(drag.folder, joinFolder(parent, leaf(drag.folder)));
     else moveTo(parent, drag.id);
     highlight(null);
     drag = null;
@@ -291,14 +299,14 @@ function notebookTree() {
     for (let f = n.folder; f; f = parentOf(f)) counts.set(f, (counts.get(f) || 0) + 1);
   }
   const parents = new Set(S.folders.map(parentOf));
-  return S.folders.map(folder => ({
-    folder, name: leaf(folder), indent: folder.split("/").length - 1,
+  return S.folders.filter(org.includesFolder).map(folder => ({
+    folder, name: leaf(folder), indent: folder.split("/").length - (org.workspace || ".").split("/").length,
     count: counts.get(folder) || 0, branch: parents.has(folder),
   }));
 }
 
 function hiddenByFold(folder) {
-  for (let f = parentOf(folder); f; f = parentOf(f)) if (S.fold["nb:" + f]) return true;
+  for (let f = parentOf(folder); f && org.includesFolder(f); f = parentOf(f)) if (S.fold["nb:" + f]) return true;
   return false;
 }
 
@@ -306,7 +314,7 @@ function hiddenByFold(folder) {
 function vaultTags() {
   const counts = new Map();
   for (const n of S.notes) {
-    if (n.trashed) continue;
+    if (!inNav(n, "all")) continue;
     for (const t of n.tags) counts.set(t, (counts.get(t) || 0) + 1);
   }
   return [...counts]
@@ -316,8 +324,8 @@ function vaultTags() {
 function renderNav() {
   const c = settings.get();
   $("nav").dataset.density = c.sidebarDensity;
-  const live = S.notes.filter((n) => !n.trashed);
-  const trash = S.notes.length - live.length;
+  const live = S.notes.filter(n => inNav(n, "all"));
+  const trash = S.notes.filter(n => inNav(n, "trash")).length;
   let h = navRow({ key: "all", label: "All Notes", glyph: icon("notes"), count: live.length });
   if (c.showTemplates) h += navRow({ key: "templates", label: "Templates", glyph: icon("template"), count: "" });
   if (c.showPinned) h += navRow({ key: "pinned", label: "Pinned", glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
@@ -349,6 +357,7 @@ function renderNav() {
   }
   if (c.showTrash) h += `<div class="section nav-gap"></div>` + navRow({ key: "trash", label: "Trash", glyph: icon("trash"), count: trash });
   $("nav").innerHTML = h;
+  org.chip();
 }
 
 // ── Note list ─────────────────────────────────────────────
@@ -414,6 +423,7 @@ function renderChrome() {
 
 function renderMeta(m) {
   const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
+  org.hideTags();
   $("meta").hidden = !settings.get().showMeta;
   $("meta").innerHTML = `
     <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
@@ -427,6 +437,7 @@ let menuOff = null;
 let menuClosed = null;
 let menuAnchor = null;
 function closeMenu() {
+  org.hideTags();
   document.getElementById("menu")?.remove();
   menuOff?.();
   menuOff = null;
@@ -463,9 +474,9 @@ function showMenu(anchor, items, opts = {}) {
       e.preventDefault(); e.stopPropagation();
     }
     if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
-    if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
+    if (!e.isComposing && e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
-  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
   (m.querySelector("input") || m.querySelector(".checked") || m.querySelector(".menu-item"))?.focus({ preventScroll: true });
@@ -494,7 +505,7 @@ function openIconPicker(anchor, folder) {
     const cm = byId(S.current);
     if (cm) renderMeta(cm);
   });
-  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
 }
@@ -560,38 +571,15 @@ function statusMenu(anchor, m = byId(S.current)) {
 }
 
 // ── Templates ─────────────────────────────────────────────
-const TEMPLATES = [
-  { title: "Meeting notes", body: "## Agenda\n\n- \n\n## Notes\n\n\n## Action items\n\n- [ ] \n" },
-  { title: "Daily note", body: "## Today\n\n- [ ] \n\n## Log\n\n" },
-  { title: "Project spec", body: "## Goal\n\n\n## Non-goals\n\n\n## Approach\n\n\n## Open questions\n\n- \n" },
-  { title: "Bug report", body: "## Summary\n\n\n## Steps to reproduce\n\n1. \n\n## Expected\n\n\n## Actual\n\n" },
-  { title: "Code snippet", body: "```\n\n```\n" },
-];
+function templateContext() {
+  return { S, editor, flush, newNote, openNote, setMode, closeSettings, refreshAll, rememberFolds, pickNav,
+    title: () => $("title").value, trashed: () => byId(S.current)?.trashed, error: setState };
+}
 
-async function openTemplates({ fresh = false } = {}) {
-  if (!fresh && S.current == null) return;
-  const mine = S.notes.filter((n) => !n.trashed && n.folder === "Templates");
-  const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: (await api.read(n.id)).body })));
-  const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
-  // from the sidebar row: make a new note from the chosen template; from the editor: insert at the caret
-  const use = fresh ? async (t) => { await newNote(); editor.insert(t.body); } : (t) => editor.insert(t.body);
-  openPalette({
-    mode: "templates",
-    icon: "template",
-    placeholder: fresh ? PALETTE_TEXT.templateNewPlaceholder : PALETTE_TEXT.templateInsertPlaceholder,
-    ariaLabel: PALETTE_TEXT.groupTemplates,
-    provider: (q) => all.filter((t) => fuzzyMatch(t.title, q).ok)
-      .map((t) => ({
-        id: "t:" + t.title,
-        group: PALETTE_TEXT.groupTemplates,
-        title: t.title,
-        sub: t.hint,
-        type: PALETTE_TEXT.typeTemplate,
-        icon: "template",
-        hints: [{ label: PALETTE_TEXT.hintUseTemplate, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
-        run: () => use(t),
-      })),
-  });
+function openTemplates({ fresh = false } = {}) {
+  if (!fresh && (S.current == null || byId(S.current)?.trashed)) return;
+  closePalette({ immediate: true });
+  return templates.choose(templateContext(), fresh).catch(e => setState(String(e)));
 }
 
 function renderBacklinks(note) {
@@ -606,6 +594,7 @@ function showEmpty(on) {
 
 async function refreshAll() {
   [S.notes, S.folders] = await Promise.all([api.list(""), api.folders()]);
+  await org.load(S.folders);
   S.folders.sort(compareFolders);
   S.titles = S.notes.filter((n) => !n.trashed).map((n) => n.title).sort((a, b) => a.localeCompare(b));
   S.titleLower = new Set(S.titles.map((t) => t.toLowerCase()));
@@ -760,7 +749,7 @@ async function pickNav(key) {
 
 async function newNote() {
   await flush();
-  const folder = S.nav.startsWith("nb:") ? S.nav.slice(3) : "";
+  const folder = S.nav.startsWith("nb:") ? S.nav.slice(3) : org.workspace;
   const id = await api.create(folder, null);
   if (!S.nav.startsWith("nb:")) S.nav = "all";
   S.query = "";
@@ -979,7 +968,7 @@ const telescope = createTelescope({
   getEditor: () => editor, getCurrentNote: () => S.current, getMode: () => S.mode,
   getScroller: () => $("scroller"), getPreviewEl: () => $("preview"), getOutlineBtn: () => $("btn-outline"),
   getSettings: () => settings.get(), setTheme: theme => settings.set({ theme }),
-  applyAppearance, byId, openNote, openPalette, vaultTags, notebookTree, notes: () => S.notes,
+  applyAppearance, byId, openNote, openPalette, vaultTags, notebookTree, notes: () => S.notes.filter((n) => org.includesFolder(n.folder)),
 });
 
 function paletteItems(q, notesOnly = false) {
@@ -994,6 +983,7 @@ function paletteItems(q, notesOnly = false) {
     ...telescope.extraCommands(),
     { id: "new", title: "New note", keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
+    ...org.commands(openNotebookPicker),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
@@ -1183,12 +1173,12 @@ function openMovePicker({ noteId = S.current, folder, fromPalette = false } = {}
   });
 }
 
-function openNotebookPicker({ fromPalette = false } = {}) {
+function openNotebookPicker({ fromPalette = false, workspace = false } = {}) {
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   openPalette({
     mode: "notebooks",
     icon: "notebook",
-    placeholder: PALETTE_TEXT.notebookPlaceholder,
+    placeholder: workspace ? org.TEXT.enter : PALETTE_TEXT.notebookPlaceholder,
     ariaLabel: PALETTE_TEXT.notebookAria,
     fieldRing: true,
     back: fromPalette ? () => openPalette() : null,
@@ -1207,7 +1197,7 @@ function openNotebookPicker({ fromPalette = false } = {}) {
           checked: S.nav === "nb:" + nb.folder,
           type: PALETTE_TEXT.typeNotebook,
           hints: nbHints,
-          run: () => pickNav("nb:" + nb.folder),
+          run: () => workspace ? org.scope(nb.folder) : pickNav("nb:" + nb.folder),
         });
       }
       return rows;
@@ -1375,6 +1365,7 @@ const CATS = [
   { id: "fonts", label: "Fonts", icon: "type" },
   { id: "editor", label: "Editor", icon: "edit" },
   ...EXTRA_CATS,
+  templates.templateCategory,
   { id: "files", label: "Files", icon: "folder" },
   { id: "activity", label: STATS.title, icon: "clock" },
   { id: "backup", label: ARCHIVE.backup, icon: "folder" },
@@ -1392,7 +1383,8 @@ const ACTIONS = [
   { id: "paletteAlt", label: "Command palette (alternate)", keys: "Mod+P", always: true, run: () => P.open ? closePalette() : openPalette() },
   { id: "quick", label: "Quick note switcher", keys: "Mod+Shift+O", run: () => openPalette(q => paletteItems(q, true), "Switch note…") },
   { id: "global", label: "Search all notes", keys: "Mod+Shift+F", run: () => { pickNav("all"); searchList(); } },
-  { id: "book", label: "New notebook", keys: "Mod+Shift+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
+  { id: "new-window", label: org.TEXT.draft, keys: "Mod+Shift+N", run: org.draft },
+  { id: "book", label: "New notebook", keys: "Mod+Alt+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
   { id: "list", label: "Toggle note list", keys: "Mod+Shift+L", run: toggleList },
   { id: "task", label: "Toggle task checkbox", keys: "Mod+Shift+X", run: toggleTask },
   { id: "pin", label: "Toggle pin", keys: "Mod+Shift+P", run: togglePin },
@@ -1622,6 +1614,7 @@ function renderSettings({ animate = false } = {}) {
   }
   $("pref-title").textContent = title;
   body.innerHTML = html;
+  if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
   body.classList.remove("enter");
@@ -2108,6 +2101,7 @@ function navigationKey(e) {
 }
 
 function wire() {
+  org.wire({ state: S, compare: compareFolders, render: renderNav, pick: pickNav, menu: showMenu, report: setState, refresh: () => syncExternal(true) });
   wireNotebookDrag();
   $("sort-chip").onclick = sortMenu;
   $("nav").addEventListener("contextmenu", (e) => {
@@ -2160,6 +2154,7 @@ function wire() {
     if (!m) return;
     showMenu(b, [
       ...noteItems(m),
+      ...org.noteItems(id),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
       !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
@@ -2220,8 +2215,11 @@ function wire() {
       pickNav("tag:" + e.target.closest("[data-tag]").dataset.tag);
     }
   });
+  $("meta").addEventListener("focusin", e => {
+    if (e.target.id === "tag-input") org.suggest(e.target, vaultTags(), byId(S.current)?.tags || []);
+  });
   $("meta").addEventListener("keydown", async (e) => {
-    if (e.target.id !== "tag-input") return;
+    if (e.target.id !== "tag-input" || e.isComposing) return;
     const m = byId(S.current);
     if (e.key === "Escape") { e.target.value = ""; e.target.blur(); }
     if (e.key === "Enter" && m) {
@@ -2298,6 +2296,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (e.target.closest?.("dialog.tpl")) return;
     const dialog = document.querySelector(".key-help[open]");
     if (dialog) {
       if (e.key === "Escape") { e.preventDefault(); dialog.close(); }
@@ -2425,8 +2424,8 @@ async function tagMenu(anchor = "btn-tags") {
     if (S.current !== m.id) return;
     renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(anchor);
   };
-  const used = new Map();
-  for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
+  const tags = vaultTags();
+  const used = new Map(tags.map(t => [t.tag, t.count]));
   const mine = byId(m.id).tags;
   const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
   const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
@@ -2435,6 +2434,7 @@ async function tagMenu(anchor = "btn-tags") {
     ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
     ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
   ], { align: "right", width: 220 });
+  org.suggest($("menu").querySelector("input"), tags, mine);
 }
 
 const onboarding = createOnboarding({
@@ -2467,6 +2467,7 @@ async function boot() {
   settings.applyCss();
   scheme.addEventListener("change", () => { applyAppearance(); requestAnimationFrame(renderPluginSections); });
   applyAppearance();
+  if (org.isDraft()) return org.editDraft();
 
   $("btn-sidebar").innerHTML = icon("sidebar");
   $("btn-sidebar-open").innerHTML = icon("sidebar");
@@ -2579,6 +2580,7 @@ async function selftest() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
   platformTest(check, MOD_KEY_CAP);
+  templates.templateSelftest(check);
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
@@ -3264,6 +3266,8 @@ async function selftest() {
   }
   closeSettings(); settings.set({ vim: false, vimNavigation: false }); await sleep(600);
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
+  await org.selftest(check);
+  await templates.templateVaultSelftest(check, templateContext());
   await log("DONE");
 }
 

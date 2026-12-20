@@ -1,6 +1,8 @@
 mod paths;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod secrets;
+mod organize;
+mod templates;
 mod search;
 mod backup;
 mod export;
@@ -56,6 +58,7 @@ struct Link {
 
 #[derive(Serialize)]
 struct Opened {
+    template: Option<templates::Fields>,
     meta: NoteMeta,
     body: String,
     backlinks: Vec<Link>,
@@ -161,7 +164,7 @@ fn read(app: State<App>, id: usize) -> Result<Opened, String> {
             .into_iter()
             .map(|i| Link { snippet: links::snippet(&v.notes[i].body, &v.notes[id].title), id: i, title: v.notes[i].title.clone() })
             .collect();
-        Ok(Opened { meta: meta(id, &v.notes[id]), body: v.notes[id].body.clone(), backlinks, mentions: links::mentions(&v.notes, id) })
+        Ok(Opened { template: templates::fields(&v.notes[id].folder, &v.notes[id].front), meta: meta(id, &v.notes[id]), body: v.notes[id].body.clone(), backlinks, mentions: links::mentions(&v.notes, id) })
     })
 }
 
@@ -385,6 +388,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            organize::organization, organize::open_draft, organize::publish_draft,
             history::history, history::activity_log, export::export_notes, backup::backup,
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
