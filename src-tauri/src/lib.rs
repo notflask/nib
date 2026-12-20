@@ -1,4 +1,5 @@
 mod mcp;
+mod plugins;
 mod md;
 mod vault;
 
@@ -296,6 +297,7 @@ pub fn run() {
         std::process::exit(1);
     });
     tauri::Builder::default()
+        .manage(plugins::Plugins::default())
         .manage(App { vault: Mutex::new(vault) })
         .setup(|app| {
             mcp::start(app.handle().clone());
@@ -306,8 +308,25 @@ pub fn run() {
             rescan, resolve_link, pick_vault, open_url, flags, log,
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
-            mcp::agents_install, mcp::agents_uninstall
+            mcp::agents_install, mcp::agents_uninstall,
+            plugins::plugins_dir,
+            plugins::plugins_list,
+            plugins::plugins_set_state,
+            plugins::plugins_read_file,
+            plugins::plugins_storage_get,
+            plugins::plugins_storage_set,
+            plugins::plugins_storage_delete,
+            plugins::plugins_settings_get,
+            plugins::plugins_settings_set,
+            plugins::plugins_fetch,
+            plugins::plugins_scaffold,
+            plugins::plugins_proc_start,
+            plugins::plugins_proc_call,
+            plugins::plugins_proc_stop,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); }
+        });
 }
