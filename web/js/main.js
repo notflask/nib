@@ -1183,6 +1183,57 @@ async function syncExternal1(force) {
   }
 }
 
+// Small text prompt anchored to a button (menu with one input).
+function askText(anchor, placeholder) {
+  return new Promise((resolve) => {
+    let done = false;
+    showMenu(anchor, [{ input: placeholder, onSubmit: (v) => { done = true; resolve(v); } }], { align: "right", width: 220 });
+    menuClosed = () => setTimeout(() => { if (!done) resolve(null); });
+  });
+}
+
+const pluginHost = {
+  listNotes: async () => S.notes.filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags, status: n.status, pinned: n.pinned, modified: n.modified })),
+  searchNotes: async (q) => (await api.list(q)).filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder, tags: n.tags })),
+  readNote: async (id) => { const o = await api.read(id); return { meta: o.meta, body: o.body }; },
+  createNote: async (o) => {
+    const id = await api.create(String(o.folder || ""), o.title ? String(o.title) : null);
+    if (o.body) await api.write(id, String(o.body));
+    if (o.tags?.length) await api.setTags(id, o.tags.map(String));
+    await refreshAll();
+    const m = byId(id);
+    return { id, title: m?.title, folder: m?.folder, tags: m?.tags };
+  },
+  appendNote: async (id, text) => { const o = await api.read(id); await api.write(id, o.body.replace(/\n*$/, "\n") + text + "\n"); await syncExternal(true); },
+  updateNote: async (id, body) => { await api.write(id, body); await syncExternal(true); },
+  moveNote: async (id, folder) => { await api.moveNote(id, folder); await refreshAll(); },
+  trashNote: async (id) => { await api.trash(id); await syncExternal(true); },
+  setTags: async (id, tags) => { upsert(await api.setTags(id, tags)); await refreshAll(); },
+  toast: (m) => { setState(m); clearTimeout(pluginHost.t); pluginHost.t = setTimeout(() => setState(S.dirty ? "Editing" : "Saved"), 2500); },
+  confirm: async (m) => window.confirm(m),
+};
+
+// Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
+async function tagMenu() {
+  const m = byId(S.current);
+  if (!m || m.trashed) return;
+  const set = async (tags) => {
+    try { upsert(await api.setTags(m.id, [...new Set(tags)])); } catch { setState("Tags not saved"); return; }
+    if (S.current !== m.id) return;
+    renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu();
+  };
+  const used = new Map();
+  for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
+  const mine = byId(m.id).tags;
+  const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
+  const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
+  showMenu($("btn-tags"), [
+    { input: "Add a tag…", onSubmit: (v) => set([...mine, ...v.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)]) },
+    ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
+    ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
+  ], { align: "right", width: 220 });
+}
+
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
   if (flags.theme) settings.set({ theme: "default", appearance: flags.theme });
