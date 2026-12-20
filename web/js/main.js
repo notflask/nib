@@ -11,7 +11,7 @@ import * as templates from "./templates-lib.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { syncPage, TEXT as SYNC } from "./sync-ui.js";
-import { updatesPage, silentCheck, initUpdateButton } from "./updater-ui.js";
+import { updatesPage, silentCheck, initUpdateButton, checkOnFocus } from "./updater-ui.js";
 import { vaultsPage, TEXT as VAULTS } from "./vaults-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
@@ -1548,7 +1548,7 @@ const ROWS = [
   { cat: "hotkeys", label: N("Restore defaults"), hint: N("Put every shortcut back to its original keys."), type: "hkreset" },
 
   { cat: "about", section: N("Nib") },
-  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.6" },
+  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "" },
   { cat: "about", get label() { return OB_TEXT.settingsRowLabel; }, get hint() { return OB_TEXT.settingsRowHint; }, type: "welcome" },
 ];
 
@@ -2755,7 +2755,7 @@ async function boot() {
   if (!flags.selftest) startConfigSync(settings, () => ext.applyExtConfig());
   setInterval(syncExternal, 1500);
   initUpdateButton($("update-btn"));
-  if (!flags.selftest) { setTimeout(silentCheck, 12000); setInterval(silentCheck, 6 * 3600 * 1000); }
+  if (!flags.selftest) { setTimeout(silentCheck, 12000); setInterval(silentCheck, 6 * 3600 * 1000); checkOnFocus(); }
   setInterval(renderList, 60000);
 }
 

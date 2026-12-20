@@ -23,7 +23,9 @@ const noEval = {
   },
 };
 
+const appVersion = JSON.parse((await import("node:fs")).readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
 const opts = {
+  define: { __APP_VERSION__: JSON.stringify(appVersion) },   // shown on the About page
   plugins: [noEval],
   entryPoints: { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css" },
   bundle: true,

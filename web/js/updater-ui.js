@@ -57,14 +57,21 @@ export function initUpdateButton(button) {
 }
 
 /** Returns the pending update (or null). Network failures reject. */
+let lastCheck = 0;
 export async function findUpdate() {
   found = await check();
+  lastCheck = Date.now();
   showButton();
   return found;
 }
 
 export async function silentCheck() {
   try { await findUpdate(); } catch { /* offline or no feed: stay quiet */ }
+}
+
+/** A long-running window would otherwise only learn of a release at the next 6-hour tick: look again when it regains focus. */
+export function checkOnFocus() {
+  window.addEventListener("focus", () => { if (Date.now() - lastCheck > 30 * 60 * 1000) silentCheck(); });
 }
 
 export async function updatesPage(body) {
