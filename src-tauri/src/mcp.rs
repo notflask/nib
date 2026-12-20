@@ -750,6 +750,15 @@ pub fn start(app: AppHandle) {
         });
     }
 }
+
+pub fn running_port(app: &AppHandle) -> Option<u16> {
+    let state = app.try_state::<Server>()?;
+    if !state.running {
+        return None;
+    }
+    let settings = state.settings.lock().ok()?;
+    settings.as_ref().ok().map(|s| s.port)
+}
 #[tauri::command]
 pub fn agents_info(state: State<Server>) -> Result<V> {
     let settings = state.settings.lock().map_err(err)?;

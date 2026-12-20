@@ -7,7 +7,12 @@ mod vault;
 use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
+    Manager, State,
+};
 use vault::{Note, Vault};
 
 struct App {
@@ -285,6 +290,39 @@ fn open_url(url: String) {
     let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
 }
 
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    let status_label = match mcp::running_port(app.handle()) {
+        Some(port) => format!("Nib MCP: running on 127.0.0.1:{port}"),
+        None => "Nib MCP: not running".into(),
+    };
+    let status = MenuItem::with_id(app, "mcp-status", status_label, false, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let open = MenuItem::with_id(app, "open", "Open Nib", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Nib", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&status, &sep, &open, &quit])?;
+    let icon = Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+    let builder = TrayIconBuilder::with_id("nib-tray")
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder.icon_templated(icon);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.icon(icon);
+    builder.build(app)?;
+    Ok(())
+}
+
 pub fn run() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
         if let Err(e) = mcp::stdio() {
@@ -306,6 +344,9 @@ pub fn run() {
         .manage(App { vault: Mutex::new(vault) })
         .setup(|app| {
             mcp::start(app.handle().clone());
+            if let Err(e) = setup_tray(app) {
+                eprintln!("tray: {e}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
