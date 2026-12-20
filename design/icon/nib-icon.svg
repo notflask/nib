@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Soft ambient + key shadow for macOS Big Sur+ squircle -->
+    <filter id="squircle-shadow" x="-15%" y="-12%" width="130%" height="134%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#140D08" flood-opacity="0.40"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#140D08" flood-opacity="0.22"/>
+    </filter>
+
+    <!-- Nib cast shadow onto the dark surface -->
+    <filter id="nib-shadow" x="-20%" y="-15%" width="140%" height="145%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#090706" flood-opacity="0.60"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#090706" flood-opacity="0.35"/>
+    </filter>
+
+    <!-- Warm obsidian squircle body gradient -->
+    <linearGradient id="body-bg" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2E2925"/>
+      <stop offset="50%" stop-color="#1E1B18"/>
+      <stop offset="100%" stop-color="#13110F"/>
+    </linearGradient>
+
+    <!-- Subtle warm radial sheen from top-center -->
+    <radialGradient id="top-sheen" cx="512" cy="170" r="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF5EA" stop-opacity="0.10"/>
+      <stop offset="55%" stop-color="#FFF5EA" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#FFF5EA" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Faint vermilion warmth behind the nib -->
+    <radialGradient id="nib-glow" cx="512" cy="515" r="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D6451F" stop-opacity="0.15"/>
+      <stop offset="65%" stop-color="#D6451F" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#D6451F" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Top inner edge specular highlight -->
+    <linearGradient id="edge-highlight" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF8F0" stop-opacity="0.34"/>
+      <stop offset="16%" stop-color="#FFF8F0" stop-opacity="0.08"/>
+      <stop offset="86%" stop-color="#000000" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.28"/>
+    </linearGradient>
+
+    <!-- Nib vermilion left facet (subtle warm light) -->
+    <linearGradient id="nib-left" x1="350" y1="220" x2="512" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F1663D"/>
+      <stop offset="40%" stop-color="#DF4D26"/>
+      <stop offset="100%" stop-color="#C23715"/>
+    </linearGradient>
+
+    <!-- Nib vermilion right facet (gentle sculptural bevel) -->
+    <linearGradient id="nib-right" x1="512" y1="220" x2="670" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E95A31"/>
+      <stop offset="44%" stop-color="#D6451F"/>
+      <stop offset="100%" stop-color="#B33111"/>
+    </linearGradient>
+
+    <!-- Nib collar / ferrule bar -->
+    <linearGradient id="collar-grad" x1="404" y1="756" x2="620" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7582F"/>
+      <stop offset="50%" stop-color="#D6451F"/>
+      <stop offset="100%" stop-color="#B13010"/>
+    </linearGradient>
+
+    <!-- Subtle top gloss over nib -->
+    <linearGradient id="nib-gloss" x1="512" y1="220" x2="512" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF4E8" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#FFF4E8" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#FFF4E8" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Nib upper rim highlight -->
+    <linearGradient id="nib-rim" x1="512" y1="220" x2="512" y2="730" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD8C4" stop-opacity="0.62"/>
+      <stop offset="45%" stop-color="#FFD8C4" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFD8C4" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Standard macOS Big Sur+ continuous squircle (824x824 centered at 512,512) -->
+    <path id="squircle" d="M 332 100 L 692 100 C 788 100 836 100 874 126 C 892 138 906 156 914 176 C 924 206 924 252 924 332 L 924 692 C 924 772 924 818 914 848 C 906 868 892 886 874 898 C 836 924 788 924 692 924 L 332 924 C 236 924 188 924 150 898 C 132 886 118 868 110 848 C 100 818 100 772 100 692 L 100 332 C 100 252 100 206 110 176 C 118 156 132 138 150 126 C 188 100 236 100 332 100 Z"/>
+
+    <clipPath id="squircle-clip">
+      <use href="#squircle"/>
+    </clipPath>
+
+    <!-- Mask to carve the crisp slit + breather hole cleanly from above tip -->
+    <mask id="nib-cutout">
+      <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF"/>
+      <path d="M496 180 L528 180 L528 524 L496 524 Z" fill="#000000"/>
+      <circle cx="512" cy="524" r="50" fill="#000000"/>
+    </mask>
+
+    <!-- Full nib body silhouette path -->
+    <path id="nib-silhouette" d="M512 216 C570 314 676 428 718 524 C728 548 724 574 708 596 L624 710 C616 721 604 728 590 728 L434 728 C420 728 408 721 400 710 L316 596 C300 574 296 548 306 524 C348 428 454 314 512 216 Z"/>
+
+    <clipPath id="left-half">
+      <rect x="0" y="0" width="512" height="1024"/>
+    </clipPath>
+    <clipPath id="right-half">
+      <rect x="512" y="0" width="512" height="1024"/>
+    </clipPath>
+  </defs>
+
+  <!-- Main squircle body with soft ambient shadow -->
+  <g filter="url(#squircle-shadow)">
+    <use href="#squircle" fill="url(#body-bg)"/>
+  </g>
+
+  <!-- Inner surface lighting clipped to squircle -->
+  <g clip-path="url(#squircle-clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#top-sheen)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#nib-glow)"/>
+
+    <!-- Inner top highlight + edge ring -->
+    <use href="#squircle" fill="none" stroke="url(#edge-highlight)" stroke-width="8"/>
+  </g>
+
+  <!-- Sculptural pen nib mark -->
+  <g filter="url(#nib-shadow)">
+    <g mask="url(#nib-cutout)">
+      <use href="#nib-silhouette" fill="url(#nib-left)" clip-path="url(#left-half)"/>
+      <use href="#nib-silhouette" fill="url(#nib-right)" clip-path="url(#right-half)"/>
+      <use href="#nib-silhouette" fill="url(#nib-gloss)"/>
+      <use href="#nib-silhouette" fill="none" stroke="url(#nib-rim)" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Collar / ferrule base bar -->
+    <rect x="400" y="756" width="224" height="46" rx="23" fill="url(#collar-grad)"/>
+    <rect x="402" y="758" width="220" height="42" rx="21" fill="none" stroke="#FFD8C4" stroke-opacity="0.22" stroke-width="3"/>
+  </g>
+</svg>
