@@ -138,3 +138,38 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 @keyframes sel-in { from { opacity: 0; } }
 /* block caret (Vim normal mode) glows a little more than the thin one */
 [data-smooth="on"] .cm-editor .cm-cursor.cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--accent); }
+
+/* Cursor style: Vim normal-mode .cm-fat-cursor keeps its own block */
+[data-cursor="block"] .cm-editor .cm-cursor:not(.cm-fat-cursor) {
+  border-left: 0 !important;
+  margin-left: 0;
+  font-size: var(--editor-size);
+  width: 1ch;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 1.5px;
+}
+[data-cursor="underline"] .cm-editor .cm-cursor:not(.cm-fat-cursor) {
+  border-left: 0 !important;
+  margin-left: 0;
+  font-size: var(--editor-size);
+  width: 1ch;
+  border-bottom: 2px solid var(--accent);
+  box-sizing: border-box;
+}
+
+/* Cursor blink off: keep caret solid */
+[data-cursor-blink="off"] .cm-editor .cm-cursorLayer,
+[data-cursor-blink="off"] .cm-editor .cm-cursor {
+  animation: none !important;
+  opacity: 1 !important;
+}
+
+/* Scroll past end: extra bottom room so the last line can reach screen middle */
+[data-scroll-past-end="on"] .column[data-mode="source"] { padding-bottom: 50vh; }
+[data-scroll-past-end="off"] .column[data-mode="source"] { padding-bottom: var(--s8); }
+[data-scroll-past-end="on"] .column[data-mode="split"] .cm-editor .cm-content { padding-bottom: 50vh !important; }
+[data-scroll-past-end="off"] .column[data-mode="split"] .cm-editor .cm-content { padding-bottom: var(--s8) !important; }
+
+/* Readable editor width: cap and centre the editor column in source mode */
+.column[data-mode="source"] { max-width: var(--editor-max, none); }
+[data-editor-width="readable"] .column[data-mode="source"] { margin-left: auto; margin-right: auto; }

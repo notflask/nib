@@ -11,7 +11,10 @@ const marked = new Marked({
     html: ({ text }) => esc(text),
     code({ text, lang }) {
       const l = (lang || "").trim().split(/\s+/)[0];
-      return `<pre class="pv-code"><code data-lang="${esc(l)}">${esc(text)}</code></pre>`;
+      // Render line numbers alongside code so CSS can toggle them live without re-rendering.
+      const count = Math.max(1, text.replace(/\n$/, "").split("\n").length);
+      const nums = Array.from({ length: count }, (_, i) => i + 1).join("\n");
+      return `<pre class="pv-code"><div class="pv-lnums" aria-hidden="true">${nums}</div><code data-lang="${esc(l)}">${esc(text)}</code></pre>`;
     },
     link({ href, tokens, title }) {
       const inner = this.parser.parseInline(tokens);
