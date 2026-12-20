@@ -23,8 +23,14 @@ export function extensionDetailHtml(id) {
 function settingRows(x, cls = "s-row sub") {
   if (!x.settings?.length) return "";
   const cfg = extConfig(x.id);
-  return x.settings.map((st) => {
+  return x.settings.filter((st) => !st.when || st.when(cfg)).map((st) => {
     const v = cfg[st.key];
+    if (st.type === "text") {
+      return `<div class="s-block ext-text"><div class="ext-text-head"><span class="s-label">${esc(st.label)}</span>
+        ${st.starter ? `<button class="btn quiet" data-ext-starter="${esc(x.id)}" data-key="${esc(st.key)}">${esc(TEXT.insertExamples)}</button>` : ""}</div>
+        ${st.hint ? `<p class="s-hint">${esc(st.hint)}</p>` : ""}
+        <div class="ext-editor" data-ext-code="${esc(x.id)}" data-key="${esc(st.key)}" data-lang="${esc(st.lang || "latex")}" data-ph="${esc(st.placeholder || "")}" role="group" aria-label="${esc(st.label)}"></div></div>`;
+    }
     const ctl = st.type === "switch"
       ? `<button class="switch" role="switch" data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${!v}" aria-checked="${v}" aria-label="${esc(st.label)}"></button>`
       : `<div class="segmented text">${st.options.map(([k, l]) => `<button data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${esc(k)}" aria-selected="${v === k}">${esc(l)}</button>`).join("")}</div>`;
@@ -40,8 +46,45 @@ export function extensionsPageHtml() {
   return `<div class="s-section">${esc(TEXT.title)}</div><div class="s-block ag-hint"><p>${esc(TEXT.intro)}</p></div>${rows}`;
 }
 
+const codeViews = new Map(); // "ext:key" -> EditorView of the code field currently on screen
+const saveTimers = new Map();
+
+/** Call after the settings body was rendered: turns every code placeholder into a CodeMirror editor. */
+export async function mountExtEditors(root) {
+  for (const [k, v] of codeViews) if (!v.dom.isConnected) { v.destroy(); codeViews.delete(k); }
+  const hosts = [...root.querySelectorAll("[data-ext-code]")];
+  if (!hosts.length) return;
+  const { mountCodeField } = await import("./code-field.js");
+  for (const h of hosts) {
+    const id = h.dataset.extCode, key = h.dataset.key, k = id + ":" + key;
+    if (!h.isConnected || h.firstChild) continue;
+    codeViews.get(k)?.destroy();
+    const view = mountCodeField(h, {
+      value: extConfig(id)[key] || "", lang: h.dataset.lang, placeholderText: h.dataset.ph,
+      onChange: (text) => { // saved while typing, without redrawing the page, so the caret stays put
+        clearTimeout(saveTimers.get(k));
+        saveTimers.set(k, setTimeout(() => setExtConfig(id, key, text), 450));
+      },
+    });
+    codeViews.set(k, view);
+  }
+}
+
 export function wireExtensionsPage(root, rerender) {
   root.addEventListener("click", async (e) => {
+    const st = e.target.closest("[data-ext-starter]");
+    if (st) {
+      const x = extensionList().find((d) => d.id === st.dataset.extStarter);
+      const def = x?.settings?.find((d) => d.key === st.dataset.key);
+      const view = codeViews.get(st.dataset.extStarter + ":" + st.dataset.key);
+      if (def?.starter && view) {
+        const cur = view.state.doc.toString().replace(/\s+$/, "");
+        const text = (cur ? cur + "\n\n" : "") + def.starter;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length }, scrollIntoView: true });
+        view.focus();
+      }
+      return;
+    }
     const set = e.target.closest("[data-ext-set]");
     if (set) {
       const raw = set.dataset.v;

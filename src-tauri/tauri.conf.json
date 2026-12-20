@@ -37,7 +37,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; frame-src 'self' plugin: http://plugin.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; frame-src 'self' plugin: http://plugin.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {

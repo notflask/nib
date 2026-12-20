@@ -6,7 +6,7 @@ import { i18nObject, f, tx, txn } from "./i18n.js";
 
 export const TEXT = i18nObject("extensions", {
   title: "Built-in extensions",
-  back: "Back to plugins", settings: "Settings", settingsOf: f("Settings of {0}"),
+  insertExamples: "Insert examples", back: "Back to plugins", settings: "Settings", settingsOf: f("Settings of {0}"),
   offHint: "This feature is turned off. Your settings are kept and apply when you turn it on again.",
   command: "Extensions…",
   intro: "Optional features. Turn off what you do not use: its code is not loaded and it adds nothing to menus or the preview.",
@@ -68,6 +68,7 @@ export function extConfig(id) {
   for (const s of d?.settings || []) {
     const v = saved[s.key];
     out[s.key] = s.type === "switch" ? (typeof v === "boolean" ? v : s.default)
+      : s.type === "text" ? (typeof v === "string" ? v.slice(0, 20000) : s.default || "")
       : (s.options || []).some(([k]) => k === v) ? v : s.default;
   }
   return out;

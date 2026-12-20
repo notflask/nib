@@ -40,7 +40,7 @@ import * as plg from "./plugins.js";
 import * as ext from "./extensions.js";
 import { extSelftest } from "./ext-selftest.js";
 import { defineBuiltinExtensions } from "./ext-defs.js";
-import { extensionsPageHtml, extensionDetailHtml, wireExtensionsPage } from "./ext-ui.js";
+import { extensionsPageHtml, extensionDetailHtml, wireExtensionsPage, mountExtEditors } from "./ext-ui.js";
 import { createExtHost, diffChange } from "./ext-host.js";
 import { pluginsPageHtml, pluginDetailHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { pull as refreshAgents, initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
@@ -1670,6 +1670,7 @@ function renderSettings({ animate = false } = {}) {
         if (!r) { PREF.detail = null; return renderSettings(); }   // plugin vanished
         body.innerHTML = r.html;
         body.dataset.view = d || "list";
+        mountExtEditors(body);
         body.scrollTop = PREF.scrollTo ?? keep;   // keep the position: toggling a setting must not jump to the top
         PREF.scrollTo = null;
       });
@@ -2530,6 +2531,7 @@ function initExtensions() {
   });
   ext.onChange((e) => {
     if (e.type === "registry" || e.type === "activated") { editor?.refreshExt(); extHost?.refresh(); return; }
+    if (e.type === "config") { if (S.mode !== "source") previewNow(); return; } // settings page keeps its state (and the caret in text fields)
     // enabled / disabled: previews and widgets must pick the change up now
     editor?.refreshExt();
     extHost?.refresh();
@@ -2604,6 +2606,7 @@ function refreshLanguage() {
 async function boot() {
   const flags = await invoke("flags").catch(() => ({}));
   if (flags.selftest) settings.set({ language: "en" });  // selftests assert English labels
+  if (flags.extcfg) { try { localStorage.setItem("ext.settings.v1", flags.extcfg); } catch {} }  // dev/test only
   if (flags.lang) settings.set({ language: flags.lang });
   try { if (flags.set) settings.set(JSON.parse(flags.set)); } catch {}
   await setLanguage(settings.get().language);

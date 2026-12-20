@@ -42,3 +42,16 @@ html[data-x-draw-height="s"] .nd-svg { max-height: 260px; } html[data-x-draw-hei
 .plg-back { flex: none; margin-left: calc(var(--s2) * -1); }
 .plg-perms { margin: 0; padding-left: var(--s5); color: var(--ink-soft); line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) { .plg-gear svg { transition: none; } }
+
+/* Math: Typst formulas are SVG; inline ones are lifted onto the text baseline by --ty-drop (set after layout). */
+.preview .pv-math-inline[data-engine="typst"] svg.pv-typst { display: inline-block; vertical-align: calc(var(--ty-drop, 0px) * -1); }
+.preview .pv-math-inner svg.pv-typst { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+html[data-x-math-align="left"] .preview .pv-math-inner svg.pv-typst { margin-left: 0; }
+
+/* Code-like text settings (Math definitions) */
+.ext-text { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s3); }
+.ext-text-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.ext-text .s-hint { margin: 0; }
+.ext-editor { height: 380px; min-height: 220px; max-height: 75vh; resize: vertical; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--r-lg, 14px); background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent); transition: border-color var(--t-fast, 120ms) var(--ease, ease), box-shadow var(--t-fast, 120ms) var(--ease, ease); }
+.ext-editor:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.ext-editor .cm-editor { height: 100%; }

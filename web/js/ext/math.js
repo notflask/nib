@@ -1,11 +1,10 @@
-// Math (extension): $inline$ and $$block$$ TeX rendered with KaTeX, with equation numbering.
-// The syntax is registered with the Markdown parser; KaTeX itself is a lazy chunk imported on the first formula.
+// Math (extension): $inline$ and $$block$$ formulas, written in LaTeX (KaTeX) or Typst, with equation numbering.
+// The syntax is registered with the Markdown parser; the engines (math-render.js) are lazy chunks loaded on the first formula.
 import { TEXT as PV } from "../preview-power.js";
+import { renderMathInto, mathConfig, warmUpTypst, mathError } from "../math-render.js";
 
 export const TEXT = { get error() { return PV.mathError; } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-let lib = null;
-const load = () => (lib ||= import("katex").then((m) => m.default || m));
 const state = (s) => (s.math ||= { items: [], eq: 0 });
 
 export function activate(api) {
@@ -44,17 +43,35 @@ export function activate(api) {
     async afterRender(host, s, { isCurrent }) {
       const items = s.math?.items;
       if (!items?.length) return;
-      const katex = await load();
-      if (!isCurrent()) return;
+      const cfg = mathConfig();
+      if (cfg.mode === "typst") warmUpTypst();
       for (const el of host.querySelectorAll("[data-math-idx]")) {
+        if (!isCurrent()) return;
         const item = items[Number(el.dataset.mathIdx)];
         if (!item) continue;
+        // keep the source visible until the engine is ready, then swap atomically
+        const out = document.createElement(item.display ? "div" : "span");
+        out.className = item.display ? "pv-math-inner" : "pv-math-body";
+        el.append(out);
+        out.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
         try {
-          const html = katex.renderToString(item.expr, { displayMode: item.display, throwOnError: false, strict: false, trust: false });
-          el.innerHTML = item.display ? `<div class="pv-math-inner">${html}</div>${item.num ? `<span class="pv-eq-num">(${item.num})</span>` : ""}` : html;
+          await renderMathInto(out, item.expr, item.display);
+          if (!isCurrent()) { out.remove(); return; }
+          out.removeAttribute("style");
+          if (item.display) {
+            el.replaceChildren(out);
+            if (item.num) { const n = document.createElement("span"); n.className = "pv-eq-num"; n.textContent = `(${item.num})`; el.append(n); }
+          } else {
+            const kids = [...out.childNodes];
+            el.replaceChildren(...kids);
+            el.dataset.engine = out.dataset.engine || "";
+            if (out.style.getPropertyValue("--ty-drop")) el.style.setProperty("--ty-drop", out.style.getPropertyValue("--ty-drop"));
+            out.remove();
+          }
           el.dataset.rendered = "1";
-        } catch {
-          el.innerHTML = `<span class="pv-error">${esc(TEXT.error)}</span>`;
+        } catch (e) {
+          out.remove();
+          el.innerHTML = mathError(e?.message || TEXT.error);
         }
       }
     },

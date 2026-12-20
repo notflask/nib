@@ -4,7 +4,13 @@ import { i18nObject, f, tx, txn } from "./i18n.js";
 
 export const EXT_TEXT = i18nObject("ext-defs", {
   mermaidName: "Mermaid diagrams", mermaidDescription: "Draw flowcharts, sequence and other diagrams from ```mermaid blocks.",
-  mathName: "Math", mathDescription: "Typeset $inline$ and $$block$$ formulas with KaTeX.",
+  mathName: "Math", mathDescription: "Typeset $inline$ and $$block$$ formulas in LaTeX or Typst, with your own shorthands.",
+  mathMode: "Formula language", mathLatex: "LaTeX", mathTypst: "Typst",
+  mathPreambleLatex: "Your LaTeX definitions", mathPreambleTypst: "Your Typst definitions",
+  mathHintLatex: "Shorthands for every formula: \\newcommand, \\renewcommand, \\def, \\DeclareMathOperator, or short: \\R := \\mathbb{R}. One per line, % starts a comment.",
+  mathHintTypst: "Code placed before every formula: #let functions and values. After #let ul(x) = underline(x) you can write #ul[text] or $ul(x)$. Typst loads on first use and takes a few seconds once.",
+  mathPlaceholderLatex: "\\newcommand{\\R}{\\mathbb{R}}\n\\eps := \\varepsilon",
+  mathPlaceholderTypst: "#let ul(body) = underline(offset: 2pt, body)",
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",
   drawName: "Drawing", drawDescription: "Sketch diagrams on a whiteboard stored inside the note.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
@@ -26,14 +32,51 @@ const def = (id, rest) => defineExtension(Object.defineProperties({ id, ...rest 
 const seg = (key, label, dflt, options) => ({ key, type: "seg", default: dflt, get label() { return EXT_TEXT[label]; }, get options() { return options.map(([v, l]) => [v, EXT_TEXT[l]]); } });
 const sw = (key, label, dflt) => ({ key, type: "switch", default: dflt, get label() { return EXT_TEXT[label]; } });
 
+const LATEX_STARTER = String.raw`% Number sets and shorthands
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\eps}{\varepsilon}
+\newcommand{\abs}[1]{\left|#1\right|}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\set}[1]{\left\{#1\right\}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\dv}[2]{\frac{\mathrm{d}#1}{\mathrm{d}#2}}
+\newcommand{\pdv}[2]{\frac{\partial #1}{\partial #2}}
+\newcommand{\vv}[1]{\vec{#1}}
+\newcommand{\E}{\mathbb{E}}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator{\tr}{tr}
+\DeclareMathOperator{\Var}{Var}
+\DeclareMathOperator{\argmax}{arg\,max}
+\DeclareMathOperator{\argmin}{arg\,min}`;
+const TYPST_STARTER = `// Shorthands. Use them as #ul[text] or inside formulas: $ul(x) eps$
+#let ul(body) = underline(offset: 2pt, stroke: 0.4pt, body)
+#let eps = $epsilon.alt$
+#let dd = $dif$
+#let dv(f, x) = $(dif #f) / (dif #x)$
+#let pdv(f, x) = $(partial #f) / (partial #x)$
+#let vv(x) = $arrow(#x)$
+#let setof(x, cond) = $lr({ #x mid(|) #cond })$
+#let limn = $lim_(n -> oo)$
+#let rank = math.op("rank")
+#let tr = math.op("tr")`;
+
 export function defineBuiltinExtensions() {
   def("mermaid", { icon: "flow", size: "≈ 2.7 MB when used", lazy: true, langs: ["mermaid"], load: () => import("./ext/mermaid.js"), settings: [
     seg("height", "mermaidHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"], ["auto", "hAuto"]]),
     sw("label", "mermaidLabel", true),
   ] });
-  def("math", { icon: "sigma", size: "≈ 270 KB when used", load: () => import("./ext/math.js"), settings: [
+  def("math", { icon: "sigma", size: "≈ 270 KB, Typst ≈ 9 MB when used", load: () => import("./ext/math.js"), settings: [
+    seg("mode", "mathMode", "latex", [["latex", "mathLatex"], ["typst", "mathTypst"]]),
     seg("size", "mathSize", "m", [["s", "sizeS"], ["m", "sizeM"], ["l", "sizeL"]]),
     seg("align", "mathAlign", "center", [["center", "alCenter"], ["left", "alLeft"]]),
+    { key: "preambleLatex", type: "text", lang: "latex", default: "", when: (c) => c.mode !== "typst", starter: LATEX_STARTER,
+      get label() { return EXT_TEXT.mathPreambleLatex; }, get hint() { return EXT_TEXT.mathHintLatex; }, get placeholder() { return EXT_TEXT.mathPlaceholderLatex; } },
+    { key: "preambleTypst", type: "text", lang: "typst", default: "", when: (c) => c.mode === "typst", starter: TYPST_STARTER,
+      get label() { return EXT_TEXT.mathPreambleTypst; }, get hint() { return EXT_TEXT.mathHintTypst; }, get placeholder() { return EXT_TEXT.mathPlaceholderTypst; } },
   ] });
   def("kanban", { icon: "board", size: "≈ 25 KB", load: () => import("./ext/kanban.js"), settings: [
     seg("width", "kanbanWidth", "normal", [["narrow", "narrow"], ["normal", "normal"], ["wide", "wide"]]),

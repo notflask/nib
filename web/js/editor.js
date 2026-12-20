@@ -18,7 +18,7 @@ import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
 
 // ── Code highlighting: tokens map to --code-* variables, so a code theme is just a variable set ──
-const codeStyle = HighlightStyle.define([
+export const codeStyle = HighlightStyle.define([
   { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.definitionKeyword, t.operatorKeyword, t.modifier, t.self], color: "var(--code-keyword)" },
   { tag: [t.string, t.regexp, t.special(t.string), t.character, t.docString], color: "var(--code-string)" },
   { tag: [t.number, t.bool, t.null, t.atom, t.unit, t.color], color: "var(--code-number)" },
