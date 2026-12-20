@@ -1,0 +1,221 @@
+/* ── Telescope++ additions & Document Outline ────────────── */
+
+/* Prefix mode pill inside palette input */
+.tl-prefix-badge {
+  flex: none;
+  height: 22px;
+  padding: 0 var(--s2);
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--fs-micro);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.01em;
+}
+.tl-prefix-badge[hidden] { display: none; }
+
+/* Heading level badge in palette */
+.tl-hbadge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: var(--r-xs);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: var(--fw-semibold);
+  color: var(--ink-soft);
+  line-height: 1;
+}
+.p-row[aria-selected="true"] .tl-hbadge {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent);
+}
+
+/* Todo checkbox glyph in palette */
+.tl-chk {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-xs);
+  border: 1.5px solid var(--hairline-strong);
+  position: relative;
+}
+.tl-chk.done {
+  background: var(--status-3);
+  border-color: var(--status-3);
+}
+.tl-chk.done::after {
+  content: "";
+  position: absolute;
+  left: 3.5px;
+  top: 1px;
+  width: 4px;
+  height: 7px;
+  border: solid var(--ink-on-accent);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+/* Theme swatch circle in palette */
+.tl-swatch {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  background: var(--sw-bg);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.tl-sw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--sw-ac);
+}
+
+/* Prefix hint on left side of palette footer */
+.palette-foot { justify-content: space-between; }
+.p-foot-prefixes {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.p-foot-hints {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s4);
+}
+
+/* Jump flash highlight in preview */
+.tl-flash {
+  animation: tl-flash-anim 900ms var(--ease);
+  border-radius: var(--r-sm);
+}
+@keyframes tl-flash-anim {
+  0% { background: var(--accent-soft); }
+  100% { background: transparent; }
+}
+
+/* ── Floating Document Outline panel ────────────────────── */
+.outline {
+  position: absolute;
+  top: calc(var(--toolbar-h) + var(--s4));
+  right: var(--s4);
+  width: 236px;
+  max-height: calc(100% - var(--toolbar-h) - var(--s8));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-lg);
+  background: var(--raised-glass);
+  -webkit-backdrop-filter: var(--pop-blur);
+  backdrop-filter: var(--pop-blur);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient);
+  overflow: hidden;
+  z-index: 15;
+  animation: pop-in var(--t-fast) var(--ease);
+  transform-origin: top right;
+}
+.outline[hidden] { display: none; }
+
+.outline-head {
+  flex: none;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s2) 0 var(--s3);
+  border-bottom: 1px solid var(--hairline);
+}
+.outline-title {
+  font-size: var(--fs-micro);
+  font-weight: var(--fw-semibold);
+  color: var(--ink-soft);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.outline-count {
+  font-size: var(--fs-micro);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.outline-close {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  color: var(--ink-faint);
+}
+.outline-close:hover { color: var(--ink); }
+
+.outline-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.outline-item {
+  width: 100%;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 4px var(--s2);
+  padding-left: calc(var(--s2) + var(--indent, 0) * 12px);
+  border-radius: var(--r-sm);
+  text-align: left;
+  font-size: var(--fs-caption);
+  color: var(--ink-soft);
+  position: relative;
+  transition: background var(--t-instant) var(--ease), color var(--t-instant) var(--ease);
+}
+.outline-item:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.outline-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
+}
+.outline-item.active {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: var(--fw-medium);
+}
+.outline-item.active::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 5px;
+  bottom: 5px;
+  width: 2px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+.outline-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.outline-empty {
+  padding: var(--s4) var(--s3);
+  text-align: center;
+  font-size: var(--fs-caption);
+  color: var(--ink-faint);
+}
