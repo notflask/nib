@@ -235,7 +235,9 @@ impl Vault {
             walk(&trash, &trash, &mut t)?;
             for mut n in t {
                 n.trashed = true;
-                n.folder.clear();
+                // Each trash slot mirrors the original relative path. Legacy
+                // flat entries have no notebook information.
+                n.folder = n.folder.split_once('/').map_or_else(String::new, |(_, folder)| folder.into());
                 notes.push(n);
             }
         }
@@ -370,11 +372,16 @@ impl Vault {
         let dir = self.root.join(".trash");
         let note = &mut self.notes[idx];
         if note.trashed || dir.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
-        let mut dest = dir.join(format!("{}.md", note.title));
-        let mut n = 1;
-        while dest.exists() {
-            n += 1;
-            dest = dir.join(format!("{} {n}.md", note.title));
+        let name = note.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut dest = dir.join(name);
+        if !note.folder.is_empty() || dest.try_exists()? {
+            let mut slot = 1;
+            loop {
+                let base = dir.join(format!("slot-{slot}"));
+                dest = notebook(&base, &note.folder)?.join(name);
+                if !dest.try_exists()? { break; }
+                slot += 1;
+            }
         }
         crate::files::relocate(&self.root, &note.path, &dest)?;
         note.path = dest;
@@ -656,6 +663,27 @@ mod tests {
         assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
         assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B").unwrap(), "[[B]]\n```\n[[Ä]]\n```");
         assert!(rewrite_links("nothing here", "x", "y").is_none());
+    }
+
+    #[test]
+    fn restart_restores_duplicate_titles() {
+        let root = tmp("restart");
+        let mut v = Vault::load(&root).unwrap();
+        for folder in ["Work/A", "Home", "Work/A"] {
+            let i = v.create_with_content(folder, "Plan", folder, None).unwrap();
+            v.trash(i).unwrap();
+        }
+        let mut v = Vault::load(&root).unwrap();
+        assert_eq!(v.notes.len(), 3);
+        for i in 0..3 {
+            assert_eq!(v.notes[i].title,"Plan");
+            assert_eq!(v.notes[i].folder,v.notes[i].body);
+            v.restore(i).unwrap();
+        }
+        for file in ["Work/A/Plan.md","Home/Plan.md","Work/A/Plan (restored 2).md"] {
+            assert!(root.join(file).exists());
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
