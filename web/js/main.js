@@ -1,3 +1,4 @@
+import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
 import { powerActions, powerTests, powerViewTests } from "./editor-power.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
@@ -190,6 +191,7 @@ function createItems(anchor, folder) {
 function manageItems(anchor, folder) {
   return [
     ...createItems(anchor, folder),
+    { label: IMPORT_TEXT.command, icon: icon("folder"), run: () => openImport(S.folders, folder, () => syncExternal(true)) },
     { sep: true },
     { label: "Rename…", icon: icon("edit"), run: () => renameNotebook(anchor, folder) },
     { label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ folder }) },
@@ -1007,6 +1009,7 @@ function paletteItems(q, notesOnly = false) {
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
     canEditCur && { id: "status-pick", title: PALETTE_TEXT.cmdChangeStatus, icon: "tasks", keepOpen: true, run: () => openStatusPicker({ noteId: cur.id, fromPalette: true }) },
     { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
+    { id: "import", title: IMPORT_TEXT.command, icon: "folder", run: () => openImport(S.folders, S.nav.startsWith("nb:") ? S.nav.slice(3) : "", () => syncExternal(true)) },
     canEditCur && { id: "tpl", title: "Insert template…", keys: actionKeys("template"), icon: "template", keepOpen: true, run: () => openTemplates() },
     cur && { id: "trash", title: cur.trashed ? "Restore note from Trash" : "Move note to Trash", icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
     canEditCur && { id: "pin", title: cur.pinned ? "Unpin note" : "Pin note", icon: "pin", run: togglePin },
@@ -2577,6 +2580,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
   await newNote();
