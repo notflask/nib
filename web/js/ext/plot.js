@@ -200,7 +200,7 @@ export function activate(api) {
         wire.b.hidden = spin.b.hidden = !three;
         root.dataset.readout = o.readout ? "1" : "0";
         for (const b of exporters) b.hidden = !o.exports || (b === svg && three);
-        rotate = o.rotate && three && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        rotate = o.rotate && three && document.documentElement.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
         spin.set(rotate);
         layers(panel, o, edit);
         showLegend();
@@ -239,7 +239,11 @@ export function activate(api) {
       if (visible) schedule();
       else graph?.pause();
     });
-    io.observe(root);
+    if (host.closest(".pr-slide")) {
+      // Offscreen print pages never intersect. Wait for insertion before measuring.
+      visible = true;
+      slot.plotReady = new Promise(requestAnimationFrame).then(start);
+    } else io.observe(root);
     const ro = new ResizeObserver(() => {
       if (visible) graph?.update();
     });

@@ -8,6 +8,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const state = (s) => (s.math ||= { items: [], eq: 0 });
 
 export function activate(api) {
+  const latex = new Map();
   api.registerSyntax({
     level: "block",
     start: (src) => src.indexOf("$$"),
@@ -36,7 +37,7 @@ export function activate(api) {
     },
     renderer(t, s) {
       const idx = state(s).items.push({ expr: t.expr, display: false, num: 0 }) - 1;
-      return `<span class="pv-math-inline" data-math-idx="${idx}">${esc(t.expr)}</span>`;
+      return `<span class="pv-math-inline" data-math-idx="${idx}"><span class="pv-math-src">${esc(t.expr)}</span></span>`;
     },
   });
   api.registerPreviewHook({
@@ -49,15 +50,25 @@ export function activate(api) {
         if (!isCurrent()) return;
         const item = items[Number(el.dataset.mathIdx)];
         if (!item) continue;
-        // keep the source visible until the engine is ready, then swap atomically
+        // Measure Typst in place, then swap atomically.
         const out = document.createElement(item.display ? "div" : "span");
         out.className = item.display ? "pv-math-inner" : "pv-math-body";
         el.append(out);
         out.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
         try {
-          await renderMathInto(out, item.expr, item.display);
+          const key = JSON.stringify([cfg.preambleLatex, item.display, item.expr]);
+          if (cfg.mode === "latex" && latex.has(key)) {
+            out.append(latex.get(key).cloneNode(true));
+            out.dataset.engine = "latex";
+          } else {
+            await renderMathInto(out, item.expr, item.display);
+            if (out.dataset.engine === "latex" && out.childNodes.length === 1) {
+              latex.set(key, out.firstChild.cloneNode(true));
+              if (latex.size > 96) latex.delete(latex.keys().next().value);
+            }
+          }
           if (!isCurrent()) { out.remove(); return; }
-          out.removeAttribute("style");
+          for (const name of ["position", "visibility", "pointer-events"]) out.style.removeProperty(name);
           if (item.display) {
             el.replaceChildren(out);
             if (item.num) { const n = document.createElement("span"); n.className = "pv-eq-num"; n.textContent = `(${item.num})`; el.append(n); }
@@ -71,7 +82,7 @@ export function activate(api) {
           el.dataset.rendered = "1";
         } catch (e) {
           out.remove();
-          el.innerHTML = mathError(e?.message || TEXT.error);
+          el.innerHTML = mathError((e?.message || TEXT.error).split("\n")[0].slice(0, 160));
         }
       }
     },

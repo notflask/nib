@@ -70,3 +70,44 @@ Every `register*` returns an unregister function. All user-visible strings live 
 ## Tests
 
 `selftestExtensions` (registry), `selftestBoard`, `selftestDraw`, `selftestPresent` and the UI-driven `extSelftest` (`web/js/ext-selftest.js`) run in the app selftest.
+
+## Presentation settings
+
+Choose defaults in **Settings → Plugins → Presentations**. Auto starts at 26 px for body text and 44 px for the title on a 1280 × 720 slide. All sizes shrink when needed. The stage, overview and print pages use the same sizing rules.
+
+The presentation parser accepts this front matter when given complete Markdown.
+
+```yaml
+---
+present:
+  size: 85%
+  theme: light
+  layout: top
+  transition: fade
+  numbers: true
+---
+```
+
+**Saved notes in Nib** currently pass only the body to Present note. Put this equivalent comment at the top of the editor so the settings survive reopening the file.
+
+```markdown
+<!-- present: size: 85%; theme: light; layout: top; transition: fade; numbers: true -->
+# Opening
+
+---
+
+<!-- size: large; layout: center -->
+## Discussion
+```
+
+The leading `present:` comment sets note defaults. A comment without that prefix at the beginning of a slide overrides only that slide. In a deck split by headings, put it directly above the heading. Omitted or invalid values inherit the previous level.
+
+| Key | Choices |
+| --- | --- |
+| size | auto, small, medium, large, or a percentage up to 100% (minimum effective base 35%) |
+| theme | auto (follow Nib), light, dark |
+| layout | top, center |
+| transition | none, fade, slide, zoom |
+| numbers | true or false for the on-screen counter |
+
+Use **O** for the overview and **P** to print or save a PDF. Split very dense pages with `---` to keep text readable at a distance.

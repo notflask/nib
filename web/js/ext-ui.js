@@ -94,7 +94,17 @@ export function wireExtensionsPage(root, rerender) {
     if (set) {
       const raw = set.dataset.v;
       setExtConfig(set.dataset.extSet, set.dataset.key, raw === "true" ? true : raw === "false" ? false : raw);
-      rerender();
+      // Math swaps the macro editor when switching engines.
+      if (set.dataset.extSet === "math" && set.dataset.key === "mode") {
+        rerender();
+        return;
+      }
+      if (set.matches(".switch")) {
+        set.setAttribute("aria-checked", raw);
+        set.dataset.v = String(raw !== "true");
+      } else {
+        for (const button of set.parentElement.children) button.setAttribute("aria-selected", String(button === set));
+      }
       return;
     }
     const t = e.target.closest("[data-ext-toggle]");
@@ -105,3 +115,26 @@ export function wireExtensionsPage(root, rerender) {
     rerender();
   });
 }
+
+// Settings rebuilds the tab buttons on selection. Capture the old pill before
+// dispatch and animate only the new button's background, keeping text still.
+if (typeof document !== "undefined") document.addEventListener("click", event => {
+  const button = event.target.closest?.(".pref-tabs button, .segmented button");
+  if (!button || document.documentElement.dataset.motion === "off" ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const group = button.parentElement;
+  const old = group.querySelector('[aria-selected="true"]');
+  if (!old || old === button) return;
+  const from = old.getBoundingClientRect();
+  requestAnimationFrame(() => {
+    const current = group.querySelector('[aria-selected="true"]');
+    if (!current || current === old || !current.offsetWidth) return;
+    const to = current.getBoundingClientRect();
+    current.style.setProperty("--pill-x", (from.left - to.left) + "px");
+    current.style.setProperty("--pill-k", String(from.width / to.width));
+    current.classList.add("moving-pill");
+    const clear = () => current.classList.remove("moving-pill");
+    current.addEventListener("animationend", clear, { once: true });
+    current.addEventListener("animationcancel", clear, { once: true });
+  });
+}, true);

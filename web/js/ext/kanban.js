@@ -250,20 +250,19 @@ function createBoard(root, ctx) {
       try { kb.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
       tick();
     }
-    place();
   };
   function place() {
     const g = drag.ghost;
     g.style.transform = `translate(${drag.px - drag.dx}px, ${drag.py - drag.dy}px)`;
     const colEl = [...kb.querySelectorAll(".kb-col:not(.is-closed)")].find((c) => { const r = c.getBoundingClientRect(); return drag.px >= r.left && drag.px <= r.right; });
-    drag.mark.remove();
+
     drag.over = null;
-    if (!colEl) return;
+    if (!colEl) { drag.mark.remove(); drag.colEl = null; return; }
     const list = colEl.querySelector(".kb-cards");
     const cards = [...list.querySelectorAll(".kb-card:not(.is-dragging)")];
     let before = null;
     for (const c of cards) { const r = c.getBoundingClientRect(); if (drag.py < r.top + r.height / 2) { before = c; break; } }
-    list.insertBefore(drag.mark, before);
+    if (drag.mark.parentNode !== list || drag.mark.nextElementSibling !== before) list.insertBefore(drag.mark, before);
     drag.over = Number(colEl.dataset.ci);
     // index in the ORIGINAL ordering of that column (the dragged card still counts there)
     const all = [...list.querySelectorAll(".kb-card")];
@@ -282,6 +281,7 @@ function createBoard(root, ctx) {
   }
   const up = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (drag.live) { drag.px = e.clientX; drag.py = e.clientY; place(); }
     const d = drag; drag = null;
     cancelAnimationFrame(raf);
     if (!d.live) return;
@@ -290,7 +290,7 @@ function createBoard(root, ctx) {
     d.suppress = true;
     kb.addEventListener("click", (ev) => ev.stopPropagation(), { capture: true, once: true });
     if (d.over == null || e.type === "pointercancel") return;
-    const toIndex = d.over === d.ci && d.index > d.ki ? d.index : d.index;
+    const toIndex = d.index;
     const next = moveCard(board, d.ci, d.ki, d.over, toIndex);
     const sameCol = d.over === d.ci;
     const newIdx = sameCol ? (toIndex > d.ki ? toIndex - 1 : toIndex) : toIndex;

@@ -21,8 +21,8 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   mathNumbering: "Number block equations", mathColor: "Formula color", colText: "Text", colAccent: "Accent", mathSpacing: "Block spacing", spTight: "Tight", spNormal: "Normal", spRoomy: "Roomy",
   mathSize: "Formula size", mathAlign: "Block formulas", alCenter: "Centered", alLeft: "Left",
   drawHeight: "Drawing height in notes", drawGrid: "Start with snap to grid",
-  presentSize: "Text size", sizeS: "Small", sizeM: "Normal", sizeL: "Large",
-  presentTransition: "Slide transition", trNone: "None", trFade: "Fade", trSlide: "Slide",
+  presentTheme: "Theme", themeLight: "Light", themeDark: "Dark", presentSize: "Text size", sizeAuto: "Auto", sizeS: "Small", sizeM: "Normal", sizeL: "Large",
+  presentTransition: "Slide transition", trNone: "None", trFade: "Fade", trSlide: "Slide", trZoom: "Zoom",
   presentCenter: "Center slide content", presentProgress: "Show progress bar", presentCount: "Show slide counter",
 });
 // name/description stay getters so they follow the language.
@@ -111,10 +111,11 @@ export function defineBuiltinExtensions() {
     sw("grid", "drawGrid", false),
   ] });
   def("present", { icon: "window", size: "≈ 15 KB", load: () => import("./ext/present.js"), settings: [
-    { key: "size", type: "seg", get label() { return EXT_TEXT.presentSize; }, default: "m",
-      get options() { return [["s", EXT_TEXT.sizeS], ["m", EXT_TEXT.sizeM], ["l", EXT_TEXT.sizeL]]; } },
+    seg("theme", "presentTheme", "auto", [["auto", "sizeAuto"], ["light", "themeLight"], ["dark", "themeDark"]]),
+    { key: "size", type: "seg", get label() { return EXT_TEXT.presentSize; }, default: "auto",
+      get options() { return [["auto", EXT_TEXT.sizeAuto], ["s", EXT_TEXT.sizeS], ["m", EXT_TEXT.sizeM], ["l", EXT_TEXT.sizeL]]; } },
     { key: "transition", type: "seg", get label() { return EXT_TEXT.presentTransition; }, default: "slide",
-      get options() { return [["none", EXT_TEXT.trNone], ["fade", EXT_TEXT.trFade], ["slide", EXT_TEXT.trSlide]]; } },
+      get options() { return [["none", EXT_TEXT.trNone], ["fade", EXT_TEXT.trFade], ["slide", EXT_TEXT.trSlide], ["zoom", EXT_TEXT.trZoom]]; } },
     { key: "center", type: "switch", get label() { return EXT_TEXT.presentCenter; }, default: false },
     { key: "progress", type: "switch", get label() { return EXT_TEXT.presentProgress; }, default: true },
     { key: "count", type: "switch", get label() { return EXT_TEXT.presentCount; }, default: true },

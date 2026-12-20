@@ -3,11 +3,11 @@
 .pr-overlay .ext-ov-head { display: none; }
 .ext-scrim:has(.pr-overlay) { padding: 0; background: var(--paper-c); z-index: 80; }
 .pr-root { position: relative; flex: 1; outline: none; background: var(--paper-c); color: var(--ink); }
-.pr-stage { position: absolute; inset: 0 0 3px 0; display: grid; place-items: center; overflow: hidden; }
+.pr-stage { position: absolute; inset: 0 0 3px 0; display: grid; place-items: center; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); overflow: hidden; }
 .pr-slides { width: 1280px; height: 720px; flex: none; transform: scale(var(--pr-scale, 1)); transform-origin: center; position: relative; }
-.pr-slide { position: absolute; inset: 0; width: 1280px; height: 720px; box-sizing: border-box; padding: 64px 88px; overflow: hidden; --preview-size: calc(46px * var(--pr-size, 1) * var(--pr-fit, 1)); font-size: calc(46px * var(--pr-size, 1) * var(--pr-fit, 1)); line-height: 1.42; max-width: none; background: var(--paper-c); }
+.pr-slide { position: absolute; inset: 0; width: 1280px; height: 720px; box-sizing: border-box; padding: 64px 88px; overflow: hidden; --preview-size: calc(26px * var(--pr-size, 1)); font-size: calc(26px * var(--pr-size, 1)); line-height: 1.42; max-width: none; background: var(--paper-c); }
 .pr-content { width: 100%; }
-.pr-slide h1 { font-size: 1.9em; margin: 0 0 .45em; line-height: 1.15; } .pr-slide h2 { font-size: 1.55em; margin: 0 0 .45em; line-height: 1.2; } .pr-slide h3 { font-size: 1.2em; } .pr-slide li { margin: .2em 0; } .pr-slide p { margin: .5em 0; }
+.pr-slide h1 { font-size: 1.69em; margin: 0 0 .45em; line-height: 1.15; } .pr-slide h2 { font-size: 1.55em; margin: 0 0 .45em; line-height: 1.2; } .pr-slide h3 { font-size: 1.2em; } .pr-slide li { margin: .2em 0; } .pr-slide p { margin: .5em 0; }
 /* Code on a slide: sized to its content (not the full slide), readable from the back of a room. */
 .pr-slide .pv-code-wrap { width: fit-content; min-width: min(46%, 520px); max-width: 100%; margin: .6em 0 .8em; font-size: 1em; }
 .pr-slide .pv-code-head { font-size: 22px; padding: 10px 22px; }
@@ -15,12 +15,30 @@
 .pr-slide .pv-code-wrap pre.pv-code code, .pr-slide pre code { font-size: .66em; line-height: 1.5; }
 .pr-slide .pv-code-copy { display: none; }
 .pr-slide img { max-height: 520px; }
-.pr-root[data-layout="center"] .pr-slide { display: grid; align-content: center; text-align: center; }
-.pr-root[data-size="s"] { --pr-size: .84; } .pr-root[data-size="l"] { --pr-size: 1.2; }
-.pr-root[data-transition="fade"] .pr-slide.enter, .pr-root[data-transition="fade"] .pr-slide.enter[data-dir="prev"] { animation: pr-fade 240ms var(--ease); }
+.pr-content { display: flow-root; transform-origin: top left; }
+.pr-content > :first-child { margin-top: 0; }
+.pr-content > :last-child { margin-bottom: 0; }
+.pr-slide[data-layout="center"] { text-align: center; }
+.pr-slide[data-layout="center"] :is(table,.pv-code-wrap) { margin-inline: auto; }
+.pr-slide :is(pre,ul,ol) { text-align: start; }
+.pr-slide .pv-code-wrap pre.pv-code code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-slide.preview .pv-math-block { overflow: visible; width: max-content; min-width: 100%; }
+.pr-slide.preview .pv-mermaid-stage { max-height: none !important; }
+.pr-slide :is(.pv-mermaid-bar,.nd-edit) { display: none; }
+.pr-slide[data-theme="dark"] { color-scheme: dark; --paper-c: #161513; --ink: #edeae4; --raised: #2a2825; --accent: #f2693f; }
+.pr-slide[data-theme="light"] { color-scheme: light; --paper-c: #fdfcfa; --ink: #1d1b18; --raised: white; --accent: #d6451f; }
+.pr-slide:is([data-theme="light"],[data-theme="dark"]) {
+  --ink-soft: color-mix(in srgb,var(--ink) 80%,var(--paper-c));
+  --ink-faint: var(--ink-soft); --code-fg: var(--ink);
+  --sunken: color-mix(in srgb,var(--ink) 7%,var(--paper-c));
+  --hairline: color-mix(in srgb,var(--ink) 20%,transparent);
+}
+.pr-slide.enter[data-transition="fade"] { animation: pr-fade var(--t-base) var(--ease); }
+.pr-slide.enter[data-transition="zoom"] { animation: pr-zoom var(--t-base) var(--ease); }
+@keyframes pr-zoom { from { opacity: 0; transform: scale(.975); } }
 @keyframes pr-fade { from { opacity: 0; } to { opacity: 1; } }
 .pr-root.no-progress .pr-progress, .pr-root.no-count .pr-count { display: none; }
-.pr-slide.enter { animation: pr-in 260ms var(--ease); }
+.pr-slide.enter { animation: pr-in var(--t-base) var(--ease); }
 .pr-slide.enter[data-dir="prev"] { animation-name: pr-in-prev; }
 @keyframes pr-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @keyframes pr-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
@@ -40,15 +58,20 @@
 .pr-thumb.is-current .pr-thumb-frame, .pr-thumb:focus-visible .pr-thumb-frame { box-shadow: 0 0 0 2px var(--accent); }
 .pr-thumb-n { display: block; margin-top: var(--s1); font-size: var(--fs-caption); color: var(--ink-faint); }
 .pr-thumb-slide { position: absolute; left: 0; top: 0; transform: scale(.1875); transform-origin: 0 0; pointer-events: none; }
-.pr-print { display: none; }
+.pr-warm, .pr-print { position: fixed; left: -200vw; top: 0; visibility: hidden; pointer-events: none; }
 @media print {
   @page { size: 1280px 720px; margin: 0; }
   body > *:not(.pr-print) { display: none !important; }
-  .pr-print { display: block; }
-  .pr-print .pr-slide { position: relative; display: block; width: 1280px; height: 720px; break-after: page; page-break-after: always; overflow: hidden; color: #000; background: #fff; }
+  .pr-print { position: static; visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .pr-print .pr-slide { position: relative; display: block; width: 1280px; height: 720px; break-after: page; page-break-after: always; overflow: hidden; }
 }
 
 /* Plots on slides: a bigger stage, no editing chrome; 3D auto-rotates through the Plot settings. */
 .pr-slide .np-box { height: 440px !important; }
 .pr-slide .np-bar, .pr-slide .np-panel, .pr-slide .np-legend:empty { display: none; }
 .pr-slide .np-root { max-width: 900px; margin-inline: auto; }
+.pr-stage[hidden], .pr-grid[hidden] { display: none; }
+.pr-print * { animation: none !important; transition: none !important; }
+.pr-slide .pr-content img { object-fit: contain; }
+.pr-slide .pr-content .pv-code-wrap pre.pv-code { overflow: visible; }
+.pr-slide .pr-content .pv-code-wrap { overflow: visible; }
