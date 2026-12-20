@@ -1,3 +1,4 @@
+mod files;
 mod mcp;
 mod plugins;
 mod md;
@@ -148,8 +149,7 @@ fn write(app: State<App>, id: usize, body: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
         if v.notes[id].body != body {
-            v.notes[id].body = body;
-            v.save(id).map_err(err)?;
+            v.write_body(id, body).map_err(err)?;
         }
         Ok(meta(id, &v.notes[id]))
     })
