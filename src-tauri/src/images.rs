@@ -148,32 +148,35 @@ pub async fn image_cleanup(
 ) -> Result<Vec<String>, String> {
     with(&app, |v| {
         check(v, id)?;
-        let note = &v.notes[id];
-        if !note.trashed {
-            return Ok(vec![]);
-        }
-        let mut set = candidates(&note.body);
-        if !set.is_empty() {
-            protect(&v.root, &v.root, &note.path, &mut set).map_err(err)?
-        }
-        set.retain(|n| load(&v.root, n).is_ok());
-        for n in remove {
-            if !set.remove(&n) {
-                continue;
-            }
-            let path = v.root.join(DIR).join(&n);
-            #[cfg(unix)]
-            rustix::fs::unlinkat(
-                files::parent(&v.root, &path, false).map_err(err)?,
-                n.as_str(),
-                rustix::fs::AtFlags::empty(),
-            )
-            .map_err(err)?;
-            #[cfg(not(unix))]
-            std::fs::remove_file(path).map_err(err)?;
-        }
-        Ok(set.into_iter().collect())
+        cleanup(v, id, remove)
     })
+}
+fn cleanup(v: &crate::Vault, id: usize, remove: Vec<String>) -> Result<Vec<String>, String> {
+    let note = &v.notes[id];
+    if !note.trashed {
+        return Ok(vec![]);
+    }
+    let mut set = candidates(&note.body);
+    if !set.is_empty() {
+        protect(&v.root, &v.root, &note.path, &mut set).map_err(err)?
+    }
+    set.retain(|n| load(&v.root, n).is_ok());
+    for n in remove {
+        if !set.remove(&n) {
+            continue;
+        }
+        let path = v.root.join(DIR).join(&n);
+        #[cfg(unix)]
+        rustix::fs::unlinkat(
+            files::parent(&v.root, &path, false).map_err(err)?,
+            n.as_str(),
+            rustix::fs::AtFlags::empty(),
+        )
+        .map_err(err)?;
+        #[cfg(not(unix))]
+        std::fs::remove_file(path).map_err(err)?;
+    }
+    Ok(set.into_iter().collect())
 }
 #[cfg(test)]
 mod tests {
@@ -218,5 +221,25 @@ mod tests {
         std::fs::write(r.join("other.md"), format!("[link](.attachments/{b})")).unwrap();
         protect(r, r, &r.join("deleted.md"), &mut set).unwrap();
         assert_eq!(set, BTreeSet::from([a]));
+    }
+
+    #[test]
+    fn confirmation_rechecks_other_notes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let n = save(root, b"<svg/>").unwrap().unwrap();
+        let body = format!("![](.attachments/{n})");
+        std::fs::write(root.join("a.md"), &body).unwrap();
+        let mut v = crate::Vault::load(root).unwrap();
+        assert!(cleanup(&v, 0, vec![n.clone()]).unwrap().is_empty());
+        v.trash(0).unwrap();
+        let listed = cleanup(&v, 0, vec![]).unwrap();
+        assert_eq!(listed, std::slice::from_ref(&n));
+        std::fs::write(root.join("b.md"), &body).unwrap();
+        cleanup(&v, 0, listed.clone()).unwrap();
+        assert!(load(root, &n).is_ok());
+        std::fs::write(root.join("b.md"), "").unwrap();
+        cleanup(&v, 0, listed).unwrap();
+        assert!(!root.join(DIR).join(n).exists());
     }
 }
