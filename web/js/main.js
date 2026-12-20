@@ -2637,6 +2637,7 @@ async function boot() {
     else if (flags.palette === "status") openStatusPicker();
     else openPalette();
   }
+  if (flags.present) setTimeout(() => ext.commands().find((c) => c.id === "present:present")?.run(), 1800); // dev: open the presentation
   if (flags.settings) { if (catOf(flags.settings)) { PREF.cat = flags.settings; } openSettings(); }
   if (flags.palette_q && P.open) { $("palette-q").value = flags.palette_q; P.q = flags.palette_q; P.items = P.provider(flags.palette_q); renderPalette(); }
   if (flags.welcome) {

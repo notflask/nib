@@ -15,4 +15,4 @@
 .ext-ov-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* The hidden attribute must win over component display rules (empty board-toggle button on non-board notes). */
-.icon-btn[hidden], button[hidden] { display: none !important; }
+[hidden] { display: none !important; }
