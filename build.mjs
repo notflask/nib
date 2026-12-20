@@ -17,7 +17,7 @@ const opts = {
   target: "safari15",
   minify: !watch,
   sourcemap: watch,
-  loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" },
+  loader: { ".md": "text", ".ttf": "file", ".woff2": "file", ".woff": "file" },
   logLevel: "info",
 };
 

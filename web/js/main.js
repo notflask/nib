@@ -1,3 +1,4 @@
+import { dot, unreadFolders, templateBody } from "./agent-activity.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
@@ -21,7 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
 import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
-import { initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
+import { pull as refreshAgents, initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
 import { createOnboarding, TEXT as OB_TEXT, STORAGE_KEY as OB_KEY, TOUR_STEPS, resolveTourTarget } from "./onboarding.js";
 import { initSeason, SEASON_ROWS, SEASON_ROW_ICONS, isInSeason, parseDateFlag, seasonKeyFor, TEXT as SEASON_TEXT } from "./season.js";
 
@@ -253,7 +254,7 @@ function wireNotebookDrag() {
   });
 }
 
-function navRow({ key, label, glyph, count, indent = 0, branch = false }) {
+function navRow({ key, label, glyph, count, unread, indent = 0, branch = false }) {
   const c = settings.get();
   const book = key.startsWith("nb:");
   const pill = key.startsWith("tag:") && c.tagDisplay === "pill";
@@ -261,7 +262,7 @@ function navRow({ key, label, glyph, count, indent = 0, branch = false }) {
   const mark = pill || (book && !c.showIcons) ? "" : `<span class="glyph">${glyph}</span>`;
   const name = pill ? `<span class="pill" style="--hue:var(--tag-${tagHue(label)})">${esc(label)}</span>` : esc(label);
   return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="--depth:${indent}">
-    ${toggle}${mark}<span class="label">${name}</span>${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
+    ${toggle}${mark}<span class="label">${name}</span>${unread ? dot : ""}${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
 }
 
 function secHead(id, label) {
@@ -323,9 +324,10 @@ function renderNav() {
   if (c.showNotebooks) {
     h += secHead("nb", "Notebooks");
     if (!S.fold.nb) {
+      const unread = unreadFolders(live);
       for (const { folder, name, count, branch, indent } of notebookTree()) {
         if (hiddenByFold(folder)) continue;
-        h += navRow({ key: "nb:" + folder, label: name, glyph: icon(notebookIcon(folder) || "notebook"), count, branch, indent });
+        h += navRow({ key: "nb:" + folder, unread: unread.has(folder), label: name, glyph: icon(notebookIcon(folder) || "notebook"), count, branch, indent });
       }
     }
   }
@@ -371,7 +373,7 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${icon(notebookIcon(n.folder) || (n.folder ? "notebook" : "notes"), 14)}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
+    <div class="row-title">${n.unread && !n.trashed ? dot : ""}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
@@ -569,7 +571,7 @@ const TEMPLATES = [
 async function openTemplates({ fresh = false } = {}) {
   if (!fresh && S.current == null) return;
   const mine = S.notes.filter((n) => !n.trashed && n.folder === "Templates");
-  const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: (await api.read(n.id)).body })));
+  const own = await Promise.all(mine.map(async (n) => ({ title: n.title, hint: "Templates", body: await templateBody((await api.read(n.id)).body) })));
   const all = [...own, ...TEMPLATES.map((t) => ({ ...t, hint: "Built-in" }))];
   // from the sidebar row: make a new note from the chosen template; from the editor: insert at the caret
   const use = fresh ? async (t) => { await newNote(); editor.insert(t.body); } : (t) => editor.insert(t.body);
@@ -631,13 +633,15 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   await flush();
   if (seq !== openSeq) return;
   if (S.dirty) { setState("Save failed. Staying on this note so nothing is lost"); return; }
-  const o = await api.read(id);
+  const o = await api.read(id, true);
   if (seq !== openSeq) return; // a newer open won
   S.current = id;
   S.base = o.body;
   S.dirty = false;
   $("title").value = o.meta.title;
+  const unread = byId(id)?.unread;
   upsert(o.meta);
+  if (unread) renderNav();
   editor.setDoc(o.body);
   { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -834,6 +838,7 @@ async function pickVault() {
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
   PREF.vault = p;
+  await refreshAgents();
   await refreshAll();
   await showFirstOrEmpty();
   return p;
@@ -2514,7 +2519,7 @@ async function boot() {
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
-  initAgents({ openNote: (id) => openNote(id), onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
+  initAgents({ openNote: (id) => { if (settingsOpen()) closeSettings(); openNote(id); }, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
   const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);

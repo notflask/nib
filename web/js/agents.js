@@ -8,7 +8,8 @@ import { icon } from "./icons.js";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $ = (id) => document.getElementById(id);
 
-const VERB = { read: "Read", search: "Searched", create: "Created", edit: "Edited", move: "Moved", trash: "Trashed", meta: "Updated", list: "Browsed" };
+import { TEXT, feed, updateFeed, settingsFeed, copySkill, flash } from "./agent-activity.js";
+const activityHtml = () => feed(A, agentGlyph, esc, rel);
 const HUES = [18, 38, 150, 200, 260, 320];
 const hueOf = (name) => HUES[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 3) % HUES.length];
 
@@ -28,12 +29,13 @@ export const agentGlyph = (name, size = 28) => {
 
 const A = { connected: [], activity: [], info: null, onOpen: null, onChanged: null, panelOpen: false };
 
-async function pull() {
+export async function pull() {
   try {
     [A.connected, A.activity] = await Promise.all([invoke("agents_connected"), invoke("agents_activity")]);
   } catch { A.connected = []; A.activity = []; }
   renderBar();
-  if (A.panelOpen) renderPanel();
+  if (A.panelOpen) updateFeed($("panel-feed"), activityHtml());
+  if ($("settings-feed")) updateFeed($("settings-feed"), activityHtml());
 }
 
 function renderBar() {
@@ -47,12 +49,9 @@ function renderBar() {
 
 function renderPanel() {
   const p = $("agents-panel");
-  const list = [...A.activity].reverse().slice(0, 40);
-  p.innerHTML = `<div class="ag-head"><span>Agent activity</span><button class="icon-btn" id="agents-close" aria-label="Close">${icon("close", 16)}</button></div>`
-    + (list.length
-      ? `<div class="ag-list">${list.map((e) => `<button class="ag-item" data-id="${esc(e.noteId ?? "")}" ${e.noteId == null ? "disabled" : ""}>
-          ${agentGlyph(e.agent)}<span class="ag-main"><span class="ag-who">${esc(e.agent)}</span><span class="ag-what">${esc(VERB[e.action] || e.action)}${e.note ? ` <b>${esc(e.note)}</b>` : ""}</span></span><span class="ag-time">${rel(e.at)}</span></button>`).join("")}</div>`
-      : `<div class="ag-empty"><p>No agent has touched your notes yet.</p><p class="ag-sub">Connect Claude, Codex or any MCP client in Settings, then ask it about your notes.</p><button class="btn primary" id="agents-setup">Connect an agent</button></div>`);
+  p.innerHTML = `<div class="ag-head"><span>${TEXT.activity}</span><button class="icon-btn" id="agents-close" aria-label="${TEXT.close}">${icon("close", 16)}</button></div>
+    <div class="ag-list" id="panel-feed">${activityHtml()}</div>
+    <button class="btn quiet" id="agents-setup">${TEXT.settings}</button>`;
   $("agents-close").onclick = () => togglePanel(false);
   const setup = $("agents-setup");
   if (setup) setup.onclick = () => { togglePanel(false); A.openSettings?.(); };
@@ -62,7 +61,8 @@ export function togglePanel(open = !A.panelOpen) {
   A.panelOpen = open;
   const p = $("agents-panel");
   p.hidden = !open;
-  if (open) renderPanel();
+  if (open) { renderPanel(); $("agents-close").focus(); }
+  else $("agents-btn").focus();
   renderBar();
 }
 
@@ -76,8 +76,12 @@ export async function initAgents({ openNote, onChanged, openSettings }) {
   document.addEventListener("mousedown", (e) => { if (A.panelOpen && !e.target.closest("#agents-panel, #agents-btn")) togglePanel(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && A.panelOpen) { e.stopPropagation(); togglePanel(false); } }, true);
   try {
-    await listen("agent-activity", pull);
-    await listen("vault-changed", () => A.onChanged?.());
+    let synced;
+    await listen("agent-activity", async ({payload}) => {
+      await Promise.all([pull(), synced]);
+      if (A.activity.some(e => e.id === payload.id)) flash(payload);
+    });
+    await listen("vault-changed", () => { synced = A.onChanged?.(); });
   } catch { /* not running inside Tauri */ }
   setInterval(pull, 30000); // "connected" expires after 5 min without a call
   pull();
@@ -105,6 +109,7 @@ export async function agentsPageHtml() {
     <div class="s-section">Agents</div>${rows}
     ${showHint ? `<div class="s-block ag-hint"><p>Add an agent above and restart it. This hint disappears once an agent connects.</p><p>Another client? Copy the connection details:</p>
       <div class="ag-copy"><button class="btn quiet" data-ag-copy="cmd">Copy Claude Code command</button><button class="btn quiet" data-ag-copy="url">Copy URL</button><button class="btn quiet" data-ag-copy="token">Copy token</button></div></div>` : ""}
+    ${settingsFeed(activityHtml())}
     <div class="s-section">Permissions</div>
     ${A.connected.length ? A.connected.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.agent, 22)}<span class="ag-lbl">${esc(c.agent)}<span class="s-hint">Last seen ${rel(c.lastSeen)} ago</span></span></div>
       <button class="switch" role="switch" data-ag-write="${esc(c.agent)}" aria-checked="${cfg.agents[c.agent]?.write !== false}" aria-label="Allow ${esc(c.agent)} to write"></button></div>`).join("") : `<div class="s-empty ag-none">Connected agents appear here with a write switch.</div>`}`;
@@ -112,6 +117,10 @@ export async function agentsPageHtml() {
 
 export function wireAgentsPage(root, rerender) {
   root.addEventListener("click", async (e) => {
+    const skill = e.target.closest("[data-skill]");
+    if (skill) return copySkill(skill);
+    const item = e.target.closest("[data-event]");
+    if (item) return A.onOpen(Number(item.dataset.id));
     const b = e.target.closest("[data-ag-client]");
     if (b) {
       b.disabled = true;
