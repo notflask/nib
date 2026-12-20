@@ -1,3 +1,4 @@
+import { platformTest } from "./platform.js";
 import { fuzzyMatch, installSearch, marked, renderResults, search, searchTests, TEXT as SEARCH_TEXT } from "./search-ui.js";
 import { powerActions, powerComplete, powerTests, powerViewTests } from "./editor-power.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
@@ -2576,6 +2577,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  platformTest(check, MOD_KEY_CAP);
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());

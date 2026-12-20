@@ -78,9 +78,9 @@ fn meta(id: usize, n: &Note) -> NoteMeta {
 }
 
 fn config_file() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")
+    let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
     Some(base.join("notes-app").join("vault"))
 }
@@ -320,8 +320,11 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "mcp-status", status_label, false, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let open = MenuItem::with_id(app, "open", "Open Nib", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Nib", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Nib", true, cfg!(windows).then_some("Ctrl+Q"))?;
     let menu = Menu::with_items(app, &[&status, &sep, &open, &quit])?;
+    #[cfg(windows)]
+    let icon = Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
+    #[cfg(not(windows))]
     let icon = Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
     let builder = TrayIconBuilder::with_id("nib-tray")
         .menu(&menu)

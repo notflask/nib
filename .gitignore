@@ -3,3 +3,4 @@ web/dist
 src-tauri/target
 src-tauri/gen
 .DS_Store
+/dist-windows/
