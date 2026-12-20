@@ -5,7 +5,22 @@ import { TEXT, extensionList, setEnabled, extConfig, setExtConfig } from "./exte
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const HUES = ["--tag-0", "--tag-1", "--tag-2", "--tag-3", "--tag-4"];
 
-function settingRows(x) {
+/** Gear button that opens a detail page (handled in main.js). */
+export const gear = (target, name) => `<button class="icon-btn plg-gear" data-open-detail="${esc(target)}" aria-label="${esc(TEXT.settingsOf(name))}" title="${esc(TEXT.settingsOf(name))}">${icon("gear", 17)}</button>`;
+export const backButton = () => `<button class="icon-btn plg-back" data-detail-back aria-label="${esc(TEXT.back)}" title="${esc(TEXT.back)}">${icon("arrowLeft", 18)}</button>`;
+
+/** Detail page of one built-in extension: header with switch, then its settings. */
+export function extensionDetailHtml(id) {
+  const x = extensionList().find((e) => e.id === id);
+  if (!x) return null;
+  return { title: x.name, html: `<div class="plg-head">${backButton()}<span class="s-ico" style="--hue:var(--tag-1)">${icon(x.icon, 18)}</span>
+    <div class="plg-head-text"><strong>${esc(x.name)}</strong><span class="s-hint">${esc(x.description)}</span></div>
+    <button class="switch" role="switch" data-ext-toggle="${esc(x.id)}" aria-checked="${x.enabled}" aria-label="${esc(TEXT.toggleLabel(x.name))}"></button></div>
+    ${x.enabled ? "" : `<div class="s-block ag-hint"><p>${esc(TEXT.offHint)}</p></div>`}
+    <div class="s-section">${esc(TEXT.settings)}</div>${settingRows(x, "s-row")}` };
+}
+
+function settingRows(x, cls = "s-row sub") {
   if (!x.settings?.length) return "";
   const cfg = extConfig(x.id);
   return x.settings.map((st) => {
@@ -13,7 +28,7 @@ function settingRows(x) {
     const ctl = st.type === "switch"
       ? `<button class="switch" role="switch" data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${!v}" aria-checked="${v}" aria-label="${esc(st.label)}"></button>`
       : `<div class="segmented text">${st.options.map(([k, l]) => `<button data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${esc(k)}" aria-selected="${v === k}">${esc(l)}</button>`).join("")}</div>`;
-    return `<div class="s-row sub"><div class="s-label">${esc(st.label)}</div>${ctl}</div>`;
+    return `<div class="${cls}"><div class="s-label">${esc(st.label)}</div>${ctl}</div>`;
   }).join("");
 }
 
@@ -21,7 +36,7 @@ export function extensionsPageHtml() {
   const rows = extensionList().map((x, i) => `<div class="s-row ext-row">
     <div class="s-label"><span class="s-ico" style="--hue:var(${HUES[i % HUES.length]})">${icon(x.icon, 16)}</span>
       <span class="s-text">${esc(x.name)}<span class="s-hint">${esc(x.description)}${x.size ? ` <span class="ext-size">${esc(x.size)}</span>` : ""}</span></span></div>
-    <button class="switch" role="switch" data-ext-toggle="${esc(x.id)}" aria-checked="${x.enabled}" aria-label="${esc(TEXT.toggleLabel(x.name))}"></button></div>${x.enabled ? settingRows(x) : ""}`).join("");
+    <div class="plg-actions">${x.settings?.length ? gear(`ext:${x.id}`, x.name) : ""}<button class="switch" role="switch" data-ext-toggle="${esc(x.id)}" aria-checked="${x.enabled}" aria-label="${esc(TEXT.toggleLabel(x.name))}"></button></div></div>`).join("");
   return `<div class="s-section">${esc(TEXT.title)}</div><div class="s-block ag-hint"><p>${esc(TEXT.intro)}</p></div>${rows}`;
 }
 

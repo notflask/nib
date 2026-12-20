@@ -29,3 +29,16 @@ html[data-x-mermaid-label="false"] .preview .pv-mermaid-label { visibility: hidd
 html[data-x-math-size="s"] .preview .katex { font-size: .94em; } html[data-x-math-size="l"] .preview .katex { font-size: 1.28em; }
 html[data-x-math-align="left"] .preview .pv-math-block { text-align: left; } html[data-x-math-align="left"] .preview .katex-display { text-align: left; } html[data-x-math-align="left"] .preview .katex-display > .katex { text-align: left; }
 html[data-x-draw-height="s"] .nd-svg { max-height: 260px; } html[data-x-draw-height="l"] .nd-svg { max-height: 680px; }
+
+/* Plugin / extension rows and detail pages */
+.plg-actions { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.plg-gear { width: 32px; height: 32px; color: var(--ink-faint); }
+.plg-gear:hover { color: var(--ink); background: var(--hover); }
+.plg-gear svg { transition: transform 240ms var(--ease); }
+.plg-gear:hover svg { transform: rotate(45deg); }
+.plg-head { display: flex; align-items: center; gap: var(--s3); padding: 0 0 var(--s4); margin-bottom: var(--s2); border-bottom: 1px solid var(--hairline); }
+.plg-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.plg-head-text strong { font-size: var(--fs-label); font-weight: var(--fw-semibold); }
+.plg-back { flex: none; margin-left: calc(var(--s2) * -1); }
+.plg-perms { margin: 0; padding-left: var(--s5); color: var(--ink-soft); line-height: 1.6; }
+@media (prefers-reduced-motion: reduce) { .plg-gear svg { transition: none; } }

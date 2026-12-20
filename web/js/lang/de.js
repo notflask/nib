@@ -697,8 +697,6 @@ export default {
   "ui.asks_to_1rdjulr": "{name} möchte:",
   "ui.run_without_any_special_access_13ykg37": "Ohne besondere Zugriffsrechte laufen",
   "ui.allow_and_enable_q1z7py": "Erlauben und aktivieren",
-  "ui.hide_log_erdngh": "Protokoll ausblenden",
-  "ui.show_log_33na6a": "Protokoll anzeigen",
   "ui.nothing_logged_yet_34tkos": "Noch nichts protokolliert.",
   "ui.develop_1ug4ibo": "Entwickeln",
   "ui.plugins_folder_1i8wqzt": "Plugin-Ordner",
@@ -990,5 +988,12 @@ export default {
   "ext-defs.alCenter": "Zentriert",
   "ext-defs.alLeft": "Linksbündig",
   "ext-defs.drawHeight": "Höhe der Zeichnung in Notizen",
-  "ext-defs.drawGrid": "Mit Raster-Einrasten starten"
+  "ext-defs.drawGrid": "Mit Raster-Einrasten starten",
+  "extensions.back": "Zurück zu Plugins",
+  "extensions.settings": "Einstellungen",
+  "extensions.settingsOf": "Einstellungen von {0}",
+  "extensions.offHint": "Diese Funktion ist ausgeschaltet. Deine Einstellungen bleiben erhalten und gelten wieder, sobald du sie einschaltest.",
+  "ui.this_plugin_has_no_settings_jarkgq": "Dieses Plugin hat keine Einstellungen.",
+  "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Schalte das Plugin ein, um seine Einstellungen zu ändern.",
+  "ui.log_376e69": "Protokoll"
 };

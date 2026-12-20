@@ -3,6 +3,7 @@ import { icon } from "./icons.js";
 import { plugins, setState, reload, pluginLog, pluginSections, pluginsDir, scaffold } from "./plugins.js";
 import { invoke } from "@tauri-apps/api/core";
 import { tx, N, locale } from "./i18n.js";
+import { gear, backButton } from "./ext-ui.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const PLAIN = {
@@ -42,16 +43,9 @@ export async function pluginsPageHtml() {
     const confirming = S.confirm === pl.id;
     h += `<div class="s-row plg-row"><div class="s-label">${esc(pl.name)} <span class="plg-ver">${esc(pl.version)}</span><span class="s-hint">${esc(pl.description || "")}${pl.author ? ` · ${esc(pl.author)}` : ""}</span>
       ${pl.needsApproval && pl.enabled ? `<span class="s-hint plg-warn">${tx("Changed since you approved it. Review its permissions again.")}</span>` : ""}</div>
-      <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div>`;
+      <div class="plg-actions">${gear(`plg:${pl.id}`, pl.name)}<button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${pl.enabled && !pl.needsApproval}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div></div>`;
     if (confirming) h += `<div class="s-block plg-confirm"><p>${tx("{name} asks to:", { name: `<b>${esc(pl.name)}</b>` })}</p><ul>${perms || `<li>${tx("Run without any special access")}</li>`}</ul>
       <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">${tx("Allow and enable")}</button><button class="btn quiet" data-plg-cancel>${tx("Cancel")}</button></div></div>`;
-    if (pl.enabled && !pl.needsApproval) {
-      const cfg = pl.settings?.length ? await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) : {};
-      for (const f of pl.settings || []) h += `<div class="s-row sub"><div class="s-label">${esc(f.label)}</div>${settingControl(pl, f, cfg[f.key] ?? f.default)}</div>`;
-      const open = S.open === pl.id;
-      h += `<div class="s-row sub"><div class="s-label"><button class="btn quiet" data-plg-log="${esc(pl.id)}">${open ? tx("Hide log") : tx("Show log")}</button></div></div>`;
-      if (open) h += `<pre class="plg-log">${esc(pluginLog(pl.id).map((l) => new Date(l.at).toLocaleTimeString(locale()) + "  " + l.text).join("\n") || tx("Nothing logged yet."))}</pre>`;
-    }
   }
   h += `<div class="s-section">${tx("Develop")}</div>
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("folder", 16)}</span><span class="s-text">${tx("Plugins folder")}<span class="s-hint s-path">${esc(S.dir)}</span></span></div><button class="btn quiet" data-plg-reload>${tx("Reload")}</button></div>
@@ -59,6 +53,29 @@ export async function pluginsPageHtml() {
     ${S.err ? `<div class="s-hint plg-err">${esc(S.err)}</div>` : ""}
     <div class="s-block"><p class="s-hint">${tx("Plugins are not part of the app and run in a sandbox. They only get the access you allow here. Docs: {path} in the repository.", { path: "<code>docs/plugins.md</code>" })}</p></div>`;
   return h;
+}
+
+/** Detail page of one installed plugin: header with switch, permissions, its settings, log. */
+export async function pluginDetailHtml(id) {
+  const pl = plugins().find((p) => p.id === id);
+  if (!pl || pl.error) return null;
+  const on = pl.enabled && !pl.needsApproval;
+  const cfg = on && pl.settings?.length ? await invoke("plugins_settings_get", { id: pl.id }).catch(() => ({})) : {};
+  const perms = pl.permissions.map((p) => `<li>${esc(PLAIN[p] ? tx(PLAIN[p]) : p)}${p === "network" && pl.network?.length ? `: ${esc(pl.network.join(", "))}` : ""}</li>`).join("");
+  let h = `<div class="plg-head">${backButton()}<span class="s-ico" style="--hue:var(--tag-3)">${icon("puzzle", 18)}</span>
+    <div class="plg-head-text"><strong>${esc(pl.name)} <span class="plg-ver">${esc(pl.version)}</span></strong><span class="s-hint">${esc(pl.description || "")}${pl.author ? ` · ${esc(pl.author)}` : ""}</span></div>
+    <button class="switch" role="switch" data-plg-toggle="${esc(pl.id)}" aria-checked="${on}" aria-label="${esc(tx("Enable {name}", { name: pl.name }))}"></button></div>`;
+  if (S.confirm === pl.id) h += `<div class="s-block plg-confirm"><p>${tx("{name} asks to:", { name: `<b>${esc(pl.name)}</b>` })}</p><ul>${perms || `<li>${tx("Run without any special access")}</li>`}</ul>
+    <div class="ag-copy"><button class="btn primary" data-plg-allow="${esc(pl.id)}">${tx("Allow and enable")}</button><button class="btn quiet" data-plg-cancel>${tx("Cancel")}</button></div></div>`;
+  if (pl.needsApproval && pl.enabled) h += `<div class="s-block"><span class="s-hint plg-warn">${tx("Changed since you approved it. Review its permissions again.")}</span></div>`;
+  if (S.err) h += `<div class="s-hint plg-err">${esc(S.err)}</div>`;
+  h += `<div class="s-section">${tx("Permissions")}</div><div class="s-block"><ul class="plg-perms">${perms || `<li>${tx("Run without any special access")}</li>`}</ul></div>`;
+  h += `<div class="s-section">${tx("Settings")}</div>`;
+  if (!pl.settings?.length) h += `<div class="s-block ag-hint"><p>${tx("This plugin has no settings.")}</p></div>`;
+  else if (!on) h += `<div class="s-block ag-hint"><p>${tx("Turn the plugin on to change its settings.")}</p></div>`;
+  else for (const f of pl.settings) h += `<div class="s-row"><div class="s-label">${esc(f.label)}</div>${settingControl(pl, f, cfg[f.key] ?? f.default)}</div>`;
+  h += `<div class="s-section">${tx("Log")}</div><pre class="plg-log">${esc(pluginLog(pl.id).map((l) => new Date(l.at).toLocaleTimeString(locale()) + "  " + l.text).join("\n") || tx("Nothing logged yet."))}</pre>`;
+  return { title: pl.name, html: h };
 }
 
 export function wirePluginsPage(root, rerender, { ask }) {
@@ -82,8 +99,6 @@ export function wirePluginsPage(root, rerender, { ask }) {
       }
     } catch (x) { S.err = String(x?.message || x); S.confirm = null; return rerender(); }
     if (e.target.closest("[data-plg-cancel]")) { S.confirm = null; return rerender(); }
-    const lg = e.target.closest("[data-plg-log]");
-    if (lg) { S.open = S.open === lg.dataset.plgLog ? null : lg.dataset.plgLog; return rerender(); }
     if (e.target.closest("[data-plg-reload]")) { await reload(); return rerender(); }
     const nw = e.target.closest("[data-plg-new]");
     if (nw) {

@@ -711,8 +711,6 @@ export default {
   "ui.asks_to_1rdjulr": "{name} просит разрешения:",
   "ui.run_without_any_special_access_13ykg37": "Работать без особых прав",
   "ui.allow_and_enable_q1z7py": "Разрешить и включить",
-  "ui.hide_log_erdngh": "Скрыть журнал",
-  "ui.show_log_33na6a": "Показать журнал",
   "ui.nothing_logged_yet_34tkos": "В журнале пока пусто.",
   "ui.develop_1ug4ibo": "Разработка",
   "ui.plugins_folder_1i8wqzt": "Папка plugins",
@@ -1004,5 +1002,12 @@ export default {
   "ext-defs.alCenter": "По центру",
   "ext-defs.alLeft": "По левому краю",
   "ext-defs.drawHeight": "Высота рисунка в заметках",
-  "ext-defs.drawGrid": "Начинать с привязкой к сетке"
+  "ext-defs.drawGrid": "Начинать с привязкой к сетке",
+  "extensions.back": "Назад к плагинам",
+  "extensions.settings": "Настройки",
+  "extensions.settingsOf": "Настройки: {0}",
+  "extensions.offHint": "Эта функция выключена. Ваши настройки сохранены и будут действовать, как только вы её включите.",
+  "ui.this_plugin_has_no_settings_jarkgq": "У этого плагина нет настроек.",
+  "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Включите плагин, чтобы изменить его настройки.",
+  "ui.log_376e69": "Журнал"
 };

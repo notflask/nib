@@ -711,8 +711,6 @@ export default {
   "ui.asks_to_1rdjulr": "{name} просить дозволу:",
   "ui.run_without_any_special_access_13ykg37": "Працювати без особливих прав доступу",
   "ui.allow_and_enable_q1z7py": "Дозволити й увімкнути",
-  "ui.hide_log_erdngh": "Сховати журнал",
-  "ui.show_log_33na6a": "Показати журнал",
   "ui.nothing_logged_yet_34tkos": "У журналі поки порожньо.",
   "ui.develop_1ug4ibo": "Розробка",
   "ui.plugins_folder_1i8wqzt": "Тека Plugins",
@@ -1004,5 +1002,12 @@ export default {
   "ext-defs.alCenter": "По центру",
   "ext-defs.alLeft": "По лівому краю",
   "ext-defs.drawHeight": "Висота малюнка в нотатках",
-  "ext-defs.drawGrid": "Починати з прив’язкою до сітки"
+  "ext-defs.drawGrid": "Починати з прив’язкою до сітки",
+  "extensions.back": "Назад до плагінів",
+  "extensions.settings": "Налаштування",
+  "extensions.settingsOf": "Налаштування: {0}",
+  "extensions.offHint": "Цю функцію вимкнено. Ваші налаштування збережено, вони діятимуть, щойно ви її ввімкнете.",
+  "ui.this_plugin_has_no_settings_jarkgq": "Цей плагін не має налаштувань.",
+  "ui.turn_the_plugin_on_to_change_its_setting_v3p9ip": "Увімкніть плагін, щоб змінити його налаштування.",
+  "ui.log_376e69": "Журнал"
 };

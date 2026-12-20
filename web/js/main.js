@@ -38,9 +38,9 @@ import * as plg from "./plugins.js";
 import * as ext from "./extensions.js";
 import { extSelftest } from "./ext-selftest.js";
 import { defineBuiltinExtensions } from "./ext-defs.js";
-import { extensionsPageHtml, wireExtensionsPage } from "./ext-ui.js";
+import { extensionsPageHtml, extensionDetailHtml, wireExtensionsPage } from "./ext-ui.js";
 import { createExtHost, diffChange } from "./ext-host.js";
-import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
+import { pluginsPageHtml, pluginDetailHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { pull as refreshAgents, initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
 import { createOnboarding, TEXT as OB_TEXT, STORAGE_KEY as OB_KEY, TOUR_STEPS, resolveTourTarget } from "./onboarding.js";
 import { initSeason, SEASON_ROWS, SEASON_ROW_ICONS, isInSeason, parseDateFlag, seasonKeyFor, TEXT as SEASON_TEXT } from "./season.js";
@@ -1523,7 +1523,7 @@ const ROWS = [
   { cat: "hotkeys", label: N("Restore defaults"), hint: N("Put every shortcut back to its original keys."), type: "hkreset" },
 
   { cat: "about", section: N("Nib") },
-  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.4" },
+  { cat: "about", label: N("Version"), hint: N("Local-first Markdown notes. Your files stay plain .md."), type: "text", text: "0.2.5" },
   { cat: "about", get label() { return OB_TEXT.settingsRowLabel; }, get hint() { return OB_TEXT.settingsRowHint; }, type: "welcome" },
 ];
 
@@ -1646,7 +1646,16 @@ function renderSettings({ animate = false } = {}) {
     }
     if (PREF.cat === "plugins") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
-      pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = extensionsPageHtml() + h; });
+      const d = PREF.detail;
+      const page = d ? (d.startsWith("ext:") ? Promise.resolve(extensionDetailHtml(d.slice(4))) : pluginDetailHtml(d.slice(4))) : pluginsPageHtml().then((h) => ({ title: null, html: extensionsPageHtml() + h }));
+      page.then((r) => {
+        if (token !== PREF.agentsToken || PREF.cat !== "plugins" || PREF.q.trim()) return;
+        if (!r) { PREF.detail = null; return renderSettings(); }   // plugin vanished
+        body.innerHTML = r.html;
+        body.dataset.view = d || "list";
+        body.scrollTop = PREF.scrollTo ?? keep;   // keep the position: toggling a setting must not jump to the top
+        PREF.scrollTo = null;
+      });
     }
     if (PREF.cat === "agents") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
@@ -1654,7 +1663,11 @@ function renderSettings({ animate = false } = {}) {
     }
   }
   $("pref-title").textContent = title;
-  body.innerHTML = html;
+  // Plugins/Agents fill the body asynchronously. Clearing it first would reset the scroll position, so keep the old content until the new arrives.
+  const inPlace = !q && PREF.cat === "plugins" && body.dataset.cat === "plugins" && !animate;
+  if (!inPlace) body.innerHTML = html;
+  body.dataset.cat = q ? "" : PREF.cat;
+  if (!q && PREF.cat === "plugins" && !inPlace) body.dataset.view = "";
   if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
@@ -1668,7 +1681,7 @@ function renderSettings({ animate = false } = {}) {
 
 function setCat(id) {
   HK.recording = null; HK.error = "";
-  PREF.cat = id; PREF.q = ""; $("pref-search").value = "";
+  PREF.cat = id; PREF.q = ""; $("pref-search").value = ""; PREF.detail = null;
   localStorage.setItem("pref.cat", id);
   renderSettings({ animate: true });
 }
@@ -1678,7 +1691,7 @@ async function openSettings() {
   closePalette();
   closeMenu();
   settingsFrom = document.activeElement;
-  PREF.q = ""; $("pref-search").value = "";
+  PREF.q = ""; $("pref-search").value = ""; PREF.detail = null;
   PREF.vault = PREF.vault || (await api.vaultPath().catch(() => ""));
   renderSettings();
   const el = $("settings");
@@ -1728,6 +1741,13 @@ function wireSettings() {
   wireAgentsPage($("settings-body"), () => renderSettings());
   wirePluginsPage($("settings-body"), () => renderSettings(), { ask: askText });
   wireExtensionsPage($("settings-body"), () => renderSettings());
+  // Plugin / extension detail pages: gear opens one, the arrow returns to the list at the old scroll position.
+  $("settings-body").addEventListener("click", (e) => {
+    const body = $("settings-body");
+    const open = e.target.closest("[data-open-detail]");
+    if (open) { PREF.listScroll = body.scrollTop; PREF.detail = open.dataset.openDetail; PREF.scrollTo = 0; renderSettings({ animate: true }); return; }
+    if (e.target.closest("[data-detail-back]")) { PREF.detail = null; PREF.scrollTo = PREF.listScroll || 0; renderSettings({ animate: true }); }
+  });
   $("settings-close").innerHTML = icon("close");
   $("pref-search-icon").innerHTML = icon("search", 16);
   $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
