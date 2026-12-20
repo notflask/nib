@@ -1,0 +1,33 @@
+{
+  "id": "word-count",
+  "name": "Word Count",
+  "version": "1.0.0",
+  "description": "Shows the word count of the open note via a command and sidebar section.",
+  "author": "note-app",
+  "apiVersion": 1,
+  "main": "main.js",
+  "permissions": ["notes.read", "ui"],
+  "settings": [
+    {
+      "key": "includeChars",
+      "type": "switch",
+      "label": "Include character count",
+      "default": false
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "show-word-count",
+        "title": "Show Word Count",
+        "shortcut": "Mod+Shift+W"
+      }
+    ],
+    "sidebarSections": [
+      {
+        "id": "word-count-panel",
+        "title": "Word Count"
+      }
+    ]
+  }
+}

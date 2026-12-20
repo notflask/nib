@@ -1,0 +1,18 @@
+{
+  "id": "py-hello",
+  "name": "Python Hello",
+  "version": "1.0.0",
+  "description": "Process plugin in Python 3 stdlib that creates a greeting note.",
+  "author": "note-app",
+  "apiVersion": 1,
+  "exec": ["python3", "server.py"],
+  "permissions": ["process", "notes.write"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "hello-note",
+        "title": "Create Python Hello Note"
+      }
+    ]
+  }
+}
