@@ -303,38 +303,64 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
             };
             check(!meta.file_type().is_symlink(), "unsafe exec path")?;
             // a directory entry point (python3 ./app runs app/__main__.py) is hashed as a whole
-            let mut files = vec![rel.to_string()];
             if meta.is_dir() {
-                files.clear();
-                let mut stack = vec![rel.to_string()];
-                let mut visited = 0usize;
-                while let Some(d) = stack.pop() {
-                    // the folder must still resolve inside the plugin (a swap for a link is refused)
-                    let here = dir.join(id).join(&d);
-                    let root = fs::canonicalize(dir.join(id)).map_err(err)?;
-                    check(fs::canonicalize(&here).map_err(err)?.starts_with(&root), "unsafe exec path")?;
-                    for entry in fs::read_dir(&here).map_err(err)? {
-                        let entry = entry.map_err(err)?;
-                        let leaf = entry.file_name().into_string().map_err(|_| "unsafe exec path".to_string())?;
-                        let name = format!("{d}/{leaf}");
-                        visited += 1;
-                        check(visited <= 500, "exec folder too large")?;
-                        let t = entry.file_type().map_err(err)?;
-                        check(!t.is_symlink(), "unsafe exec path")?;
-                        if t.is_dir() { stack.push(name); } else { files.push(name); }
-                    }
+                for (name, bytes) in tree_files(&dir.join(id), rel)? {
+                    digest.update([1]);
+                    digest.update(name.as_bytes());
+                    digest.update(&bytes);
                 }
-                files.sort();
+                continue;
             }
-            for f in files {
-                let bytes = read(dir, &format!("{id}/{f}"), MB * 2).map_err(|e| format!("cannot read {f}: {e}"))?;
-                digest.update([1]);
-                digest.update(f.as_bytes());
-                digest.update(&bytes);
-            }
+            let bytes = read(dir, &format!("{id}/{rel}"), MB * 2).map_err(|e| format!("cannot read {rel}: {e}"))?;
+            digest.update([1]);
+            digest.update(rel.as_bytes());
+            digest.update(&bytes);
         }
     }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
+}
+/// Every file below `rel` (a folder inside the plugin), sorted, read through directory handles opened with
+/// O_NOFOLLOW so a folder swapped for a link mid-scan is refused instead of followed.
+#[cfg(unix)]
+fn tree_files(root: &Path, rel: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    use rustix::fs::{openat, Dir, FileType, Mode, OFlags, CWD};
+    use std::io::Read;
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut cur = openat(CWD, root, flags | OFlags::DIRECTORY, Mode::empty()).map_err(err)?;
+    for part in rel.split('/') {
+        cur = openat(&cur, part, flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
+    }
+    let (mut out, mut stack, mut visited) = (Vec::new(), vec![(rel.to_string(), cur)], 0usize);
+    while let Some((path, fd)) = stack.pop() {
+        for entry in Dir::read_from(&fd).map_err(err)? {
+            let entry = entry.map_err(err)?;
+            let leaf = entry.file_name().to_str().map_err(|_| "unsafe exec path".to_string())?;
+            if leaf == "." || leaf == ".." { continue; }
+            visited += 1;
+            check(visited <= 500, "exec folder too large")?;
+            let name = format!("{path}/{leaf}");
+            match entry.file_type() {
+                FileType::Directory => {
+                    let sub = openat(&fd, leaf, flags | OFlags::DIRECTORY, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
+                    stack.push((name, sub));
+                }
+                FileType::RegularFile => {
+                    let f = openat(&fd, leaf, flags, Mode::empty()).map_err(|_| "unsafe exec path".to_string())?;
+                    let mut bytes = Vec::new();
+                    std::fs::File::from(f).take(MB as u64 * 2 + 1).read_to_end(&mut bytes).map_err(err)?;
+                    check(bytes.len() as u64 <= MB as u64 * 2, "exec file too large")?;
+                    out.push((name, bytes));
+                }
+                _ => return Err("unsafe exec path".into()),
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+#[cfg(not(unix))]
+fn tree_files(_root: &Path, _rel: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    Err("folder entry points are not supported on this platform".into())
 }
 fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {
     check(expected.is_none_or(|h| h == current), "manifest changed, review again")
