@@ -625,7 +625,7 @@ impl Vault {
     }
 }
 
-fn read_note(root: &Path, path: &Path) -> io::Result<String> {
+pub(crate) fn read_note(root: &Path, path: &Path) -> io::Result<String> {
     let mut text = String::new();
     crate::files::read(root, path)?.take(MAX_NOTE + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }

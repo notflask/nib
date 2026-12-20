@@ -59,7 +59,7 @@ fn valid(n: &str) -> bool {
             && matches!(e, "jpg" | "png" | "webp" | "gif" | "svg")
     })
 }
-fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
     if !valid(n) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -100,7 +100,7 @@ pub async fn read_image(app: State<'_, App>, name: String) -> Result<Response, S
 }
 
 // Treat even plain mentions in other notes (including trash) as references.
-fn candidates(body: &str) -> BTreeSet<String> {
+pub(crate) fn candidates(body: &str) -> BTreeSet<String> {
     body.split(".attachments/")
         .skip(1)
         .filter_map(|s| {

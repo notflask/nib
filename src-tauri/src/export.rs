@@ -1,0 +1,166 @@
+use crate::{err, files, history, images, vault, App, Note};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use pulldown_cmark::{html, Event, Options, Parser, Tag};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+};
+use tauri::State;
+
+pub fn destination(root: &Path, target: &Path) -> io::Result<PathBuf> {
+    let dst = target.canonicalize()?;
+    let config = history::config()?.canonicalize()?;
+    if !dst.is_dir()
+        || dst.starts_with(root)
+        || root.starts_with(&dst)
+        || dst.starts_with(&config)
+        || config.starts_with(&dst)
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(dst)
+}
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
+    let title = escape(title);
+    let mut out = format!(
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>{title}</title><style>body{{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}}img{{max-width:100%}}pre{{overflow:auto;background:#eee;padding:1em}}blockquote{{border-left:3px solid #ccc;padding-left:1em}}</style><h1>{title}</h1>"#
+    );
+    let events = Parser::new_ext(
+        body,
+        Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+    )
+    .map(|mut event| {
+        match &mut event {
+            Event::Html(t) | Event::InlineHtml(t) => return Event::Text(t.clone()),
+            Event::Start(Tag::Image { dest_url, .. }) => {
+                let name = dest_url.rsplit_once(".attachments/").map_or("", |(_, n)| n);
+                *dest_url = assets.get(name).cloned().unwrap_or_default().into();
+            }
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                if !["https://", "http://", "mailto:", "#"]
+                    .iter()
+                    .any(|prefix| dest_url.starts_with(prefix))
+                {
+                    *dest_url = "#".into()
+                }
+            }
+            _ => (),
+        }
+        event
+    });
+    html::push_html(&mut out, events);
+    out
+}
+pub fn copy_image(root: &Path, target: &Path, name: &str) -> io::Result<Vec<u8>> {
+    let bytes = images::load(root, name)?;
+    let path = target.join(".attachments").join(name);
+    match files::write(target, &path, &bytes, true) {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            images::load(target, name)?;
+        }
+        result => result?,
+    }
+    Ok(bytes)
+}
+fn export_one(root: &Path, target: &Path, n: &Note, html: bool) -> io::Result<()> {
+    let path = target.join(n.path.strip_prefix(root).map_err(io::Error::other)?);
+    let mut assets = BTreeMap::new();
+    for name in images::candidates(&n.body) {
+        let data = copy_image(root, target, &name)?;
+        if html {
+            let mime = match name.rsplit('.').next().unwrap() {
+                "jpg" => "jpeg",
+                "svg" => "svg+xml",
+                ext => ext,
+            };
+            assets.insert(
+                name,
+                format!("data:image/{mime};base64,{}", STANDARD.encode(data)),
+            );
+        }
+    }
+    if html {
+        files::write(
+            target,
+            &path.with_extension("html"),
+            page(&n.title, &n.body, &assets).as_bytes(),
+            true,
+        )
+    } else {
+        files::write(
+            target,
+            &path,
+            vault::read_note(root, &n.path)?.as_bytes(),
+            true,
+        )
+    }
+}
+#[tauri::command]
+pub async fn export_notes(
+    app: State<'_, App>,
+    id: Option<usize>,
+    folder: Option<String>,
+    html: bool,
+) -> Result<Option<String>, String> {
+    let (root, notes) = crate::with(&app, |v| {
+        Ok((
+            v.root.clone(),
+            v.notes
+                .iter()
+                .enumerate()
+                .filter(|(i, n)| {
+                    !n.trashed
+                        && id.is_none_or(|x| x == *i)
+                        && folder
+                            .as_ref()
+                            .is_none_or(|f| Path::new(&n.folder).starts_with(f))
+                })
+                .map(|(_, n)| n.clone())
+                .collect::<Vec<_>>(),
+        ))
+    })?;
+    let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
+        return Ok(None);
+    };
+    let target = dir.path().to_owned();
+    tauri::async_runtime::spawn_blocking(move || -> io::Result<_> {
+        let parent = target.canonicalize()?;
+        let temp = tempfile::Builder::new()
+            .prefix("Nib-")
+            .tempdir_in(&parent)?;
+        let dst = destination(&root, temp.path())?;
+        for n in notes {
+            export_one(&root, &dst, &n, html)?
+        }
+        Ok(Some(temp.keep().display().to_string()))
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn safe_html() {
+        let out = page(
+            "</title>&\"",
+            "<script>alert(1)</script>\n\n[x](javascript:alert) ![x](https://evil)",
+            &BTreeMap::new(),
+        );
+        assert!(out.contains("&lt;/title&gt;&amp;&quot;"));
+        assert!(
+            !out.contains("<script")
+                && !out.contains("javascript:")
+                && !out.contains("https://evil")
+        );
+    }
+}
