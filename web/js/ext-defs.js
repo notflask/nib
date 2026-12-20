@@ -1,4 +1,5 @@
 // The first-party extensions. Only metadata lives here; each module is imported when it is enabled (and, for block renderers, first seen).
+import { T as plotText } from "./ext/plot/strings.js";
 import { defineExtension, applyExtConfig } from "./extensions.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
 
@@ -24,13 +25,16 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   presentCenter: "Center slide content", presentProgress: "Show progress bar", presentCount: "Show slide counter",
 });
 // name/description stay getters so they follow the language.
-const text = (id) => ({ get name() { return EXT_TEXT[id + "Name"]; }, get description() { return EXT_TEXT[id + "Description"]; } });
+const text = (id) => ({
+  get name() { return id === "plot" ? plotText.name : EXT_TEXT[id + "Name"]; },
+  get description() { return id === "plot" ? plotText.description : EXT_TEXT[id + "Description"]; },
+});
 
 const def = (id, rest) => defineExtension(Object.defineProperties({ id, ...rest }, Object.getOwnPropertyDescriptors(text(id))));
 
 // Setting helpers: labels stay getters so they follow the language.
-const seg = (key, label, dflt, options) => ({ key, type: "seg", default: dflt, get label() { return EXT_TEXT[label]; }, get options() { return options.map(([v, l]) => [v, EXT_TEXT[l]]); } });
-const sw = (key, label, dflt) => ({ key, type: "switch", default: dflt, get label() { return EXT_TEXT[label]; } });
+const seg = (key, label, dflt, options, labels = EXT_TEXT) => ({ key, type: "seg", default: dflt, get label() { return labels[label]; }, get options() { return options.map(([v, l]) => [v, labels[l]]); } });
+const sw = (key, label, dflt, labels = EXT_TEXT) => ({ key, type: "switch", default: dflt, get label() { return labels[label]; } });
 
 const LATEX_STARTER = String.raw`% Number sets and shorthands
 \newcommand{\R}{\mathbb{R}}
@@ -65,6 +69,14 @@ const TYPST_STARTER = `// Shorthands. Use them as #ul[text] or inside formulas: 
 #let tr = math.op("tr")`;
 
 export function defineBuiltinExtensions() {
+  def("plot", { icon: "chart", size: "≈ 580 KB", lazy: true, langs: ["plot"], load: () => import("./ext/plot.js"), settings: [
+    seg("height", "height", "m", [["s", "short"], ["m", "medium"], ["l", "tall"]], plotText),
+    seg("map", "map", "viridis", ["viridis", "plasma", "turbo", "coolwarm", "grayscale", "solid"].map(k => [k, k]), plotText),
+    sw("grid", "grid", true, plotText),
+    sw("layers", "layers", false, plotText),
+    sw("axes", "axes", true, plotText),
+    sw("rotate", "rotate", false, plotText),
+  ] });
   def("mermaid", { icon: "flow", size: "≈ 2.7 MB when used", lazy: true, langs: ["mermaid"], load: () => import("./ext/mermaid.js"), settings: [
     seg("height", "mermaidHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"], ["auto", "hAuto"]]),
     sw("label", "mermaidLabel", true),
