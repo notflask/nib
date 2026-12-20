@@ -1,0 +1,140 @@
+#[cfg(unix)]
+use rustix::fs::{self as at, Mode, OFlags};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
+
+#[cfg(unix)]
+fn parent(root: &Path, path: &Path, create: bool) -> io::Result<fs::File> {
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::RDONLY;
+    let mut dir = at::open(root, flags, Mode::empty())?;
+    let relative = path
+        .parent()
+        .and_then(|p| p.strip_prefix(root).ok())
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    for c in relative.components() {
+        let std::path::Component::Normal(name) = c else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        if create {
+            match at::mkdirat(&dir, name, Mode::RWXU) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        dir = at::openat(&dir, name, flags, Mode::empty())?;
+    }
+    Ok(dir.into())
+}
+
+#[cfg(unix)]
+pub fn read(root: &Path, path: &Path) -> io::Result<fs::File> {
+    let dir = parent(root, path, false)?;
+    let f: fs::File = at::openat(
+        dir,
+        path.file_name().ok_or(io::ErrorKind::InvalidInput)?,
+        OFlags::NOFOLLOW | OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?
+    .into();
+    if !f.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(f)
+}
+
+#[cfg(unix)]
+fn publish(
+    from: &fs::File,
+    source: &std::ffi::OsStr,
+    to: &fs::File,
+    target: &std::ffi::OsStr,
+    new: bool,
+) -> io::Result<()> {
+    if new {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        return Ok(at::renameat_with(
+            from,
+            source,
+            to,
+            target,
+            at::RenameFlags::NOREPLACE,
+        )?);
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            at::linkat(from, source, to, target, at::AtFlags::empty())?;
+            return Ok(at::unlinkat(from, source, at::AtFlags::empty())?);
+        }
+    }
+    Ok(at::renameat(from, source, to, target)?)
+}
+
+#[cfg(unix)]
+pub fn write(root: &Path, path: &Path, data: &[u8], new: bool) -> io::Result<()> {
+    let dir = parent(root, path, true)?;
+    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|_| io::ErrorKind::Other)?;
+    let tmp = format!(".notes-{:032x}", u128::from_le_bytes(random));
+    let mut f: fs::File = at::openat(
+        &dir,
+        &tmp,
+        OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )?
+    .into();
+    let result = f
+        .write_all(data)
+        .and_then(|_| publish(&dir, tmp.as_ref(), &dir, name, new));
+    if result.is_err() {
+        let _ = at::unlinkat(&dir, &tmp, at::AtFlags::empty());
+    }
+    result
+}
+
+#[cfg(unix)]
+pub fn relocate(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    let from = parent(root, src, false)?;
+    let to = parent(root, dst, true)?;
+    let a = src.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let b = dst.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let info = at::statat(&from, a, at::AtFlags::SYMLINK_NOFOLLOW)?;
+    if at::FileType::from_raw_mode(info.st_mode) != at::FileType::RegularFile {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // Case-insensitive volumes can already resolve the new spelling.
+    let same = src.parent() == dst.parent()
+        && info.st_nlink == 1
+        && at::statat(&to, b, at::AtFlags::SYMLINK_NOFOLLOW)
+            .is_ok_and(|m| m.st_ino == info.st_ino && m.st_dev == info.st_dev);
+    publish(&from, a, &to, b, !same)
+}
+
+#[cfg(not(unix))]
+pub fn read(_: &Path, path: &Path) -> io::Result<fs::File> {
+    fs::File::open(path)
+}
+#[cfg(not(unix))]
+pub fn write(_: &Path, path: &Path, data: &[u8], new: bool) -> io::Result<()> {
+    let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(dir)?;
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(data)?;
+    if new {
+        f.persist_noclobber(path)
+    } else {
+        f.persist(path)
+    }
+    .map_err(|e| e.error)?;
+    Ok(())
+}
+#[cfg(not(unix))]
+pub fn relocate(_: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    if dst.exists() && src.canonicalize()? != dst.canonicalize()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(src, dst)
+}

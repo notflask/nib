@@ -2,7 +2,7 @@
 //! Front matter (`status`, `tags`, `pinned`) is optional and preserved on save.
 
 use std::{
-    fs, io,
+    fs, io, io::Read,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -106,6 +106,7 @@ fn split_front(text: &str) -> (Vec<(String, String)>, String) {
 /// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code.
 pub fn wikilinks(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut fenced = false;
     for line in body.lines() {
         if line.trim_start().starts_with("```") {
@@ -121,7 +122,7 @@ pub fn wikilinks(body: &str) -> Vec<String> {
             let Some(b) = after.find("]]") else { break };
             let inner = &after[..b];
             let target = inner.split(['|', '#']).next().unwrap_or("").trim();
-            if !target.is_empty() && !out.iter().any(|t| t.eq_ignore_ascii_case(target)) {
+            if !target.is_empty() && seen.insert(target.to_lowercase()) {
                 out.push(target.to_string());
             }
             rest = &after[b + 2..];
@@ -133,31 +134,43 @@ pub fn wikilinks(body: &str) -> Vec<String> {
 /// Rewrite links to `old` so they point to `new`. None if nothing changed.
 fn rewrite_links(body: &str, old: &str, new: &str) -> Option<String> {
     let mut out = String::with_capacity(body.len());
-    let mut rest = body;
     let mut changed = false;
-    while let Some(a) = rest.find("[[") {
-        out.push_str(&rest[..a + 2]);
-        let after = &rest[a + 2..];
-        let Some(b) = after.find("]]") else {
-            rest = after;
-            break;
-        };
-        let inner = &after[..b];
-        let (target, tail) = match inner.find(['|', '#']) {
-            Some(i) => (&inner[..i], &inner[i..]),
-            None => (inner, ""),
-        };
-        if target.trim().eq_ignore_ascii_case(old) {
-            out.push_str(new);
-            out.push_str(tail);
-            changed = true;
-        } else {
-            out.push_str(inner);
+    let mut fenced = false;
+    let old = old.to_lowercase();
+    for line in body.split_inclusive('\n') {
+        let marker = line.trim_start().starts_with("```");
+        if marker { fenced = !fenced; }
+        if fenced || marker {
+            out.push_str(line);
+            continue;
         }
-        out.push_str("]]");
-        rest = &after[b + 2..];
+        let mut rest = line;
+        while let Some(a) = rest.find("[[") {
+            out.push_str(&rest[..a + 2]);
+            let after = &rest[a + 2..];
+            let Some(b) = after.find("]]") else {
+                rest = after;
+                break;
+            };
+            let inner = &after[..b];
+            let (target, tail) = match inner.find(['|', '#']) {
+                Some(i) => (&inner[..i], &inner[i..]),
+                None => (inner, ""),
+            };
+            if target.trim().to_lowercase() == old {
+                if out.len() + new.len() > MAX_NOTE as usize { return None; }
+                out.push_str(new);
+                out.push_str(tail);
+                changed = true;
+            } else {
+                out.push_str(inner);
+            }
+            out.push_str("]]");
+            rest = &after[b + 2..];
+        }
+        out.push_str(rest);
+        if out.len() as u64 > MAX_NOTE { return None; }
     }
-    out.push_str(rest);
     changed.then_some(out)
 }
 
@@ -170,7 +183,26 @@ pub fn clean_title(raw: &str) -> String {
         .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '-' } else { c })
         .collect();
     let t = t.trim().trim_start_matches('.').trim();
-    t.chars().take(120).collect::<String>().trim().to_string()
+    let mut title: String = t.chars().take(120).collect();
+    while title.len() > 224 { title.pop(); }
+    title.trim().to_string()
+}
+
+const MAX_NOTE: u64 = 32 * 1024 * 1024;
+
+fn notebook(root: &Path, folder: &str) -> io::Result<PathBuf> {
+    let mut dir = root.to_owned();
+    if !folder.is_empty() {
+        for part in folder.split('/') {
+            if part.is_empty() || part.starts_with('.') || part.contains(['\\', ':', '\0'])
+                || part.ends_with('.') || part.trim() != part {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            dir.push(part);
+            if dir.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
+        }
+    }
+    Ok(dir)
 }
 
 pub struct Vault {
@@ -181,6 +213,7 @@ pub struct Vault {
 impl Vault {
     pub fn load(root: &Path) -> io::Result<Self> {
         fs::create_dir_all(root)?;
+        let root = &root.canonicalize()?;
         let mut notes = Vec::new();
         walk(root, root, &mut notes)?;
         let trash = root.join(".trash");
@@ -197,14 +230,16 @@ impl Vault {
     }
 
     pub fn save(&mut self, idx: usize) -> io::Result<()> {
+        self.persist(idx, false)
+    }
+
+    fn persist(&mut self, idx: usize, new: bool) -> io::Result<()> {
         let note = &mut self.notes[idx];
-        if let Some(dir) = note.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        // write beside the file, then rename: a crash never leaves a half-written note
-        let mut tmp = tempfile::NamedTempFile::new_in(note.path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
-        io::Write::write_all(&mut tmp, note.serialize().as_bytes())?;
-        tmp.persist(&note.path).map_err(|e| e.error)?;
+        if note.trashed || note.path.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
+        notebook(&self.root, &note.folder)?;
+        let data = note.serialize();
+        if data.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
+        crate::files::write(&self.root, &note.path, data.as_bytes(), new)?;
         let m = fs::metadata(&note.path).and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
         note.modified = m;
         note.disk_mtime = m;
@@ -220,8 +255,7 @@ impl Vault {
     }
 
     pub fn create_with_content(&mut self, folder: &str, base: &str, body: &str, tags: Option<&[String]>) -> io::Result<usize> {
-        let dir = if folder.is_empty() { self.root.clone() } else { self.root.join(folder) };
-        fs::create_dir_all(&dir)?;
+        let dir = notebook(&self.root, folder)?;
         let mut base = clean_title(base);
         if base.is_empty() {
             base = "Untitled".to_string();
@@ -244,7 +278,7 @@ impl Vault {
         };
         self.notes.push(note);
         let idx = self.notes.len() - 1;
-        if let Err(e) = self.update_meta(idx, tags, None) {
+        if let Err(e) = self.apply_meta(idx, tags, None, true) {
             self.notes.pop();
             return Err(e);
         }
@@ -255,25 +289,23 @@ impl Vault {
     pub fn rename(&mut self, idx: usize, title: &str) -> bool {
         let title = clean_title(title);
         let note = &mut self.notes[idx];
-        if title.is_empty() || title == note.title {
+        if note.trashed || title.is_empty() || title == note.title {
             return false;
         }
         let target = note.path.with_file_name(format!("{title}.md"));
-        // a case-only change (Notes -> notes) hits the same file on case-insensitive disks
-        let same_file = title.to_lowercase() == note.title.to_lowercase();
-        if (target.exists() && !same_file) || fs::rename(&note.path, &target).is_err() {
+        if crate::files::relocate(&self.root, &note.path, &target).is_err() {
             return false;
         }
         note.path = target;
         let old = std::mem::replace(&mut note.title, title.clone());
+        if self.find_title(&old).is_some_and(|i| i != idx) { return true; }
         // keep links alive: [[old]] becomes [[new]] everywhere
         for i in 0..self.notes.len() {
             if self.notes[i].trashed {
                 continue;
             }
             if let Some(b) = rewrite_links(&self.notes[i].body, &old, &title) {
-                self.notes[i].body = b;
-                let _ = self.save(i);
+                let _ = self.write_body(i, b);
             }
         }
         true
@@ -300,15 +332,15 @@ impl Vault {
     /// Move the file into `<vault>/.trash`. Reversible with `restore`.
     pub fn trash(&mut self, idx: usize) -> io::Result<()> {
         let dir = self.root.join(".trash");
-        fs::create_dir_all(&dir)?;
         let note = &mut self.notes[idx];
+        if note.trashed || dir.is_symlink() { return Err(io::ErrorKind::InvalidInput.into()); }
         let mut dest = dir.join(format!("{}.md", note.title));
         let mut n = 1;
         while dest.exists() {
             n += 1;
             dest = dir.join(format!("{} {n}.md", note.title));
         }
-        fs::rename(&note.path, &dest)?;
+        crate::files::relocate(&self.root, &note.path, &dest)?;
         note.path = dest;
         note.trashed = true;
         Ok(())
@@ -316,15 +348,17 @@ impl Vault {
 
     pub fn restore(&mut self, idx: usize) -> io::Result<()> {
         let note = &mut self.notes[idx];
-        let dir = if note.folder.is_empty() { self.root.clone() } else { self.root.join(&note.folder) };
-        fs::create_dir_all(&dir)?;
+        if !note.trashed || !note.path.starts_with(self.root.join(".trash")) || self.root.join(".trash").is_symlink() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let dir = notebook(&self.root, &note.folder)?;
         let mut dest = dir.join(format!("{}.md", note.title));
         let mut n = 1;
         while dest.exists() {
             n += 1;
             dest = dir.join(format!("{} (restored {n}).md", note.title));
         }
-        fs::rename(&note.path, &dest)?;
+        crate::files::relocate(&self.root, &note.path, &dest)?;
         // the file may have been renamed to avoid a clash: keep title and file name in step
         if let Some(stem) = dest.file_stem().and_then(|s| s.to_str()) {
             note.title = stem.to_string();
@@ -348,7 +382,7 @@ impl Vault {
             seen.push(d.path.clone());
             match self.notes.iter().position(|n| !n.trashed && n.path == d.path) {
                 Some(i) => {
-                    if d.disk_mtime > self.notes[i].disk_mtime && Some(i) != protect {
+                    if Some(i) != protect && (d.disk_mtime != self.notes[i].disk_mtime || d.body != self.notes[i].body || d.front != self.notes[i].front) {
                         let n = &mut self.notes[i];
                         n.body = d.body;
                         n.front = d.front;
@@ -374,28 +408,29 @@ impl Vault {
     }
 
     pub fn set_status(&mut self, idx: usize, s: i32) -> io::Result<()> {
+        if !(0..=4).contains(&s) { return Err(io::ErrorKind::InvalidInput.into()); }
+        let old = self.notes[idx].front.clone();
         self.notes[idx].set_status(s);
-        self.save(idx)
+        self.save(idx).inspect_err(|_| self.notes[idx].front = old)
+    }
+
+    pub fn write_body(&mut self, idx: usize, body: String) -> io::Result<()> {
+        let old = std::mem::replace(&mut self.notes[idx].body, body);
+        self.save(idx).inspect_err(|_| self.notes[idx].body = old)
     }
 
     /// Move a note into another notebook (folder relative to the vault root; "" = root).
     pub fn move_to(&mut self, idx: usize, folder: &str) -> io::Result<()> {
-        let folder = folder.trim().trim_matches('/').replace('\\', "/");
-        if folder.split('/').any(|c| c == ".." || c == "." || c.starts_with('.')) && !folder.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid notebook name"));
-        }
-        if self.notes[idx].folder == folder {
-            return Ok(());
-        }
-        let dir = if folder.is_empty() { self.root.clone() } else { self.root.join(&folder) };
-        fs::create_dir_all(&dir)?;
+        let dir = notebook(&self.root, folder)?;
+        if self.notes[idx].trashed { return Err(io::ErrorKind::InvalidInput.into()); }
+        if self.notes[idx].folder == folder { return Ok(()); }
         let dest = dir.join(format!("{}.md", self.notes[idx].title));
         if dest.exists() {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a note with this title exists there"));
         }
-        fs::rename(&self.notes[idx].path, &dest)?;
+        crate::files::relocate(&self.root, &self.notes[idx].path, &dest)?;
         self.notes[idx].path = dest;
-        self.notes[idx].folder = folder;
+        self.notes[idx].folder = folder.to_owned();
         Ok(())
     }
 
@@ -408,17 +443,23 @@ impl Vault {
     }
 
     pub fn update_meta(&mut self, idx: usize, tags: Option<&[String]>, pinned: Option<bool>) -> io::Result<()> {
+        let old = self.notes[idx].front.clone();
+        self.apply_meta(idx, tags, pinned, false).inspect_err(|_| self.notes[idx].front = old)
+    }
+
+    fn apply_meta(&mut self, idx: usize, tags: Option<&[String]>, pinned: Option<bool>, new: bool) -> io::Result<()> {
         if let Some(value) = pinned {
             self.notes[idx].front_set("pinned", value.then(|| "true".to_string()));
         }
-        let Some(tags) = tags else { return self.save(idx) };
+        let Some(tags) = tags else { return self.persist(idx, new) };
+        if tags.iter().any(|t| t.contains(['\r','\n'])) { return Err(io::ErrorKind::InvalidInput.into()); }
         let clean: Vec<String> = tags
             .iter()
             .map(|t| t.trim().trim_start_matches('#').replace(',', " ").trim().to_string())
             .filter(|t| !t.is_empty())
             .collect();
         self.notes[idx].front_set("tags", (!clean.is_empty()).then(|| clean.join(", ")));
-        self.save(idx)
+        self.persist(idx, new)
     }
 }
 
@@ -437,7 +478,9 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
             let _ = walk(root, &path, out);
         } else if path.extension().is_some_and(|x| x == "md") {
             // same for a file that is not valid UTF-8 or cannot be read
-            let Ok(text) = fs::read_to_string(&path) else { continue };
+            let Ok(file) = crate::files::read(root, &path) else { continue };
+            let mut text = String::new();
+            if !matches!(file.take(MAX_NOTE + 1).read_to_string(&mut text), Ok(n) if n as u64 <= MAX_NOTE) { continue; }
             let (front, body) = split_front(&text);
             let folder = path
                 .parent()
@@ -471,6 +514,48 @@ mod tests {
     }
 
     #[test]
+    fn unsafe_folders_and_failed_edits() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(d.path()).unwrap();
+        for bad in ["../outside", "/absolute", ".trash", "x/../y", "C:\\path"] {
+            assert!(v.create(bad).is_err());
+        }
+        let i = v.create("work").unwrap();
+        assert!(v.set_tags(i, &["bad\nstatus: done".into()]).is_err());
+        assert!(v.set_status(i, 5).is_err());
+        assert!(v.restore(i).is_err());
+        #[cfg(unix)] {
+            fs::remove_dir_all(v.root.join("work")).unwrap();
+            let out = tempfile::tempdir().unwrap();
+            for name in ["work", ".trash"] {
+                std::os::unix::fs::symlink(out.path(), v.root.join(name)).unwrap();
+            }
+            assert!(v.create("work/sub").is_err());
+            assert!(v.trash(i).is_err());
+            assert!(v.write_body(i, "lost".into()).is_err());
+            assert!(v.notes[i].body.is_empty());
+            assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn collisions_and_same_time_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(d.path()).unwrap();
+        let i = v.create_titled("", "Foo").unwrap();
+        let p = v.root.join("foo.md");
+        if !p.exists() {
+            fs::write(&p,"other").unwrap();
+            assert!(!v.rename(i,"foo"));
+            assert_eq!(fs::read_to_string(p).unwrap(),"other");
+        }
+        fs::write(&v.notes[i].path,"changed").unwrap();
+        v.notes[i].disk_mtime = fs::metadata(&v.notes[i].path).unwrap().modified().unwrap();
+        assert!(v.rescan(None).contains(&i));
+        assert_eq!(v.notes[i].body,"changed");
+    }
+
+    #[test]
     fn front_matter_roundtrip_and_status() {
         let root = tmp("front");
         fs::create_dir_all(root.join("A/B")).unwrap();
@@ -493,6 +578,8 @@ mod tests {
         assert_eq!(wikilinks(body), ["Alpha", "beta"]);
         let out = rewrite_links(body, "alpha", "Gamma").unwrap();
         assert!(out.contains("[[Gamma]]") && out.contains("[[Gamma#h]]") && out.contains("[[beta|the b]]"));
+        assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
+        assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B").unwrap(), "[[B]]\n```\n[[Ä]]\n```");
         assert!(rewrite_links("nothing here", "x", "y").is_none());
     }
 
@@ -569,6 +656,7 @@ mod tests {
         assert_eq!(clean_title("  a/b:c  "), "a-b-c");
         assert_eq!(clean_title("..hidden"), "hidden");
         assert_eq!(clean_title("..."), "");
+        assert_eq!(clean_title(&"📒".repeat(120)), "📒".repeat(56));
         assert_eq!(clean_title("what?*"), "what--");
         assert_eq!(clean_title(&"x".repeat(300)).chars().count(), 120);
     }

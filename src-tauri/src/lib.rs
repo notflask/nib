@@ -1,3 +1,4 @@
+mod files;
 mod mcp;
 mod plugins;
 mod md;
@@ -70,10 +71,7 @@ fn remembered_vault() -> Option<PathBuf> {
 
 fn remember_vault(p: &std::path::Path) {
     if let Some(f) = config_file() {
-        if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(f, p.to_string_lossy().as_bytes());
+        let _ = mcp::atomic(&f, p.to_string_lossy().as_bytes());
     }
 }
 
@@ -148,8 +146,7 @@ fn write(app: State<App>, id: usize, body: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
         if v.notes[id].body != body {
-            v.notes[id].body = body;
-            v.save(id).map_err(err)?;
+            v.write_body(id, body).map_err(err)?;
         }
         Ok(meta(id, &v.notes[id]))
     })
