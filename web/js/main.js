@@ -1,3 +1,4 @@
+import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
@@ -2786,6 +2787,7 @@ async function selftest() {
 
   editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: doc0 } });
   await sleep(900);
+  await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await log("DONE");
 }
 
