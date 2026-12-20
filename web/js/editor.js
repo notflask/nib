@@ -1,7 +1,7 @@
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
-import { imageWidgets } from "./images.js";
+import { imageWidgets, resetImages } from "./images.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -323,6 +323,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
   return {
     view,
     setDoc(text) {
+      resetImages();
       vimCm = null;
       view.setState(EditorState.create({ doc: text, extensions: extensions() }));
       attachVim();

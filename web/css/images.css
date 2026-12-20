@@ -24,3 +24,4 @@
 }
 .image-dialog ul { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; padding: var(--s2); }
 .image-dialog button + button { margin-left: var(--s2); }
+.note-image img:not([src]) { min-height: var(--s8); min-width: var(--s8); }

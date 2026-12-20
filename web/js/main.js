@@ -2191,7 +2191,7 @@ async function selftest() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
   await newNote();
-  await imageSelftest(check, preview);
+  { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
   await commitTitle();
