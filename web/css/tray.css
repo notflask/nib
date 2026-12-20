@@ -11,6 +11,7 @@ html:has(.tray-body), .tray-body { background: transparent; overflow: hidden; us
   margin: 12px; width: 300px; background: var(--raised-glass);
   box-shadow: 0 0 0 1px var(--hairline-strong), 0 10px 28px var(--shadow-key), 0 2px 8px var(--shadow-ambient);
 }
+.tray-panel:focus { outline: none; }
 .tray-panel hr { border: 0; height: 1px; background: var(--hairline-strong); margin: 8px 8px; flex: none; }
 .tray-panel button { font: inherit; color: inherit; background: none; border: 0; cursor: default; text-align: left; }
 .tray-panel button:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 16%, transparent); }

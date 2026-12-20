@@ -15,6 +15,7 @@ function theme() {
   const themed = applyTheme(cfg.theme, document.documentElement);
   const a = themed ? THEMES[cfg.theme].base : cfg.appearance;
   document.documentElement.dataset.theme = a === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : a;
+  invoke("tray_theme", { theme: a }).catch(() => {});
 }
 
 const act = (kind) => invoke("tray_action", { kind }).catch(() => {});
@@ -25,7 +26,7 @@ async function refresh() {
   status = await invoke("tray_status").catch(() => ({ version: "", mcpRunning: false, port: null, address: null, diagnostics: "" }));
   render(root, status, mac);
   root.classList.remove("in"); void root.offsetWidth; root.classList.add("in");
-  rows()[0]?.focus({ preventScroll: true });
+  root.focus({ preventScroll: true });
 }
 
 async function copy(btn) {
@@ -42,8 +43,8 @@ root.addEventListener("click", (e) => {
 root.addEventListener("keydown", (e) => {
   const r = rows(), i = r.indexOf(document.activeElement);
   if (e.key === "Escape") { e.preventDefault(); act("hide"); }
-  else if (e.key === "ArrowDown") { e.preventDefault(); r[(i + 1) % r.length]?.focus(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); r[(i - 1 + r.length) % r.length]?.focus(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); r[i < 0 ? 0 : (i + 1) % r.length]?.focus(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); r[i < 0 ? r.length - 1 : (i - 1 + r.length) % r.length]?.focus(); }
   else if (e.metaKey || e.ctrlKey) {
     const kind = { n: "new", ",": "settings", q: "quit" }[e.key.toLowerCase()];
     if (kind) { e.preventDefault(); act(kind); }
@@ -52,5 +53,6 @@ root.addEventListener("keydown", (e) => {
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") act("hide"); });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
+window.addEventListener("storage", theme);
 listen("tray-show", refresh);
 refresh();

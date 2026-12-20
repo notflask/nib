@@ -95,6 +95,18 @@ pub fn tray_status(window: Window, app: AppHandle) -> Result<Status, String> {
     Ok(status(&app))
 }
 
+/// Match the vibrancy material to the app theme ("light" | "dark" | anything else = system).
+#[tauri::command]
+pub fn tray_theme(window: Window, theme: String) -> Result<(), String> {
+    only_tray(&window)?;
+    let t = match theme.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(t).map_err(|e| e.to_string())
+}
+
 /// Actions the popup may trigger. Anything else is rejected.
 #[tauri::command]
 pub fn tray_action(window: Window, app: AppHandle, kind: String) -> Result<(), String> {
