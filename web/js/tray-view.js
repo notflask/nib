@@ -3,8 +3,8 @@ import logo from "../../design/icon/nib-fuller.svg";
 
 export const TEXT = {
   app: "Nib",
-  running: "MCP running",
-  stopped: "MCP not running",
+  running: "Running",
+  stopped: "Stopped",
   versionLabel: "Nib",
   mcpLabel: "MCP server",
   on: "on",
@@ -33,7 +33,7 @@ export const keys = (mac) => (mac
 export function render(root, s, mac = true) {
   const k = keys(mac);
   const dot = s.mcpRunning ? "on" : "off";
-  const line = s.mcpRunning ? `${TEXT.running} · ${esc(s.address)}` : TEXT.stopped;
+  const line = s.mcpRunning ? TEXT.running : TEXT.stopped;
   root.innerHTML = `
     <button class="tray-head" data-act="agents" role="menuitem" aria-label="${TEXT.agents}">
       <span class="tray-logo" aria-hidden="true">${logo}</span>
@@ -42,7 +42,7 @@ export function render(root, s, mac = true) {
     </button>
     <hr>
     <div class="tray-meta">
-      <dl><dt>${TEXT.versionLabel}</dt><dd>${esc(s.version)}</dd><dt>${TEXT.mcpLabel}</dt><dd>${s.mcpRunning ? TEXT.on : TEXT.off}</dd></dl>
+      <dl><dt>${TEXT.versionLabel}</dt><dd>${esc(s.version)}</dd><dt>${TEXT.mcpLabel}</dt><dd>${s.mcpRunning ? esc(s.address) : TEXT.off}</dd></dl>
       <button class="tray-copy" data-act="copy" aria-label="${TEXT.copy}" title="${TEXT.copy}">${ICON.copy}</button>
     </div>
     <hr>
@@ -62,8 +62,8 @@ export function selftestTray(check) {
   render(host, { version: "9.9.9", mcpRunning: true, port: 4242, address: "127.0.0.1:4242", diagnostics: "x" }, true);
   const acts = [...host.querySelectorAll("[data-act]")].map((e) => e.dataset.act);
   check("tray popup renders all rows", ["agents", "copy", "open", "new", "settings", "quit"].every((a) => acts.includes(a)));
-  check("tray popup status line shows address", host.querySelector(".tray-status").textContent.includes("127.0.0.1:4242") && host.querySelector(".tray-dot.on"));
-  check("tray popup version block", host.querySelector("dl").textContent.includes("9.9.9") && host.querySelector("dl").textContent.includes(TEXT.on));
+  check("tray popup status line says running", host.querySelector(".tray-status").textContent.includes(TEXT.running) && host.querySelector(".tray-dot.on"));
+  check("tray popup version block", host.querySelector("dl").textContent.includes("9.9.9") && host.querySelector("dl").textContent.includes("127.0.0.1:4242"));
   check("tray popup shows logo and shortcuts", !!host.querySelector(".tray-logo svg") && host.querySelector('[data-act="quit"] kbd').textContent === "⌘Q");
   render(host, { version: "1", mcpRunning: false, port: null, address: null, diagnostics: "" }, false);
   check("tray popup stopped state", host.querySelector(".tray-status").textContent.includes(TEXT.stopped) && !!host.querySelector(".tray-dot.off") && host.querySelector('[data-act="new"] kbd').textContent === "Ctrl+N");

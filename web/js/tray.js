@@ -10,7 +10,13 @@ const mac = /Mac/i.test(navigator.platform);
 if (!mac) document.body.classList.add("tray-win");
 let status = null;
 
+const dark = matchMedia("(prefers-color-scheme: dark)");
 function theme() {
+  if (mac) { // menu-bar popups follow the system appearance, like every other menu on macOS
+    document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
+    invoke("tray_theme", { theme: "auto" }).catch(() => {});
+    return;
+  }
   const cfg = settings.get();
   const themed = applyTheme(cfg.theme, document.documentElement);
   const a = themed ? THEMES[cfg.theme].base : cfg.appearance;
@@ -54,5 +60,6 @@ window.addEventListener("keydown", (e) => { if (e.key === "Escape") act("hide");
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 window.addEventListener("storage", theme);
+dark.addEventListener("change", theme);
 listen("tray-show", refresh);
 refresh();

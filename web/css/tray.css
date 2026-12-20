@@ -1,34 +1,37 @@
-/* Menu-bar popup (tray.html). Glass panel on the app tokens; the window itself is transparent. */
-html:has(.tray-body), .tray-body { background: transparent; overflow: hidden; user-select: none; cursor: default; font: 14px/1.3 var(--font-ui); color: var(--ink); }
+/* Menu-bar popup (tray.html). macOS: native Popover material shows through and the colours follow the SYSTEM appearance
+   (like any menu-bar menu). Windows: glass panel on the app tokens. */
+html:has(.tray-body), .tray-body { background: transparent; overflow: hidden; user-select: none; cursor: default; font: 13px/1.3 var(--font-ui); }
 .tray-panel {
-  width: 300px; height: 292px; padding: 14px 10px 8px; display: flex; flex-direction: column;
-  border-radius: 14px; overflow: hidden;
-  background: color-mix(in srgb, var(--raised) 62%, transparent);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  --t-ink: #1d1d1f; --t-soft: rgba(60, 60, 67, .62); --t-faint: rgba(60, 60, 67, .5); --t-line: rgba(60, 60, 67, .2); --t-hover: rgba(60, 60, 67, .12);
+  width: 244px; height: 246px; padding: 10px 8px 6px; display: flex; flex-direction: column;
+  border-radius: 14px; overflow: hidden; color: var(--t-ink); background: transparent;
+  box-shadow: inset 0 0 0 .5px var(--t-line);
 }
+[data-theme="dark"] .tray-panel { --t-ink: #f5f5f7; --t-soft: rgba(235, 235, 245, .62); --t-faint: rgba(235, 235, 245, .45); --t-line: rgba(255, 255, 255, .16); --t-hover: rgba(255, 255, 255, .13); }
 .tray-panel.in { animation: pop-in var(--t-base) var(--ease); transform-origin: top center; }
 .tray-win .tray-panel {
-  margin: 12px; width: 300px; background: var(--raised-glass);
+  --t-ink: var(--ink); --t-soft: var(--ink-soft); --t-faint: var(--ink-faint); --t-line: var(--hairline-strong); --t-hover: color-mix(in srgb, var(--accent) 14%, transparent);
+  margin: 12px; background: var(--raised-glass);
   box-shadow: 0 0 0 1px var(--hairline-strong), 0 10px 28px var(--shadow-key), 0 2px 8px var(--shadow-ambient);
 }
 .tray-panel:focus { outline: none; }
-.tray-panel hr { border: 0; height: 1px; background: var(--hairline-strong); margin: 8px 8px; flex: none; }
+.tray-panel hr { border: 0; height: 1px; background: var(--t-line); margin: 5px 8px; flex: none; }
 .tray-panel button { font: inherit; color: inherit; background: none; border: 0; cursor: default; text-align: left; }
-.tray-panel button:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.tray-head { display: flex; align-items: center; gap: 12px; padding: 4px 8px; border-radius: 10px; width: 100%; }
-.tray-logo { flex: none; width: 44px; height: 44px; display: block; }
+.tray-panel button:focus-visible { outline: none; background: var(--t-hover); }
+.tray-head { display: flex; align-items: center; gap: 10px; padding: 3px 8px 5px; border-radius: 8px; width: 100%; }
+.tray-logo { flex: none; width: 38px; height: 38px; display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)); }
 .tray-logo svg { width: 100%; height: 100%; display: block; }
-.tray-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.tray-id b { font-size: 16px; font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
-.tray-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tray-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-faint); }
-.tray-dot.on { background: #34C759; box-shadow: 0 0 0 2px color-mix(in srgb, #34C759 25%, transparent); }
-.tray-chev { flex: none; color: var(--ink-faint); display: grid; place-items: center; }
-.tray-meta { display: flex; align-items: center; gap: 8px; padding: 2px 8px; }
-.tray-meta dl { flex: 1; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; font-size: 13px; }
-.tray-meta dt { color: var(--ink-soft); } .tray-meta dd { margin: 0; font-variant-numeric: tabular-nums; }
-.tray-copy { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-soft); }
-.tray-copy:hover { background: var(--hairline); color: var(--ink); }
-.tray-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
-.tray-row kbd, .tray-row kbd { font: inherit; font-size: 13px; color: var(--ink-faint); letter-spacing: 0.04em; }
-.tray-row:hover, .tray-head:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tray-id { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tray-id b { font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.tray-status { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--t-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tray-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--t-faint); }
+.tray-dot.on { background: #34C759; }
+.tray-chev { flex: none; color: var(--t-faint); display: grid; place-items: center; }
+.tray-meta { display: flex; align-items: center; gap: 8px; padding: 1px 8px; }
+.tray-meta dl { flex: 1; margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; font-size: 12px; }
+.tray-meta dt { color: var(--t-soft); } .tray-meta dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 500; }
+.tray-copy { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; color: var(--t-soft); }
+.tray-copy:hover { background: var(--t-hover); color: var(--t-ink); }
+.tray-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+.tray-row kbd { font: inherit; font-size: 12px; color: var(--t-faint); letter-spacing: 0.06em; }
+.tray-row:hover, .tray-head:hover { background: var(--t-hover); }
