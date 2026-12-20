@@ -49,7 +49,7 @@ pub fn tasks(body: &str) -> (usize, usize) {
         let rest = rest.trim_start();
         let boxed = rest.get(..3);
         let after = rest.get(3..).and_then(|r| r.chars().next());
-        if !after.is_none_or(char::is_whitespace) { continue; }
+        if !after.is_some_and(char::is_whitespace) { continue; }
         match boxed {
             Some("[ ]") => total += 1,
             Some("[x]" | "[X]") => { total += 1; done += 1; }
@@ -68,7 +68,7 @@ mod tests {
         assert_eq!(tasks("- [x] a\n- [ ] b\n  * [X] c\n```\n- [ ] no\n```\n-[ ] no\n"), (2, 3));
         assert_eq!(tasks("~~~\n```\n- [x] example\n~~~\n- [ ] real"), (0, 1));
         assert_eq!(tasks("- [x](url)\n    - [x] code\n"), (0, 0));
-        assert_eq!(tasks("1. [x] ordered\n> - [ ] quoted\n- [x]"), (2, 3));
+        assert_eq!(tasks("1. [x] ordered\n> - [ ] quoted\n- [x]\n- [x] done"), (2, 3));
         assert_eq!(tasks("plain"), (0, 0));
     }
 
