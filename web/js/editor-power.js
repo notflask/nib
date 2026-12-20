@@ -183,3 +183,140 @@ export function powerTests(check){
   check("power · escaped pipe",cells("| a\\|b | c |").length===2);
   check("power · add column",cells(tableEdit(t,"col",2,0).insert.split("\n")[0]).length===3);
 }
+
+import { TEXT as EMOJI } from "./editor-emoji.js";
+const emojiOptions=EMOJI.emoji.split("\n").map(entry=>{
+  const [label,detail]=entry.split(" ");
+  return {label,detail,apply(view,_,from,to){
+    if(view.state.sliceDoc(to,to+1)===":")to++;
+    view.dispatch({changes:{from:from-1,to,insert:detail},selection:{anchor:from-1+detail.length}});
+  }};
+});
+const languageOptions=[...new Set(languages.flatMap(l=>[l.name,...l.alias]).filter(s=>/^[\w#+.-]+$/.test(s)).map(s=>s.toLowerCase()))].map(label=>({label}));
+const blocks={...prefixes,block:"```¦\n\n```",rule:"---\n",table:"| ¦"+TEXT.header+" | "+TEXT.value+" |\n| --- | --- |\n|     |     |",image:"![¦]()",alert:"> [!NOTE]\n> ",wiki:"[[¦]]"};
+const slashOptions=Object.entries(blocks).map(([id,template])=>({
+  label:TEXT[id],detail:TEXT.hints,
+  apply(view,_,from,to){
+    const insert=template.replace("¦","");
+    const anchor=from-1+(template.includes("¦")?template.indexOf("¦"):insert.length);
+    view.dispatch({changes:{from:from-1,to,insert},selection:{anchor},scrollIntoView:true});
+    if(id==="wiki"||id==="block")startCompletion(view);
+  }
+}));
+const alerts=TEXT.types.map(label=>({label,apply(view,_,from,to){
+  if(view.state.sliceDoc(to,to+1)==="]")to++;
+  view.dispatch({changes:{from,to,insert:label+"]"},selection:{anchor:from+label.length+1}});
+}}));
+
+export function powerComplete({state,pos}){
+  const line=state.doc.lineAt(pos);
+  const before=state.sliceDoc(line.from,pos);
+  const fence=inFence(state,line.from+before.search(/\S|$/));
+  if(/^\s*`{3,}[\w+#.-]*$/.test(before) && (!fence||fence.from>=line.from)){
+    return {from:line.from+before.lastIndexOf("`")+1,options:languageOptions};
+  }
+  if(fence)return null;
+  if(pos===line.to && /^\s*\/[\w ]*$/.test(before))return {from:line.from+before.indexOf("/")+1,options:slashOptions};
+  if(/^\s*>\s*\[![a-z]*$/i.test(before))return {from:line.from+before.indexOf("!")+1,options:alerts};
+  if(/(?:^|[^\w]):[\w+-]{2,}$/.test(before))return {from:line.from+before.lastIndexOf(":")+1,options:emojiOptions};
+  return null;
+}
+
+function toolbar(view){
+  const dom=document.createElement("div");
+  dom.className="power-bar";
+  dom.setAttribute("role","toolbar");
+  dom.setAttribute("aria-label",TEXT.toolbar);
+  for(const [id,symbol] of Object.entries(TEXT.symbols)){
+    const button=document.createElement("button");
+    button.type="button";
+    button.title=TEXT[id];
+    button.setAttribute("aria-label",TEXT[id]);
+    button.textContent=symbol;
+    button.className="power-"+id;
+    button.onmousedown=e=>e.preventDefault();
+    button.onclick=()=>run(view,id);
+    dom.append(button);
+  }
+  dom.onkeydown=e=>{
+    if(e.key==="Escape")view.focus();
+    if(e.key==="ArrowRight")(e.target.nextElementSibling||dom.firstChild).focus();
+    if(e.key==="ArrowLeft")(e.target.previousElementSibling||dom.lastChild).focus();
+  };
+  return {dom};
+}
+const selectionTools=showTooltip.compute(["selection"],state=>{
+  const r=state.selection.main;
+  return r.empty||state.selection.ranges.length>1?null:{pos:r.head,above:true,create:toolbar};
+});
+
+class CopyCode extends WidgetType {
+  eq(){return true}
+  toDOM(view){
+    const button=document.createElement("button");
+    button.className="power-copy";
+    button.textContent=TEXT.copy;
+    button.onclick=async()=>{
+      const {state}=view;
+      const pos=view.posAtDOM(button);
+      const line=state.doc.lineAt(pos);
+      const block=inFence(state,line.to-1);
+      if(!block)return;
+      const end=block.lastChild.name==="CodeMark" && block.lastChild.from>line.to
+        ?state.doc.lineAt(block.lastChild.from).from:block.to;
+      try{
+        await navigator.clipboard.writeText(state.sliceDoc(Math.min(end,line.to+1),end));
+        button.textContent=TEXT.copied;
+      }catch{button.textContent=TEXT.failed}
+      setTimeout(()=>button.textContent=TEXT.copy,1500);
+    };
+    return button;
+  }
+}
+function decorate(view){
+  const ranges=[];
+  const {state}=view;
+  let previous=-1;
+  for(const {from,to} of view.visibleRanges){
+    for(let p=from;p<=to;){
+      const line=state.doc.lineAt(p);
+      p=line.to+1;
+      if(line.from===previous)continue;
+      previous=line.from;
+      const text=line.text;
+      const fence=inFence(state,line.from+text.search(/\S|$/));
+      if(fence){
+        if(fence.from>=line.from && fence.from<=line.to)
+          ranges.push(Decoration.widget({widget:new CopyCode(),side:1}).range(line.to));
+        continue;
+      }
+      const alert=/^\s*>\s*\[!(\w+)\]/.exec(text);
+      if(alert && TEXT.types.includes(alert[1]))ranges.push(Decoration.line({class:"power-alert power-"+alert[1]}).range(line.from));
+      const m=list.exec(text);
+      if(!m)continue;
+      const start=line.from+m[1].length;
+      const level=Math.floor(m[1].replace(/\t/g," ".repeat(state.tabSize)).length/state.tabSize)%5;
+      ranges.push(Decoration.mark({class:"power-marker",attributes:{style:"--marker:var(--tag-"+level+")"}}).range(start,start+m[2].length));
+      if(/^\[x\](?:\s|$)/i.test(text.slice(m[0].length)))
+        ranges.push(Decoration.mark({class:"power-done"}).range(line.from+m[0].length,line.to));
+    }
+  }
+  return Decoration.set(ranges,true);
+}
+const powerMarks=ViewPlugin.fromClass(class{
+  constructor(view){this.decorations=decorate(view)}
+  update(u){
+    if(u.docChanged||u.viewportChanged||syntaxTree(u.startState)!==syntaxTree(u.state)||u.startState.tabSize!==u.state.tabSize)
+      this.decorations=decorate(u.view);
+  }
+},{decorations:v=>v.decorations});
+
+export const powerExtensions=[selectionTools,powerMarks,Prec.highest(keymap.of([
+  {key:"Tab",run:v=>completionStatus(v.state)==="active"?acceptCompletion(v):editLines(v,"indent"),shift:v=>editLines(v,"outdent")},
+  {key:"Enter",run:acceptCompletion},
+  {key:"Alt-F10",run:v=>{
+    const button=v.dom.querySelector(".power-bar button");
+    button?.focus();
+    return !!button;
+  }}
+]))];

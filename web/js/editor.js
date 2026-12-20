@@ -1,7 +1,8 @@
+import { powerComplete, powerExtensions } from "./editor-power.js";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
-import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
+import { Compartment, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -249,11 +250,11 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     pairSlot.of(pairExt(cfg.autoPair)),
     listSlot.of(listExt(cfg.continueLists)),
     pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
-    codeExt,
+    codeExt, powerExtensions,
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
     spellSlot.of(spellAttrs(cfg.spellcheck)),
-    autocompletion({ override: [wikiComplete], icons: false, activateOnTyping: true }),
+    autocompletion({ override: [wikiComplete, powerComplete], activateOnTypingDelay: 60, interactionDelay: 0, icons: false, activateOnTyping: true }),
     keymap.of([
 
       indentWithTab,
