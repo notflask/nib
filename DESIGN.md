@@ -1,4 +1,4 @@
-# Design system
+# Nib — Design system
 
 Source of truth: `web/css/tokens.css`. Every component (`components.css`, `editor.css`) reads CSS variables only. Change a token, the whole app follows.
 

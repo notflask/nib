@@ -783,7 +783,7 @@ const ROWS = [
   ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
   { cat: "hotkeys", label: "Restore defaults", hint: "Put every shortcut back to its original keys.", type: "hkreset" },
 
-  { cat: "about", section: "Notes" },
+  { cat: "about", section: "Nib" },
   { cat: "about", label: "Version", hint: "Local-first Markdown notes. Your files stay plain .md.", type: "text", text: "0.1.0" },
 ];
 

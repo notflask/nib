@@ -2,7 +2,7 @@
 
 ## What a plugin is
 
-A plugin extends the note app with commands, sidebar sections, note actions, or background logic. Plugins live outside the app bundle in your user config directory. You can write a plugin in JavaScript (runs inside a sandboxed iframe) or as an external process in any language that speaks JSON-RPC 2.0 over stdin/stdout.
+A plugin extends Nib with commands, sidebar sections, note actions, or background logic. Plugins live outside the app bundle in your user config directory. You can write a plugin in JavaScript (runs inside a sandboxed iframe) or as an external process in any language that speaks JSON-RPC 2.0 over stdin/stdout.
 
 ## 5-minute quick start
 

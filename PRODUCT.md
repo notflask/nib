@@ -35,7 +35,7 @@ Plain `.md` files in a vault folder. Three-pane layout: notebooks/sidebar, note 
 
 ## Brand Commitments
 
-Reference (not copy): Inkdrop (inkdrop.app). Minimalistic, great design, transparent surfaces. App name undecided (working name "Ink Note"-style placeholder avoided; use "Notes" until named).
+Reference (not copy): Inkdrop (inkdrop.app). Minimalistic, great design, transparent surfaces. App name: Nib.
 
 ## Evidence on Hand
 

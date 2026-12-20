@@ -1,6 +1,6 @@
-# Notes
+# Nib
 
-Local-first Markdown notes. Your vault is a folder of plain `.md` files. Tauri 2 (Rust) + plain JavaScript + CodeMirror 6. macOS first.
+Local-first Markdown notes and an MCP server for AI agents. Your vault is a folder of plain `.md` files. Tauri 2 (Rust) + plain JavaScript + CodeMirror 6. macOS first.
 
 - Build the frontend: `node build.mjs`
 - Run a debug build: `npx tauri build --debug --no-bundle` then `src-tauri/target/debug/notes`

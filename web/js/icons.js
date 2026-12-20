@@ -61,6 +61,9 @@ const P = {
 import { glyphPath } from "./glyphs.js";
 
 export function icon(name, size = 16) {
+  if (name === "nib") {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.35 3.1V11.35A1.75 1.75 0 1 0 12.65 11.35V3.1C14.45 6.05 17.4 9.55 18.65 12.45C18.98 13.2 18.85 14.02 18.32 14.74L15.62 18.55C15.35 18.92 14.95 19.15 14.48 19.15H9.52C9.05 19.15 8.65 18.92 8.38 18.55L5.68 14.74C5.15 14.02 5.02 13.2 5.35 12.45C6.6 9.55 9.55 6.05 11.35 3.1Z"/><rect x="8.4" y="20.3" width="7.2" height="1.8" rx="0.9"/></svg>`;
+  }
   const w = name === "more" ? 3.4 : size <= 16 ? 1.4 : 1.5;
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] ?? glyphPath(name) ?? ""}"/></svg>`;
 }
