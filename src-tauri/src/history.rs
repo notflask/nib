@@ -97,7 +97,7 @@ fn expired(dates: &[u64]) -> Vec<u64> {
 }
 fn snapshot(root: &Path, id: &str, body: &str) -> io::Result<()> {
     let dir = root.join(id);
-    let dates = list(&dir)?;
+    let mut dates = list(&dir)?;
     let last = dates.first().copied().unwrap_or_default();
     if last != 0 && read(root, &dir.join(last.to_string()))? == body {
         return Ok(());
@@ -106,12 +106,9 @@ fn snapshot(root: &Path, id: &str, body: &str) -> io::Result<()> {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    files::write(
-        root,
-        &dir.join(now.max(last.saturating_add(1)).to_string()),
-        body.as_bytes(),
-        true,
-    )?;
+    let date = now.max(last.saturating_add(1));
+    files::write(root, &dir.join(date.to_string()), body.as_bytes(), true)?;
+    dates.insert(0, date);
     for d in expired(&dates) {
         fs::remove_file(dir.join(d.to_string()))?
     }
@@ -132,6 +129,13 @@ static QUEUE: LazyLock<Mutex<Queue>> = LazyLock::new(|| {
     });
     Mutex::default()
 });
+
+// Preserve the final edit when the app exits before its idle deadline.
+pub fn flush() {
+    for (id, (_, body)) in QUEUE.lock().unwrap().drain() {
+        report(config().and_then(|root| snapshot(&root, &id, &body)));
+    }
+}
 
 pub fn changed(vault: &Path, path: &Path, old: &str, new: &str) -> io::Result<()> {
     if cfg!(test) || old == new {
@@ -215,7 +219,16 @@ pub async fn history(
             snapshot(&root, &key, &n.body).map_err(err)?;
             q.remove(&key);
         }
-        v.write_body(id, body).map_err(err)?;
+        // Apply through the normal guarded save, without counting restored
+        // checkboxes as newly completed tasks.
+        let old = std::mem::replace(&mut v.notes[id].body, body);
+        v.save(id)
+            .inspect_err(|_| v.notes[id].body = old)
+            .map_err(err)?;
+        QUEUE
+            .lock()
+            .unwrap()
+            .insert(key, (Instant::now(), v.notes[id].body.clone()));
         Ok(serde_json::Value::Null)
     })
 }
@@ -226,6 +239,8 @@ mod tests {
     fn retention() {
         let dates: Vec<_> = (1..=100).rev().collect();
         assert_eq!(expired(&dates), (1..50).rev().collect::<Vec<_>>());
+        let days: Vec<_> = (1..=420).rev().map(|d| d * 86400000).collect();
+        assert_eq!(expired(&days).len(), 5);
         let dir = tempfile::tempdir().unwrap();
         for s in ["a", "b", "b"] {
             snapshot(dir.path(), "x", s).unwrap()

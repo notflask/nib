@@ -72,7 +72,7 @@ pub(crate) fn load(root: &Path, n: &str) -> io::Result<Vec<u8>> {
     }
     Ok(b)
 }
-fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
+pub(crate) fn save(root: &Path, b: &[u8]) -> io::Result<Option<String>> {
     let Some(n) = name(b) else { return Ok(None) };
     if let Err(e) = files::write(root, &root.join(DIR).join(&n), b, true) {
         if e.kind() != io::ErrorKind::AlreadyExists {

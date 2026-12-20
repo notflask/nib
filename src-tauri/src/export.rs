@@ -132,6 +132,9 @@ pub async fn export_notes(
     let target = dir.path().to_owned();
     tauri::async_runtime::spawn_blocking(move || -> io::Result<_> {
         let parent = target.canonicalize()?;
+        if parent.starts_with(&root) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let temp = tempfile::Builder::new()
             .prefix("Nib-")
             .tempdir_in(&parent)?;
@@ -148,6 +151,27 @@ pub async fn export_notes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nested_export_with_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let data = b"GIF89atest";
+        let name = crate::images::save(&root, data).unwrap().unwrap();
+        let body = format!("# Heading\n![pic](../../.attachments/{name})");
+        let mut v = crate::Vault::load(&root).unwrap();
+        let i = v.create_with_content("a/b", "Test", &body, None).unwrap();
+        for html in [true, false] {
+            export_one(&root, dst.path(), &v.notes[i], html).unwrap();
+        }
+        assert_eq!(images::load(dst.path(), &name).unwrap(), data);
+        assert_eq!(
+            history::read(dst.path(), &dst.path().join("a/b/Test.md")).unwrap(),
+            body
+        );
+        let html = history::read(dst.path(), &dst.path().join("a/b/Test.html")).unwrap();
+        assert!(html.contains("data:image/gif;base64,") && html.contains("<h1>Heading</h1>"));
+    }
     #[test]
     fn safe_html() {
         let out = page(

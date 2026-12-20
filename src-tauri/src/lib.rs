@@ -158,7 +158,7 @@ fn read(app: State<App>, id: usize) -> Result<Opened, String> {
 
 /// Save a note body. Does nothing (and keeps the mtime) when the text is unchanged.
 #[tauri::command]
-fn write(app: State<App>, id: usize, body: String) -> Result<NoteMeta, String> {
+async fn write(app: State<'_, App>, id: usize, body: String) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
         if v.notes[id].body != body {
@@ -391,6 +391,6 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); }
+            if matches!(event, tauri::RunEvent::Exit) { plugins::shutdown(app); history::flush(); }
         });
 }

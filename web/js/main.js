@@ -2858,7 +2858,7 @@ async function selftest() {
     const line = document.querySelector(".cm-line")?.getBoundingClientRect();
     check(`selection aligns with line box (${sel && Math.round(sel.left - line.left)}px offset)`, !!sel && Math.abs(sel.left - line.left) <= 1);
   }
-  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === 11);
+  check("settings window opens on a category", !$("settings").hidden && $("pref-title").textContent.length > 0 && document.querySelectorAll(".pref-cat").length === CATS.length);
   setCat("appearance");
   const original = Object.fromEntries(Object.keys(appearanceDefaults).map(k => [k, settings.get()[k]]));
   settings.set(appearanceDefaults);
