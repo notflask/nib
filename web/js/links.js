@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { hoverTooltip, EditorView } from "@codemirror/view";
+import { hoverTooltip, EditorView, tooltips } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { api } from "./api.js";
 import { createPreview } from "./preview.js";
@@ -79,6 +79,7 @@ export function linkExtensions(S, refresh, setState) {
     view.dispatch({ changes: { from, to: end, insert: title + "]]" }, selection: {anchor: from + title.length + 2} });
   }
   return [
+    tooltips({parent: document.body}),
     autocompletion({ override: [complete], icons: false, interactionDelay: 0, activateOnTypingDelay: 90 }),
     hoverTooltip((view, pos) => {
       const line = view.state.doc.lineAt(pos);
