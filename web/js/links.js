@@ -33,18 +33,33 @@ async function candidate(id) {
 }
 
 export function linkExtensions(S, refresh, setState) {
-  function complete(ctx) {
+  async function complete(ctx) {
     const m = ctx.matchBefore(/\[\[[^\[\]\n|#]*$/);
     if (!m) return null;
     const query = m.text.slice(2).trim();
     const lower = query.toLowerCase();
-    const options = S.notes.filter(n => !n.trashed)
-      .map(n => ({ n, score: rank(n.title, lower) }))
-      .filter(x => Number.isFinite(x.score)).sort((a,b) => a.score - b.score)
-      .slice(0, 60).map(({n}) => ({
-        label: n.title, detail: n.folder, info: () => candidate(n.id),
-        apply: (view, _, from, to) => insert(view, from, to, n.title),
-      }));
+    // Bound each slice, cancel stale queries and keep only the best visible candidates.
+    ctx.addEventListener("abort", () => {}, {onDocChange: true});
+    const notes = S.notes, best = [];
+    for (let i = 0; i < notes.length; i++) {
+      if (i && i % 512 === 0) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (ctx.aborted) return null;
+      }
+      const n = notes[i];
+      if (n.trashed) continue;
+      const score = rank(n.title, lower);
+      if (!Number.isFinite(score) || (best.length === 60 && best[59].score <= score)) continue;
+      let at = best.length;
+      while (at && best[at - 1].score > score) at--;
+      best.splice(at, 0, {n, score});
+      if (best.length > 60) best.pop();
+      if (!query && best.length === 60) break;
+    }
+    const options = best.map(({n}) => ({
+      label: n.title, detail: n.folder, info: () => candidate(n.id),
+      apply: (view, _, from, to) => insert(view, from, to, n.title),
+    }));
     if (!options.length && query) options.push({
       label: TEXT.create, detail: query,
       async apply(view, _, from, to) {
@@ -108,6 +123,7 @@ export function jump(editor, S, setMode, fragment) {
   } else {
     if (S.mode === "source") setMode("split");
     const section = sections(document.getElementById("preview")).find(h => h.name === slug(fragment));
+    section?.node.focus({preventScroll: true});
     section?.node.scrollIntoView({block: "center"});
     return;
   }
