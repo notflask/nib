@@ -77,10 +77,21 @@ async function openHistory(note) {
     const lines = await history(note.id, date);
     if (selected !== date || !d.open) return;
     restore.disabled = lines.every(([op]) => op === " ");
-    if (restore.disabled) output.textContent = T.current;
+    if (restore.disabled) output.textContent = T.current + "\n\n" + lines.map(([,line]) => line).join("");
     else {
       const fragment = document.createDocumentFragment();
-      for (const [op, line] of lines) el(fragment, "span", op + " " + line, op === "+" ? "rev-add" : op === "-" ? "rev-del" : "");
+      // Group consecutive lines so a long unchanged region uses a single node.
+      let previous, group = [];
+      function append() {
+        if (group.length) el(fragment, "span", group.join(""), previous === "+" ? "rev-add" : previous === "-" ? "rev-del" : "");
+        group = [];
+      }
+      for (const [op, line] of lines) {
+        if (op !== previous) append();
+        group.push(op + " " + line);
+        previous = op;
+      }
+      append();
       output.append(fragment);
     }
   }
@@ -162,8 +173,9 @@ export async function historyTest(check, api, n) {
   const id = await api.create("", "Revision test");
   await api.write(id, "before");
   await api.write(id, "after");
-  const d = await openHistory({id, title:n.title});
-  check("history renders additions", !!d.querySelector(".rev-add"));
+  const renamed = await api.rename(id, "Revision test renamed");
+  const d = await openHistory(renamed);
+  check("history follows rename and renders additions", !!d.querySelector(".rev-add"));
   const [date] = await history(id);
   await history(id, date, true);
   const [undo] = await history(id);

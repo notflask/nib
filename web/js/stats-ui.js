@@ -3,7 +3,7 @@ import { el } from "./history-ui.js";
 
 export const TEXT = {
   title:"Activity", notes:"Notes created", tasks:"Tasks completed", current:"Current streak",
-  best:"Longest streak", days:"days", year:"52 weeks", hint:"Weeks start on Monday. Create a note or complete a task to continue your daily streak.",
+  best:"Longest streak", day:"day", days:"days", year:"52 weeks", hint:"Weeks start on Monday. Create a note or complete a task to continue your daily streak.",
 };
 const DAY = 86400000;
 function localDay(time) {
@@ -35,7 +35,7 @@ function draw(host, {weeks, current, best}) {
   const T = TEXT;
   for (const [label, value] of [[T.current,current],[T.best,best]]) {
     const row = el(host, "div", label, "s-row");
-    el(row, "strong", value + " " + T.days);
+    el(row, "strong", value + " " + (value === 1 ? T.day : T.days));
   }
   el(host, "p", T.hint);
   for (const kind of ["notes","tasks"]) {
