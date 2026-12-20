@@ -955,5 +955,8 @@ export default {
   "updater-ui.installing": "Installiere …",
   "updater-ui.failed": "Update-Suche fehlgeschlagen: {e}",
   "updater-ui.hint": "Updates sind signiert. Nib prüft die Signatur, bevor etwas installiert wird.",
-  "updater-ui.banner": "Nib {v} ist verfügbar. Öffne Einstellungen → Über zum Installieren."
+  "updater-ui.banner": "Nib {v} ist verfügbar. Öffne Einstellungen → Über zum Installieren.",
+  "ui.minimize_1iro3gd": "Minimieren",
+  "ui.maximize_6gmilf": "Maximieren",
+  "ui.restore_lk8w99": "Wiederherstellen"
 };

@@ -360,6 +360,12 @@ pub fn run() {
         .setup(|app| {
             mcp::start(app.handle().clone());
             sync::start(app.handle().clone());
+            // Windows: own caption buttons (web/js/wincontrols.js) instead of the native title bar.
+            #[cfg(windows)]
+            if let Some(w) = tauri::Manager::get_webview_window(app, "main") {
+                let _ = w.set_decorations(false);
+                let _ = w.set_shadow(true);
+            }
             if let Err(e) = tray::setup(app) {
                 eprintln!("tray: {e}");
             }

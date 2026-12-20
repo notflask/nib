@@ -969,5 +969,8 @@ export default {
   "updater-ui.installing": "Установка…",
   "updater-ui.failed": "Не удалось проверить обновления: {e}",
   "updater-ui.hint": "Обновления подписаны. Nib проверяет подпись перед установкой.",
-  "updater-ui.banner": "Доступен Nib {v}. Откройте Настройки → О программе, чтобы установить."
+  "updater-ui.banner": "Доступен Nib {v}. Откройте Настройки → О программе, чтобы установить.",
+  "ui.minimize_1iro3gd": "Свернуть",
+  "ui.maximize_6gmilf": "Развернуть",
+  "ui.restore_lk8w99": "Восстановить"
 };

@@ -6,3 +6,16 @@
   .platform-win body { background-color: var(--paper-c); }
 }
 .platform-win.solid-window body { background-color: var(--paper-c); }
+
+/* Custom caption: transparent, tinted by the theme. The native frame is off (see lib.rs). */
+.platform-win .pane-bar { padding-right: 128px; }
+.platform-win .app.no-sidebar .list .toolbar { padding-right: var(--s4); }
+.win-controls { position: fixed; top: 0; right: 0; height: 32px; display: flex; z-index: 60; -webkit-app-region: no-drag; }
+.win-btn { width: 40px; height: 32px; display: grid; place-items: center; color: var(--ink-soft); background: transparent; border: 0; border-radius: 0; transition: background-color 90ms linear, color 90ms linear; }
+.win-btn:hover { background: var(--hover); color: var(--ink); }
+.win-btn:active { background: var(--hover-strong, var(--hover)); }
+.win-btn.close:hover { background: #c42b1c; color: #fff; }
+.win-btn:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.win-maximized .win-btn.close { border-top-right-radius: 0; }
+html:not(.win-maximized).platform-win .win-btn.close { border-top-right-radius: 8px; }
+@media (forced-colors: active) { .win-btn { color: ButtonText; } .win-btn:hover { background: Highlight; color: HighlightText; } }
