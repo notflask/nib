@@ -58,6 +58,7 @@ export const DEFAULTS = Object.freeze({
   lineNumbers: "absolute", // off | absolute | relative
   wordWrap: true,
   vim: false,
+  vimNavigation: false,
   smoothCursor: true,      // animated caret and selection
   activeLine: true,        // highlight the caret line
   spellcheck: true,
@@ -108,6 +109,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   if (Number.isFinite(input.previewLineHeight)) o.previewLineHeight = Math.round(clamp(input.previewLineHeight, RANGE.previewLineHeight) * 20) / 20;
   pick("lineNumbers", (v) => ["off", "absolute", "relative"].includes(v));
   pick("wordWrap", (v) => typeof v === "boolean");
+  pick("vimNavigation", (v) => typeof v === "boolean");
   pick("vim", (v) => typeof v === "boolean");
   pick("smoothCursor", (v) => typeof v === "boolean");
   pick("activeLine", (v) => typeof v === "boolean");
