@@ -99,7 +99,7 @@ fn now() -> u64 {
         .as_millis() as u64
 }
 // The UI copy command uses the master credential. This unnamed agent
-// follows only the global write switch.
+// follows the global write switch and its own switch in Settings.
 const MASTER: &str = "unnamed agent";
 
 fn identity(s: &Settings, auth: &str) -> Option<String> {
@@ -457,7 +457,7 @@ fn handle(
                 };
                 let write = !matches!(action, "list" | "read" | "search");
                 let denied = s.config.read_only
-                    || (agent != MASTER && s.config.agents.get(&agent).is_some_and(|p| !p.write));
+                    || s.config.agents.get(&agent).is_some_and(|p| !p.write);
                 let mut entry = Entry {
                     id: l.entries.front().map_or(1, |e| e.id.wrapping_add(1)),
                     agent,

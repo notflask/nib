@@ -283,6 +283,17 @@ fn snapshot(dir: &Path, id: &str) -> Result<(V, String, Option<String>)> {
         digest.update([0]);
         digest.update(script.as_bytes());
     }
+    // A process plugin's entry script is part of what the user approved: hash every file named in `exec`.
+    if let Some(args) = m["exec"].as_array() {
+        for arg in args.iter().filter_map(V::as_str) {
+            if arg.starts_with('/') || arg.contains("..") || arg.contains('\\') { continue; }
+            if let Ok(bytes) = read(dir, &format!("{id}/{arg}"), MB * 2) {
+                digest.update([1]);
+                digest.update(arg.as_bytes());
+                digest.update(&bytes);
+            }
+        }
+    }
     Ok((m, digest.finalize().iter().map(|b| format!("{b:02x}")).collect(), main))
 }
 fn reviewed(expected: Option<&str>, current: &str) -> Result<()> {

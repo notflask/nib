@@ -243,7 +243,10 @@ impl Vault {
         }
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+        // Seeded from the clock and process id so ids from an earlier run of the app never match this vault.
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as usize) ^ ((std::process::id() as usize) << 20);
+        // ids are `generation << 26` and must stay below 2^53 for JSON numbers, so the generation has 27 bits
+        let generation = (seed.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) & 0x7FF_FFFF).max(1);
         Ok(Vault { generation, root: root.to_path_buf(), notes })
     }
 
