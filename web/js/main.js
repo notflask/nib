@@ -813,7 +813,7 @@ function setMode(m) {
   S.mode = m;
   $("column").dataset.mode = m;
   if (m !== "source") previewNow();
-  else editor.focus();
+  else { preview?.find?.close(); editor.focus(); }
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
   if (m !== "preview") editor.focus();
 }
@@ -1376,7 +1376,7 @@ const ACTIONS = [
   { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
   { id: "tags", label: "Search tags", keys: "Mod+Shift+T", always: true, run: () => (P.open && P.mode === "tags" ? closePalette() : openTagPicker()) },
   { id: "save", label: "Save now", keys: "Mod+S", run: () => flush() },
-  { id: "search", label: "Search notes", keys: "Mod+F", run: () => { $("filter").focus(); $("filter").select(); } },
+  { id: "search", label: "Search notes", keys: "Mod+F", run: () => { if (S.mode === "preview" || (S.mode === "split" && document.activeElement?.closest?.("#preview, .pv-find"))) { preview.find.open(); return; } $("filter").focus(); $("filter").select(); } },
   { id: "edit", label: "Edit", keys: "Mod+1", run: () => setMode("source") },
   { id: "split", label: "Edit and preview", keys: "Mod+2", run: () => setMode("split") },
   { id: "preview", label: "Preview", keys: "Mod+3", run: () => setMode("preview") },
@@ -2103,6 +2103,7 @@ async function boot() {
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
     hasNote: (t) => S.titleLower.has(t.toLowerCase()),
+    fetchGithubSnippet: api.fetchGithubSnippet,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,

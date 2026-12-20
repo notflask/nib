@@ -20,5 +20,6 @@ export const api = {
   resolveLink: (title, from = null) => invoke("resolve_link", { title, from }),
   pickVault: () => invoke("pick_vault"),
   openUrl: (url) => invoke("open_url", { url }),
+  fetchGithubSnippet: (url) => invoke("fetch_github_snippet", { url }),
   setTheme: (theme) => getCurrentWindow().setTheme(theme).catch(() => {}),
 };
