@@ -1,3 +1,4 @@
+import { powerActions, powerTests } from "./editor-power.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
@@ -1009,6 +1010,7 @@ function paletteItems(q) {
     { id: "vault", title: "Open vault folder…", icon: "folder", run: pickVault },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean)
+    .concat(canEditCur ? ACTIONS.filter(a => a.editorOnly).map(a => ({ id: a.id, title: a.label, keys: keysOf(a), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } })) : [])
     .concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, sub: c.plugin, icon: "puzzle", run: c.run })))
     .filter((c) => fuzzyMatch(c.title, trimmed).ok)
     .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
@@ -1370,7 +1372,8 @@ const readJson = (key) => { try { const v = JSON.parse(localStorage.getItem(key)
 const RESERVED = new Set(["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", "Mod+Y", "Mod+Q", "Mod+W", "Mod+H", "Mod+M"]);
 const HK = { custom: Object.fromEntries(Object.entries(readJson("hotkeys.v1")).filter(([k, v]) => typeof v === "string" && /^[A-Za-z0-9+,.\\[\]\/;'`=-]+$/.test(v) && !RESERVED.has(v))), recording: null, error: "" };
 const ACTIONS = [
-  { id: "palette", label: "Command palette", keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
+  ...powerActions(() => editor.view),
+  { id: "palette", label: "Command palette", keys: "Mod+Shift+P", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "settings", label: "Settings", keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: "New note", keys: "Mod+N", run: () => newNote() },
   { id: "template", label: "Insert template", keys: "Mod+T", run: () => openTemplates() },
@@ -1397,7 +1400,7 @@ const comboOf = (e) => {
 const prettyKeys = (c) => c.split("+").map((p) => (isMac ? { Mod: "⌘", Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Backspace: "⌫", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p] : { Mod: "Ctrl", Backspace: "Backspace", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" }[p]) ?? p);
 const keysHtml = (c) => prettyKeys(c).map((k) => `<kbd>${esc(k)}</kbd>`).join("");
 const hotHint = (id) => { const a = ACTIONS.find((x) => x.id === id); return a ? prettyKeys(keysOf(a)).join(isMac ? "" : "+") : ""; };
-const FIXED_KEYS = [["Bold", "Mod+B"], ["Italic", "Mod+I"], ["Open link under cursor", "Mod+click"]];
+const FIXED_KEYS = [["Open link under cursor", "Mod+click"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, f.group]).concat([["custom", "Other…", "", "Custom"]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -1940,7 +1943,8 @@ function wire() {
     }
     const combo = comboOf(e);
     if (combo) {
-      const act = ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      const act = ACTIONS.find((x) => (!x.editorOnly || editor?.view.hasFocus) && keysOf(x).toLowerCase() === combo.toLowerCase())
+        ?? (combo === "Mod+K" && !editor?.view.hasFocus && !HK.custom.palette ? ACTIONS.find(x => x.id === "palette") : null);
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
@@ -2187,6 +2191,7 @@ async function selftest() {
   const log = (m) => invoke("log", { msg: m });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const check = (name, ok) => log((ok ? "OK   " : "FAIL ") + name);
+  powerTests(check);
   await newNote();
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";

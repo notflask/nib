@@ -184,29 +184,6 @@ const sourceStyle = HighlightStyle.define([
   { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: "var(--syntax-marker)" },
 ]);
 
-// ── Keys ──────────────────────────────────────────────────
-function wrap(m) {
-  return (view) => {
-    const { state } = view;
-    const spec = state.changeByRange((r) => {
-      const before = state.sliceDoc(r.from - m.length, r.from);
-      const after = state.sliceDoc(r.to, r.to + m.length);
-      if (before === m && after === m) {
-        return {
-          changes: [{ from: r.from - m.length, to: r.from }, { from: r.to, to: r.to + m.length }],
-          range: EditorSelection.range(r.from - m.length, r.to - m.length),
-        };
-      }
-      return {
-        changes: [{ from: r.from, insert: m }, { from: r.to, insert: m }],
-        range: EditorSelection.range(r.from + m.length, r.to + m.length),
-      };
-    });
-    view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input" }));
-    return true;
-  };
-}
-
 // ── Public API ────────────────────────────────────────────
 export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, hasNote, onVimMode, onTemplates, settings }) {
   const numSlot = new Compartment();
@@ -257,6 +234,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
 
   const extensions = () => [
     history(),
+    EditorState.allowMultipleSelections.of(true),
     drawSelection(),
     // restart the cursor blink whenever the caret moves or text changes, so it stays solid while you type
     ViewPlugin.fromClass(class {
@@ -277,8 +255,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     spellSlot.of(spellAttrs(cfg.spellcheck)),
     autocompletion({ override: [wikiComplete], icons: false, activateOnTyping: true }),
     keymap.of([
-      { key: "Mod-b", run: wrap("**") },
-      { key: "Mod-i", run: wrap("*") },
+
       indentWithTab,
       ...defaultKeymap,
       ...historyKeymap,
