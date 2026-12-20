@@ -4,6 +4,8 @@ mod templates;
 mod search;
 mod backup;
 mod export;
+mod draw;
+mod kanban;
 mod history;
 mod import;
 mod images;
@@ -43,6 +45,7 @@ struct NoteMeta {
     modified: i64,
     status: i32,
     pinned: bool,
+    kanban: bool,
     tags: Vec<String>,
     trashed: bool,
     tasks_done: usize,
@@ -78,6 +81,7 @@ fn meta(id: usize, n: &Note) -> NoteMeta {
         modified: n.modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0),
         status: n.status(),
         pinned: n.pinned(),
+        kanban: kanban::enabled(n.front_get("kanban")),
         tags: n.tags(),
         trashed: n.trashed,
         tasks_done,
@@ -359,7 +363,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             organize::organization, organize::open_draft, organize::publish_draft,
-            history::history, history::activity_log, export::export_notes, backup::backup,
+            history::history, history::activity_log, export::export_notes, draw::export_drawing, backup::backup,
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,

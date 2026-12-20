@@ -1,4 +1,5 @@
 import { powerComplete, powerExtensions } from "./editor-power.js";
+import { extWidgets, refreshWidgets } from "./ext-editor.js";
 import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
@@ -6,7 +7,7 @@ import { autocompletion } from "@codemirror/autocomplete";
 import { imageWidgets, resetImages } from "./images.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
@@ -239,7 +240,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     pairSlot.of(pairExt(cfg.autoPair)),
     listSlot.of(listExt(cfg.continueLists)),
     pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
-    codeExt, powerExtensions,
+    codeExt, powerExtensions, extWidgets(),
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
     spellSlot.of(spellAttrs(cfg.spellcheck)),
@@ -326,6 +327,12 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, selection: { anchor: r.from + cursor }, scrollIntoView: true });
       view.focus();
     },
+    /** Re-scan fenced blocks for extension widgets (an extension was turned on or off). */
+    refreshExt: () => refreshWidgets(view),
+    /** Edit through a normal transaction: autosave and undo apply. */
+    replaceRange(from, to, text) { view.dispatch({ changes: { from, to, insert: text } }); },
+    undo: () => undo(view),
+    redo: () => redo(view),
     isEmpty: () => view.state.doc.length === 0,
     getDoc: () => view.state.doc.toString(),
     focus: () => view.focus(),

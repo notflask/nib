@@ -17,3 +17,7 @@
 @import "./organize.css";
 @import "./templates-lib.css";
 @import "./tray.css";
+@import "./extensions.css";
+@import "./ext-kanban.css";
+@import "./ext-draw.css";
+@import "./ext-present.css";

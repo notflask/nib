@@ -29,6 +29,11 @@ import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
+import * as ext from "./extensions.js";
+import { extSelftest } from "./ext-selftest.js";
+import { defineBuiltinExtensions } from "./ext-defs.js";
+import { extensionsPageHtml, wireExtensionsPage } from "./ext-ui.js";
+import { createExtHost, diffChange } from "./ext-host.js";
 import { pluginsPageHtml, wirePluginsPage, sectionsHtml } from "./plugins-ui.js";
 import { pull as refreshAgents, initAgents, agentsPageHtml, wireAgentsPage, togglePanel as agentsPanel } from "./agents.js";
 import { createOnboarding, TEXT as OB_TEXT, STORAGE_KEY as OB_KEY, TOUR_STEPS, resolveTourTarget } from "./onboarding.js";
@@ -617,6 +622,7 @@ async function refreshAll() {
 // ── Open / save ───────────────────────────────────────────
 let editor;
 let preview;
+let extHost;
 const previewNow = () => preview.set(editor.getDoc(), true);
 
 // Only web and mail links leave the app.
@@ -666,6 +672,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   document.querySelector(`.row[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   $("scroller").scrollTop = 0;
   jump(editor, S, setMode, fragment);
+  extHost?.refresh();
 }
 
 // The file changed outside the editor while there is unsaved text: keep the typed text as its own note,
@@ -729,6 +736,7 @@ function flush() {
 
 function onEdit() {
   telescope.onDocChanged();
+  extHost?.bodyChanged();
   if (S.patching) return;
   if (S.mode === "split") preview.set(editor.getDoc());
   S.dirty = true;
@@ -1012,6 +1020,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-split", title: "Edit and preview", keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: "Preview", keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
     { id: "settings", title: "Settings…", keys: actionKeys("settings"), icon: "gear", run: openSettings },
+    { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "extensions"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? "Turn word wrap off" : "Turn word wrap on", icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: "Cycle line numbers", icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
     { id: "vim", title: settings.get().vim ? "Turn Vim keys off" : "Turn Vim keys on", icon: "code", run: () => settings.set({ vim: !settings.get().vim }) },
@@ -1027,6 +1036,7 @@ function paletteItems(q, notesOnly = false) {
       .map(a => a.editorOnly ? { id: a.id, title: a.label, icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: a.label, icon: "keyboard", run: a.run }))
     .map(c => ({ ...c, keys: c.keys || actionKeys(c.id) }))
     .concat(plg.pluginCommands().map((c) => ({ id: c.id, title: c.title, sub: c.plugin, icon: "puzzle", run: c.run })))
+    .concat(ext.commands().filter((c) => !c.when || c.when()).map((c) => ({ id: c.id, title: c.title, keys: c.keys, icon: c.icon, run: c.run })))
     .filter((c) => fuzzyMatch(c.title, trimmed).ok)
     .map((c) => ({ ...c, group: PALETTE_TEXT.groupCommands, type: PALETTE_TEXT.typeCommand, hints: cmdHints }));
 
@@ -1386,6 +1396,7 @@ const CATS = [
   { id: "activity", label: STATS.title, icon: "clock" },
   { id: "backup", label: ARCHIVE.backup, icon: "folder" },
   { id: "agents", label: "Agents", icon: "bot" },
+  { id: "extensions", label: ext.TEXT.title, icon: "sparkle" },
   { id: "plugins", label: "Plugins", icon: "puzzle" },
   { id: "hotkeys", label: "Hotkeys", icon: "keyboard" },
   { id: "about", label: "About", icon: "info" },
@@ -1619,6 +1630,7 @@ function renderSettings({ animate = false } = {}) {
       sampleHost.innerHTML = noteRow(sample, true);
       sampleHost.hidden = false;
     }
+    if (PREF.cat === "extensions") html = extensionsPageHtml();
     if (PREF.cat === "plugins") {
       const token = (PREF.agentsToken = (PREF.agentsToken || 0) + 1);
       pluginsPageHtml().then((h) => { if (token === PREF.agentsToken && PREF.cat === "plugins" && !PREF.q.trim()) body.innerHTML = h; });
@@ -1700,6 +1712,7 @@ function wireSettings() {
   wireHotkeys();
   wireAgentsPage($("settings-body"), () => renderSettings());
   wirePluginsPage($("settings-body"), () => renderSettings(), { ask: askText });
+  wireExtensionsPage($("settings-body"), () => renderSettings());
   $("settings-close").innerHTML = icon("close");
   $("pref-search-icon").innerHTML = icon("search", 16);
   $("settings").addEventListener("mousedown", (e) => { if (e.target === $("settings")) closeSettings(); });
@@ -2205,7 +2218,7 @@ function wire() {
       m && { shortcut: "trash", label: m.trashed ? "Restore from Trash" : "Move to Trash", icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
     ].filter(Boolean), { align: "right" });
   };
-  $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) setMode(b.dataset.mode); });
+  $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) { extHost?.leave(); setMode(b.dataset.mode); } });
 
   installSearch($("filter"), S, applyFilter, () => {
     const f = visible()[0];
@@ -2431,6 +2444,53 @@ const pluginHost = {
   confirm: async (m) => window.confirm(m),
 };
 
+
+// Extensions: bridge between the registry and the app.
+function initExtensions() {
+  defineBuiltinExtensions();
+  const btn = document.createElement("button");
+  btn.className = "icon-btn"; btn.id = "btn-ext-view"; btn.hidden = true;
+  $("btn-pin").before(btn);
+  extHost = createExtHost({
+    pane: document.querySelector(".pane"), scroller: $("scroller"), button: btn,
+    getEditor: () => editor, getMeta: () => (S.current != null ? byId(S.current) : null), getNoteId: () => S.current,
+  });
+  const bodyListeners = new Set();
+  ext.setHost({
+    noteId: () => S.current,
+    noteMeta: () => (S.current != null ? byId(S.current) : null),
+    getBody: () => editor.getDoc(),
+    replaceRange: (f, t, s) => editor.replaceRange(f, t, s),
+    setBody: (text) => { const c = diffChange(editor.getDoc(), text); editor.replaceRange(c.from, c.to, c.insert); },
+    insertAtCursor: (text, cursor) => { if (S.mode === "preview") setMode("source"); editor.insert(text, cursor); },
+    onBodyChange: (fn) => { bodyListeners.add(fn); return () => bodyListeners.delete(fn); },
+    settings: () => settings.get(),
+    toast: pluginHost.toast,
+    openSettings: (cat) => { if (cat) PREF.cat = cat; openSettings(); },
+    renderMarkdown: renderMarkdownInto,
+    toggleNoteView: (id) => extHost.toggle(id),
+    createNote: async (o) => {
+      const r = await pluginHost.createNote({ folder: o.folder || (S.nav.startsWith("nb:") ? S.nav.slice(3) : ""), title: o.title, body: o.body });
+      await openNote(r.id);
+      return r;
+    },
+  });
+  ext.onChange((e) => {
+    if (e.type === "registry" || e.type === "activated") { editor?.refreshExt(); extHost?.refresh(); return; }
+    // enabled / disabled: previews and widgets must pick the change up now
+    editor?.refreshExt();
+    extHost?.refresh();
+    if (S.mode !== "source") previewNow();
+    if (settingsOpen() && PREF.cat === "extensions") renderSettings();
+  });
+}
+
+/** Markdown -> a host element with the app's renderer (code, math, diagrams, images). Used by Presentations. */
+function renderMarkdownInto(el, md, opts = {}) {
+  const p = createPreview(el, { onOpenWiki: () => {}, onOpenUrl: () => {}, hasNote: () => true, staticView: true, ...opts });
+  return { set: (text) => p.set(text, true), find: p.find };
+}
+
 // Tag popover: current tags (click removes), a field to add, and tags already used in the vault.
 async function tagMenu(anchor = "btn-tags") {
   const m = byId(S.current);
@@ -2517,6 +2577,9 @@ async function boot() {
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
+  initExtensions();
+  await ext.init();
+  extHost.refresh();
   telescope.init();
   // split: keep both panes at the same relative scroll position
   {
@@ -3287,6 +3350,7 @@ async function selftest() {
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await org.selftest(check);
   selftestTray(check);
+  await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await log("DONE");
 }

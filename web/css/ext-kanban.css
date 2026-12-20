@@ -1,0 +1,48 @@
+/* Kanban extension. Tokens only; follows every theme. */
+.kb-root { background: transparent; }
+.kb-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--s6) var(--s7) var(--s4); }
+.kb { display: flex; align-items: flex-start; gap: var(--s5); min-height: 100%; width: max-content; padding-right: var(--s7); }
+.kb-empty { color: var(--ink-faint); padding: var(--s6); }
+.kb-col { width: 296px; flex: none; display: flex; flex-direction: column; max-height: 100%; border-radius: var(--r-lg); background: color-mix(in srgb, var(--sunken) 70%, var(--list-c)); box-shadow: inset 0 0 0 1px var(--hairline); }
+.kb-col.is-closed { width: 232px; }
+.kb-col-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s2); }
+.kb-col-title { flex: 1; margin: 0; min-width: 0; font-size: var(--fs-label); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+.kb-count { min-width: 22px; height: 20px; padding: 0 7px; display: inline-grid; place-items: center; border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: var(--fw-medium); color: var(--ink-soft); background: var(--hover); box-shadow: inset 0 0 0 1px var(--hairline); font-variant-numeric: tabular-nums; }
+.kb-count.over { color: var(--ink-on-accent); background: var(--status-4); box-shadow: none; }
+.kb-fold { width: 22px; height: 22px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--ink-faint); transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
+.kb-fold:hover { background: var(--hover); color: var(--ink); }
+.kb-col.is-closed .kb-fold { transform: rotate(-90deg); }
+.kb-cards { display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s2) var(--s2); min-height: 12px; overflow-y: auto; }
+.kb-card { position: relative; display: flex; gap: var(--s2); align-items: flex-start; padding: var(--s3); border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px var(--shadow-ambient); cursor: grab; transition: box-shadow var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); user-select: none; touch-action: none; }
+.kb-card:hover { box-shadow: 0 0 0 1px var(--hairline-strong), 0 2px 8px var(--shadow-ambient); }
+.kb-card:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
+.kb-card.is-done .kb-title { color: var(--ink-faint); text-decoration: line-through; text-decoration-color: var(--ink-ghost); }
+.kb-card.is-dragging { opacity: .35; }
+.kb-card-main { flex: 1; min-width: 0; }
+.kb-title { font-size: var(--fs-body); line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.kb-check { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-on-accent); box-shadow: inset 0 0 0 1.5px var(--ink-ghost); transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.kb-check:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.kb-check[aria-pressed="true"] { background: var(--status-3); box-shadow: none; }
+.kb-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s2); }
+.kb-chip { height: 18px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: var(--r-pill); font-size: var(--fs-micro); color: var(--tag-0); background: color-mix(in srgb, var(--tag-0) 12%, transparent); }
+.kb-chip.due { color: var(--ink-soft); background: var(--hover); font-variant-numeric: tabular-nums; }
+.kb-chip.due.late { color: var(--status-4); background: color-mix(in srgb, var(--status-4) 12%, transparent); }
+.kb-desc { margin: var(--s2) 0 0; padding: 0 0 0 var(--s4); color: var(--ink-faint); font-size: var(--fs-caption); }
+.kb-x { flex: none; width: 22px; height: 22px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--ink-faint); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.kb-card:hover .kb-x, .kb-card:focus-within .kb-x, .kb-x.show { opacity: 1; }
+.kb-x:hover { background: var(--hover); color: var(--ink); }
+.kb-add { display: flex; align-items: center; gap: var(--s2); height: 34px; margin: 0 var(--s2) var(--s2); padding: 0 var(--s3); border-radius: var(--r-md); color: var(--ink-faint); font-size: var(--fs-body); }
+.kb-add:hover { background: var(--hover); color: var(--ink); }
+.kb-newcol { width: 296px; flex: none; }
+.kb-newcol .kb-add { margin: 0; height: 40px; box-shadow: inset 0 0 0 1px var(--hairline); }
+.kb-input { width: 100%; height: 34px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1.5px var(--accent-line), 0 1px 2px var(--shadow-ambient); color: var(--ink); font-size: var(--fs-body); caret-color: var(--accent); }
+.kb-col-head .kb-input { height: 28px; flex: 1; }
+.kb-card .kb-input { height: 28px; }
+.kb-drop { height: 3px; margin: -1px var(--s1); border-radius: 2px; background: var(--accent); }
+.kb-ghost { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; opacity: .96; box-shadow: 0 12px 32px var(--shadow-key), 0 0 0 1px var(--hairline-strong); transform-origin: 0 0; cursor: grabbing; }
+.kb-foot { flex: none; height: 34px; display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s7); color: var(--ink-ghost); font-size: var(--fs-caption); }
+.kb-snack { color: var(--ink-soft); }
+.kb-link { color: var(--accent); margin-left: var(--s2); }
+.kb-menu { min-width: 180px; }
+html[data-motion="off"] .kb-card, html[data-motion="off"] .kb-fold { transition: none; }
+.kb-menu .menu-item.danger { color: var(--status-4); }

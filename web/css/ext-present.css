@@ -1,0 +1,40 @@
+/* Presentations extension. The slide is a fixed 1280×720 canvas scaled to the window. */
+.pr-overlay.ext-overlay { width: 100vw; height: 100vh; max-width: none; border-radius: 0; background: var(--paper-c); box-shadow: none; animation: fade var(--t-base) var(--ease); }
+.pr-overlay .ext-ov-head { display: none; }
+.ext-scrim:has(.pr-overlay) { padding: 0; background: var(--paper-c); z-index: 80; }
+.pr-root { position: relative; flex: 1; outline: none; background: var(--paper-c); color: var(--ink); }
+.pr-stage { position: absolute; inset: 0 0 3px 0; display: grid; place-items: center; overflow: hidden; }
+.pr-slides { width: 1280px; height: 720px; flex: none; transform: scale(var(--pr-scale, 1)); transform-origin: center; position: relative; }
+.pr-slide { position: absolute; inset: 0; width: 1280px; height: 720px; box-sizing: border-box; padding: 72px 96px; overflow: hidden; --preview-size: calc(30px * var(--pr-fit, 1)); font-size: calc(30px * var(--pr-fit, 1)); line-height: 1.5; max-width: none; background: var(--paper-c); }
+.pr-content { width: 100%; }
+.pr-slide h1 { font-size: 2.1em; margin: 0 0 .5em; } .pr-slide h2 { font-size: 1.6em; margin: 0 0 .5em; } .pr-slide h3 { font-size: 1.25em; }
+.pr-slide .pv-code-wrap, .pr-slide pre { font-size: .8em; }
+.pr-slide img { max-height: 480px; }
+.pr-root[data-layout="center"] .pr-slide { display: grid; align-content: center; text-align: center; }
+.pr-slide.enter { animation: pr-in 260ms var(--ease); }
+.pr-slide.enter[data-dir="prev"] { animation-name: pr-in-prev; }
+@keyframes pr-in { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes pr-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .pr-slide.enter { animation: none; } }
+.pr-bar { position: absolute; left: 0; right: 0; bottom: 3px; height: 40px; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s4); opacity: 0; transition: opacity var(--t-base) var(--ease); background: linear-gradient(transparent, color-mix(in srgb, var(--paper-c) 80%, transparent)); }
+.pr-root:hover .pr-bar, .pr-bar:focus-within { opacity: 1; }
+.pr-count { font-size: var(--fs-caption); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.pr-jump { font-size: var(--fs-caption); color: var(--accent); }
+.pr-gap { flex: 1; }
+.pr-btn { width: 28px; height: 28px; border-radius: var(--r-md); display: grid; place-items: center; color: var(--ink-soft); }
+.pr-btn:hover { background: var(--hover); color: var(--ink); }
+.pr-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--hairline); }
+.pr-progress i { display: block; height: 100%; background: var(--accent); transition: width var(--t-base) var(--ease); }
+.pr-grid { position: absolute; inset: 0; overflow: auto; padding: var(--s6); display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s5); align-content: start; background: var(--paper-c); }
+.pr-thumb { text-align: left; border-radius: var(--r-md); }
+.pr-thumb-frame { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-md); background: var(--paper-c); box-shadow: 0 0 0 1px var(--hairline-strong); }
+.pr-thumb.is-current .pr-thumb-frame, .pr-thumb:focus-visible .pr-thumb-frame { box-shadow: 0 0 0 2px var(--accent); }
+.pr-thumb-n { display: block; margin-top: var(--s1); font-size: var(--fs-caption); color: var(--ink-faint); }
+.pr-thumb-slide { position: absolute; left: 0; top: 0; transform: scale(.1875); transform-origin: 0 0; pointer-events: none; }
+.pr-print { display: none; }
+@media print {
+  @page { size: 1280px 720px; margin: 0; }
+  body > *:not(.pr-print) { display: none !important; }
+  .pr-print { display: block; }
+  .pr-print .pr-slide { position: relative; display: block; width: 1280px; height: 720px; break-after: page; page-break-after: always; overflow: hidden; color: #000; background: #fff; }
+}

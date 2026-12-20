@@ -36,7 +36,7 @@ fn continues_value(line: &str) -> bool {
 }
 
 impl Note {
-    fn front_get(&self, key: &str) -> Option<&str> {
+    pub(crate) fn front_get(&self, key: &str) -> Option<&str> {
         self.front.lines().find_map(|line| {
             let (k, v) = line.split_once(':')?;
             (k == key).then(|| v.trim())

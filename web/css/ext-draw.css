@@ -1,0 +1,32 @@
+/* Drawing extension: inline block + whiteboard editor. Tokens only. */
+.nd-block { position: relative; margin: var(--s3) 0; border-radius: var(--r-lg); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); padding: var(--s3); display: grid; place-items: center; min-height: 64px; }
+.nd-svg { width: 100%; max-height: 420px; height: auto; display: block; }
+.nd-empty { color: var(--ink-faint); font-size: var(--fs-caption); padding: var(--s5); }
+.nd-edit { position: absolute; top: var(--s2); right: var(--s2); height: 26px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--raised-glass); box-shadow: 0 0 0 1px var(--hairline-strong); color: var(--ink-soft); font-size: var(--fs-caption); opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.nd-block:hover .nd-edit, .nd-edit:focus-visible { opacity: 1; }
+.nd-edit:hover { color: var(--ink); }
+
+.nd-overlay .ext-ov-body { background: var(--paper-c); }
+.nd-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--sunken) 55%, transparent); }
+.nd-group { display: flex; align-items: center; gap: 2px; }
+.nd-sep { width: 1px; height: 20px; background: var(--hairline-strong); }
+.nd-btn { min-width: 28px; height: 28px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--r-md); color: var(--ink-soft); font-size: 13px; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.nd-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.nd-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.nd-btn:disabled { opacity: .35; }
+.nd-btn.color::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--sw); box-shadow: 0 0 0 1px var(--hairline-strong); }
+.nd-btn.color[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); background: transparent; }
+.nd-btn.width i { display: block; width: 16px; background: currentColor; border-radius: 2px; }
+.nd-btn.exp { font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.nd-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.nd-canvas { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; touch-action: none; user-select: none; }
+.nd-canvas.grid { background-image: radial-gradient(circle, var(--hairline-strong) 1px, transparent 1.2px); }
+.nd-sel { fill: none; stroke: var(--accent); pointer-events: none; }
+.nd-handle { fill: var(--paper-c); stroke: var(--accent); cursor: nwse-resize; }
+.nd-handle[data-handle="ne"], .nd-handle[data-handle="sw"] { cursor: nesw-resize; }
+.nd-marquee { fill: var(--accent-soft); stroke: var(--accent); pointer-events: none; }
+.nd-text-input { position: absolute; z-index: 2; min-width: 160px; padding: 0 4px; background: var(--raised); color: var(--ink); border-radius: 4px; box-shadow: 0 0 0 1.5px var(--accent-line); font-family: sans-serif; line-height: 1.3; transform: translateY(-2px); }
+.nd-foot { flex: none; height: 30px; display: flex; align-items: center; gap: var(--s4); padding: 0 var(--s4); border-top: 1px solid var(--hairline); color: var(--ink-ghost); font-size: var(--fs-caption); }
+.nd-hint { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nd-msg { color: var(--status-4); }
+.nd-zoom { font-variant-numeric: tabular-nums; color: var(--ink-faint); }

@@ -1,4 +1,5 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
+import { extSlashOptions } from "./ext-editor.js";
 import { EditorSelection, Prec } from "@codemirror/state";
 import { Decoration, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
 import * as commands from "@codemirror/commands";
@@ -415,7 +416,7 @@ export function powerComplete({ state, pos }) {
   }
   if (fence) return null;
   if (pos === line.to && /^\s*\/[\w ]*$/.test(before))
-    return { from: line.from + before.indexOf("/") + 1, options: slashOptions };
+    return { from: line.from + before.indexOf("/") + 1, options: [...slashOptions, ...extSlashOptions()] };
   if (/^\s*>\s*\[![a-z]*$/i.test(before)) return { from: line.from + before.indexOf("!") + 1, options: alerts };
   if (/(?:^|[^\w]):[\w+-]{2,}$/.test(before))
     return { from: line.from + before.lastIndexOf(":") + 1, options: emojiOptions };

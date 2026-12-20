@@ -1,0 +1,116 @@
+// Integration selftest for the extensions framework and the five extensions, driven through the real UI.
+import * as ext from "./extensions.js";
+import { selftestExtensions } from "./extensions.js";
+import { invoke } from "@tauri-apps/api/core";
+
+export async function extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ }) {
+  const origErr = console.error;
+  console.error = (...a) => { invoke("log", { msg: "console.error " + a.map((x) => x?.stack || x?.message || String(x)).join(" ") }); origErr(...a); };
+  await selftestExtensions(check);
+  (await import("./ext/kanban-model.js")).selftestBoard(check);
+  (await import("./ext/draw-model.js")).selftestDraw(check);
+  (await import("./ext/present.js")).selftestPresent(check);
+
+  const host = $("preview");
+  const md = ["Inline $a^2$ here.", "", "$$", "x = 1", "$$", "", "```mermaid", "graph LR", "  A --> B", "```", "", "```nib-draw", `[{"id":1,"k":"r","p":[[0,0],[100,60]],"c":0,"w":2}]`, "```"].join("\n");
+  editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: md } });
+  setMode("preview"); await sleep(1500);
+  check("ext on: math, mermaid and drawing render",
+    !!host.querySelector(".pv-math-inline .katex") && !!host.querySelector(".pv-mermaid svg") && !!host.querySelector(".nd-block svg rect, .nd-block svg path"));
+
+  await ext.setEnabled("mermaid", false); await ext.setEnabled("math", false); await ext.setEnabled("draw", false);
+  await sleep(500);
+  check("ext off: mermaid is a plain code block, $x$ stays literal, drawing is a code block",
+    !host.querySelector(".pv-mermaid") && !host.querySelector(".katex") && (host.textContent || "").includes("$a^2$")
+    && [...host.querySelectorAll("pre.pv-code code")].some((c) => c.textContent.includes("graph LR")) && !host.querySelector(".nd-block")
+    && [...host.querySelectorAll("pre.pv-code code")].some((c) => c.textContent.includes('"k":"r"')));
+  check("ext off: no commands, slash items or editor widgets remain", !ext.commands().some((c) => c.ext === "draw") && !ext.slashItems().some((s) => s.ext === "draw") && !ext.blockRenderer("nib-draw"));
+  await ext.setEnabled("mermaid", true); await ext.setEnabled("math", true); await ext.setEnabled("draw", true);
+  await sleep(1500);
+  check("ext back on: renders again without reload", !!host.querySelector(".pv-math-inline .katex") && !!host.querySelector(".pv-mermaid svg") && !!host.querySelector(".nd-block svg"));
+
+  // Settings page
+  openSettings(); setCat("extensions"); await sleep(250);
+  const rows = document.querySelectorAll(".ext-row");
+  check("settings has an Extensions page with a row per extension", rows.length === 5 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
+  document.querySelector('[data-ext-toggle="present"]').click(); await sleep(250);
+  check("settings toggle disables an extension and its toolbar button", !ext.isEnabled("present") && !ext.commands().some((c) => c.ext === "present") && !document.querySelector('[data-ext-btn="present"]'));
+  document.querySelector('[data-ext-toggle="present"]').click(); await sleep(400);
+  check("settings toggle enables it again", ext.isEnabled("present") && ext.commands().some((c) => c.ext === "present") && !!document.querySelector('[data-ext-btn="present"]'));
+  closeSettings();
+
+  // Drawing: editor widget, overlay editor, save through the note
+  setMode("source");
+  editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "# Draw\n\n```nib-draw\n[]\n```\n\nafter\n" } });
+  await sleep(700);
+  check("drawing shows an editor widget below its block", !!document.querySelector(".cm-ext-widget .nd-block"));
+  document.querySelector(".cm-ext-widget .nd-edit").click(); await sleep(800);
+  const ov = document.querySelector(".nd-overlay");
+  check("Edit drawing opens the whiteboard overlay", !!ov && !!ov.querySelector(".nd-canvas") && ov.querySelectorAll(".nd-btn.tool").length === 10);
+  if (ov) {
+    const cv = ov.querySelector(".nd-canvas"), r = cv.getBoundingClientRect();
+    const fire = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, button: 0, pointerId: 7, isPrimary: true }));
+    ov.querySelector('[data-tool="r"]').click(); fire("pointerdown", 100, 100); fire("pointermove", 200, 160); fire("pointerup", 200, 160);
+    ov.querySelector('[data-tool="e"]').click(); fire("pointerdown", 300, 100); fire("pointermove", 400, 160); fire("pointerup", 400, 160);
+    ov.querySelector('[data-tool="a"]').click(); fire("pointerdown", 150, 130); fire("pointermove", 350, 130); fire("pointerup", 350, 130);
+    await sleep(100);
+    check("whiteboard draws shapes and a bound arrow", cv.querySelectorAll("g[data-id]").length === 3);
+    ov.querySelector('[data-act="undo"]').click();
+    check("whiteboard undo removes the last element", cv.querySelectorAll("g[data-id]").length === 2);
+    ov.querySelector('[data-act="redo"]').click();
+    ov.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true }));
+    ov.querySelector(".btn.primary").click(); await sleep(500);
+    const doc = editor.getDoc();
+    const m = /```nib-draw\n([\s\S]*?)\n```/.exec(doc);
+    let parsed = null; try { parsed = JSON.parse(m?.[1] || "x"); } catch { /* checked below */ }
+    check("saving writes the scene into the note through the editor", !document.querySelector(".nd-overlay") && Array.isArray(parsed) && parsed.length === 3 && parsed.some((e) => e.k === "a" && e.start && e.end) && doc.endsWith("after\n"));
+  }
+
+  // Kanban: board view, card operations, and the file stays Markdown
+  const board = "---\nkanban: true\n---\n\n## Todo\n- [ ] One\n- [ ] Two\n\n## Done\n- [x] Three\n";
+  const created = await pluginHost.createNote({ folder: "", title: "Board test", body: board });
+  await openNote(created.id); await sleep(700);
+  check("kanban note opens as a board", !!document.querySelector(".kb") && document.querySelectorAll(".kb-col").length === 2 && document.querySelectorAll(".kb-card").length === 3 && !!document.querySelector("#btn-ext-view:not([hidden])"));
+  document.querySelector('.kb-col[data-ci="0"] [data-act="add"]').click();
+  const inp = document.querySelector(".kb-input"); inp.value = "Fresh"; inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(200);
+  check("adding a card edits only that column in the Markdown", editor.getDoc() === board.replace("- [ ] Two\n", "- [ ] Two\n- [ ] Fresh\n"));
+  document.querySelector('.kb-card[data-ci="0"][data-ki="0"] .kb-check').click(); await sleep(150);
+  check("checking a card rewrites one line", editor.getDoc().includes("- [x] One\n- [ ] Two"));
+  const c2 = document.querySelector('.kb-card[data-ci="0"][data-ki="1"]'); c2.focus();
+  c2.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true })); await sleep(150);
+  check("Alt+Arrow moves a card to the next column", (() => { const [t, d] = editor.getDoc().split("## Done"); return !t.includes("Two") && d.includes("- [ ] Two") && d.includes("- [x] Three"); })());
+  document.querySelector('.kb-card[data-ci="1"][data-ki="1"] [data-act="delete-card"]').click(); await sleep(150);
+  const afterDel = editor.getDoc();
+  check("deleting a card removes its line", !afterDel.includes("Two") && afterDel.includes("Three") && afterDel.includes("One"));
+  document.querySelector(".kb-snack [data-act=undo]").click(); await sleep(250);
+  check("undo restores the deleted card", editor.getDoc().includes("- [ ] Two"));
+  await ext.setEnabled("kanban", false); await sleep(300);
+  check("kanban off: board and button are gone, note shows as Markdown", !document.querySelector(".kb") && !!$("scroller") && !$("scroller").hidden && !document.querySelector("#btn-ext-view:not([hidden])"));
+  await ext.setEnabled("kanban", true); await sleep(500);
+  check("kanban on again: board returns", !!document.querySelector(".kb"));
+  document.querySelector("#btn-ext-view").click(); await sleep(200);
+  check("board toggle button switches to the plain note", !document.querySelector(".kb") && !$("scroller").hidden);
+  document.querySelector("#btn-ext-view").click(); await sleep(200);
+  check("board toggle button switches back", !!document.querySelector(".kb"));
+
+  // Presentations
+  const slidesNote = await pluginHost.createNote({ folder: "", title: "Slides test", body: "# First\n\nHello $x$\n\n---\n\n## Second\n\n- a\n- b\n\n---\n\nThird" });
+  await openNote(slidesNote.id); await sleep(500);
+  ext.commands().find((c) => c.id === "present:present").run(); await sleep(900);
+  const pr = document.querySelector(".pr-overlay");
+  check("present opens a full-screen overlay with the first slide", !!pr && pr.querySelector(".pr-count")?.textContent === "1 / 3" && !!pr.querySelector(".pr-slide h1"));
+  const press = (k, o2 = {}) => pr.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o2 }));
+  press("ArrowRight"); await sleep(500);
+  check("arrow key moves to the next slide", pr.querySelector(".pr-count").textContent === "2 / 3" && !!pr.querySelector(".pr-slide h2"));
+  press("End"); press("1"); press("Enter"); await sleep(400);
+  check("End, then number + Enter jumps", pr.querySelector(".pr-count").textContent === "1 / 3");
+  press("o"); await sleep(400);
+  check("O opens the overview grid with a thumbnail per slide", !pr.querySelector(".pr-grid").hidden && pr.querySelectorAll(".pr-thumb").length === 3);
+  press("Escape"); await sleep(200);
+  check("Esc closes the overview first", pr.querySelector(".pr-grid").hidden && !!document.querySelector(".pr-overlay"));
+  press("Escape"); await sleep(200);
+  check("Esc leaves the presentation", !document.querySelector(".pr-overlay"));
+
+  await openNote(S.current);
+}

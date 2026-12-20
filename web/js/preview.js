@@ -39,7 +39,7 @@ function stripFront(md) {
   return md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 }
 
-export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet }) {
+export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false }) {
   let timer = 0;
   let token = 0;
   const power = attachPreviewPower(host, { fetchGithubSnippet });
@@ -60,23 +60,25 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
     html += renderFootnotesHtml(ctx, (s) => marked.parseInline(s));
     endParse();
     host.innerHTML = html;
-    hydrateImages(host, md);
+    const pending = hydrateImages(host, md, staticView);
     for (const h of host.querySelectorAll("h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
     for (const a of host.querySelectorAll("a")) a.title ||= a.dataset.wiki || a.dataset.url || "";
     for (const a of host.querySelectorAll("a.wikilink")) if (hasNote && !hasNote(a.dataset.wiki)) a.classList.add("missing");
     for (const li of host.querySelectorAll("li > input[type=checkbox]")) li.parentElement.classList.add("task");
     for (const c of host.querySelectorAll("pre.pv-code code")) {
       const text = c.textContent;
-      highlightInto(c, text, c.dataset.lang).catch(() => {});
+      pending.push(highlightInto(c, text, c.dataset.lang).catch(() => {}));
     }
-    power.enhance(ctx, mine);
+    return Promise.all([...pending, power.enhance(ctx, mine)]);
   }
 
   return {
     /** Debounced while typing; immediate with `now`. */
     set(md, now = false) {
       clearTimeout(timer);
-      if (now) render(md); else timer = setTimeout(() => render(md), 120);
+      if (now) return render(md);
+      timer = setTimeout(() => render(md), 120);
+      return undefined;
     },
     find: power.find,
     closeLightbox: power.closeLightbox,
