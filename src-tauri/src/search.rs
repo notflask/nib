@@ -49,7 +49,7 @@ fn parse(q: &str) -> Vec<Term> {
     for c in q.trim().chars() {
         match c {
             '"' => {
-                if !quoted && word.is_empty() {
+                if !quoted && (word.is_empty() || word == "-") {
                     word.push_str("any:")
                 }
                 quoted = !quoted
@@ -134,6 +134,10 @@ fn evaluate(id: usize, n: &Note, terms: &[Term]) -> Option<Hit> {
             "status" => {
                 ["no status", "active", "on hold", "completed", "dropped"].get(d.status as usize)
                     == Some(&v)
+                    || matches!(
+                        (d.status, v),
+                        (0, "none") | (2, "hold" | "on-hold") | (3, "done")
+                    )
                     || v.parse::<i32>() == Ok(d.status)
             }
             "tag" => d.tags.iter().any(|tag| tag == v),
@@ -173,9 +177,11 @@ fn evaluate(id: usize, n: &Note, terms: &[Term]) -> Option<Hit> {
             h.score += weight
         }
     }
-    if let Some(&(i, _)) = h.body.iter().min() {
+    if let Some(&(i, last)) = h.body.iter().min() {
         let start = n.body.floor_char_boundary(i.saturating_sub(36));
-        let end = n.body.ceil_char_boundary((i + 200).min(n.body.len()));
+        let end = n
+            .body
+            .ceil_char_boundary((i + 200).max(last).min(n.body.len()));
         let snippet = &n.body[start..end];
         h.body.retain_mut(|r| {
             if r.1 > end {
@@ -232,6 +238,26 @@ mod tests {
         std::fs::write(&v.notes[0].path, "external text").unwrap();
         v.rescan(None);
         assert_eq!(ranked(&v.notes, "external text -tag:rust").len(), 1);
+    }
+    #[test]
+    fn scope_and_recency() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(dir.path()).unwrap();
+        v.create_titled("", "Plan A").unwrap();
+        v.create_titled("", "Plan B").unwrap();
+        v.notes[1].modified = std::time::UNIX_EPOCH;
+        assert_eq!(ranked(&v.notes, "plan")[0].id, 0);
+        v.notes[0].modified = std::time::UNIX_EPOCH;
+        v.notes[1].modified = std::time::SystemTime::now();
+        assert_eq!(ranked(&v.notes, "plan")[0].id, 1);
+        v.change_folder(None, Some("My Book")).unwrap();
+        v.move_to(0, "My Book").unwrap();
+        v.set_status(0, 2).unwrap();
+        assert_eq!(
+            ranked(&v.notes, r#"book:"My Book" status:on-hold title:plan"#).len(),
+            1
+        );
+        assert!(ranked(&v.notes, "book:My").is_empty());
     }
     #[test]
     #[ignore = "timing"]
