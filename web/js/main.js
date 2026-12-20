@@ -35,6 +35,7 @@ import { editTheme } from "./theme-editor.js";
 import { custom, THEMES, themeVars, applyTheme } from "./themes.js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { EXTRA_CATS, EXTRA_ROWS } from "./settings-rows.js";
 import * as plg from "./plugins.js";
 import * as ext from "./extensions.js";
@@ -125,8 +126,19 @@ const scheme = matchMedia("(prefers-color-scheme: dark)");
 const isMac = /Mac/i.test(navigator.platform);
 
 let themeDraft;
+const SCALES = { standard: 1, dense: 0.92, compact: 0.84 };
+let appliedScale = 1;
+/** Whole-app scaling through the webview zoom: every size, popup and editor coordinate stays consistent. */
+function applyScale(mode) {
+  const z = SCALES[mode] || 1;
+  if (z === appliedScale) return;
+  appliedScale = z;
+  document.documentElement.dataset.scale = mode;
+  getCurrentWebview().setZoom(z).catch(() => { appliedScale = 1; });
+}
 function applyAppearance() {
   const cfg = settings.get();
+  applyScale(cfg.uiScale);
   const themed = applyTheme(cfg.theme, document.documentElement, themeDraft);
   const a = themed ? (themeDraft || THEMES[cfg.theme]).base : cfg.appearance;
   const t = a === "auto" ? (scheme.matches ? "dark" : "light") : a;
@@ -2700,7 +2712,7 @@ async function boot() {
       renderNav(); renderList();
       $("meta").hidden = !cur.showMeta;
     }
-    if ("appearance" in changed || "theme" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
+    if ("appearance" in changed || "theme" in changed || "uiScale" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     if (settingsOpen() && !PREF.sliding) renderSettings();

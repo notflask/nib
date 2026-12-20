@@ -1078,5 +1078,10 @@ export default {
   "ext-plot.exports": "Kopieren- und Speichern-Knöpfe",
   "ext-plot.readout": "Cursor-Koordinaten",
   "ui.interface_1qwqfvk": "Oberfläche",
-  "ui.vaults_sync_1er14tp": "Vaults & Sync"
+  "ui.vaults_sync_1er14tp": "Vaults & Sync",
+  "ui.display_1x2wncv": "Anzeige",
+  "ui.interface_scale_1hve17c": "Oberflächengröße",
+  "ui.dense_3galdo": "Dicht",
+  "ui.standard_1faua66": "Standard",
+  "ui.scales_the_whole_app_compact_fits_the_mo_i3wnip": "Skaliert die ganze App. Kompakt passt am meisten auf den Bildschirm."
 };

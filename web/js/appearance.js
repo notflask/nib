@@ -6,6 +6,8 @@ const toggle = (key, label, glyph) => ({ key, label, glyph, type: "switch", init
 const select = (key, label, options, glyph, type = "dd") => ({ key, label, options, glyph, type, initial: options[0][0] });
 
 export const appearanceRows = [
+  { section: N("Display") },
+  { ...select("uiScale", N("Interface scale"), [["compact", N("Compact")], ["dense", N("Dense")], ["standard", N("Standard")]], "sliders", "seg"), initial: "standard", hint: N("Scales the whole app. Compact fits the most on screen.") },
   { section: N("Sidebar") },
   toggle("showTemplates", N("Templates"), "template"),
   toggle("showPinned", N("Pinned"), "pin"),

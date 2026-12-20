@@ -20,6 +20,7 @@
     "core:window:allow-unmaximize",
     "core:window:allow-is-maximized",
     "core:window:allow-set-title",
+    "core:webview:allow-set-webview-zoom",
     "core:window:allow-close"
   ]
 }

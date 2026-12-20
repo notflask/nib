@@ -1092,5 +1092,10 @@ export default {
   "ext-plot.exports": "Кнопки копирования и сохранения",
   "ext-plot.readout": "Координаты курсора",
   "ui.interface_1qwqfvk": "Интерфейс",
-  "ui.vaults_sync_1er14tp": "Хранилища и синхронизация"
+  "ui.vaults_sync_1er14tp": "Хранилища и синхронизация",
+  "ui.display_1x2wncv": "Экран",
+  "ui.interface_scale_1hve17c": "Масштаб интерфейса",
+  "ui.dense_3galdo": "Плотный",
+  "ui.standard_1faua66": "Стандартный",
+  "ui.scales_the_whole_app_compact_fits_the_mo_i3wnip": "Масштабирует всё приложение. Компактный вмещает больше всего на экране."
 };
