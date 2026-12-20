@@ -13,3 +13,6 @@
 .draft footer { display: flex; align-items: center; gap: var(--s2); }
 .draft output { flex: 1; }
 .draft button { padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--accent-soft); }
+.tag-options { width: min(280px, 90vw); z-index: 65; }
+.tag-options .menu-item { overflow-wrap: anywhere; }
+.tag-options [aria-selected="true"] { background: var(--accent-soft); color: var(--accent); }

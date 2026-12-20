@@ -1,3 +1,4 @@
+import { fuzzyMatch } from "./search-ui.js";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -60,6 +61,7 @@ export function chip() {
 export function edge(from, row, y) {
   if (!from || !row || parent(from) !== parent(row.dataset.nav.slice(3))) return "";
   const rect = row.getBoundingClientRect();
+  if (y < rect.top || y > rect.bottom) return "";
   const fraction = (y - rect.top) / rect.height;
   return fraction < .3 ? "before" : fraction > .7 ? "after" : "";
 }
@@ -111,7 +113,7 @@ export function bookItems(folder) {
   ].filter(Boolean);
 }
 
-function draft() {
+export function draft() {
   const { nav, current, notes } = host.state;
   const folder = nav.startsWith("nb:") ? nav.slice(3) : notes[current]?.folder ?? workspace;
   const query = new URLSearchParams({ generation, folder: includesFolder(folder) ? folder : workspace });
@@ -120,7 +122,6 @@ function draft() {
 
 export function commands() {
   return [
-    { id: "new-window", title: TEXT.draft, icon: "compose", run: draft },
     workspace && { id: "workspace-exit", title: TEXT.exit, icon: "folder", run: () => scope("") },
     ...host.state.folders.filter(f => f !== workspace).map(f => ({
       id: "workspace:" + f, title: TEXT.enter + " · " + f, icon: "notebook", run: () => scope(f),
@@ -138,10 +139,7 @@ export function wire(options) {
     host.menu(b, [copy(TEXT.tag, b.dataset.tag ?? b.dataset.nav.slice(4))]);
   });
   window.addEventListener("keydown", e => {
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "n") {
-      e.preventDefault(); e.stopImmediatePropagation();
-      if (!e.repeat) draft();
-    } else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+    if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
       const b = e.target.closest("#nav [data-nav], #rows .row, [data-tag]");
       if (b) { e.preventDefault(); b.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }
     }
@@ -196,4 +194,124 @@ export async function editDraft() {
   });
   await win.onCloseRequested(e => { e.preventDefault(); return finish(); });
   title.focus();
+  if (params.has("test") && (await invoke("flags")).selftest) {
+    title.value = "Organize draft test";
+    body.value = "Secondary window";
+    await win.close();
+  }
+}
+
+let popup;
+export function hideTags() {
+  popup?.remove();
+  popup = null;
+}
+
+function matches(tags, query) {
+  const best = [];
+  let exact = false;
+  for (const {tag, count} of tags) {
+    const {ok, score} = fuzzyMatch(tag, query);
+    if (!ok) continue;
+    if (tag.toLowerCase() === query.toLowerCase()) exact = true;
+    const i = best.findIndex(row => row.score < score);
+    if (i < 0 && best.length === 6) continue;
+    best.splice(i < 0 ? best.length : i, 0, {tag, count, score});
+    if (best.length > 6) best.pop();
+  }
+  if (!exact) best.push({tag: query});
+  return best;
+}
+
+export function suggest(input, tags, mine) {
+  const available = tags.filter(t => !mine.includes(t.tag));
+  let rows, selected;
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", "tag-options");
+  function close() {
+    hideTags();
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  function select(index) {
+    selected = (index + rows.length) % rows.length;
+    Array.from(popup.children).forEach((el,i) => el.setAttribute("aria-selected", i === selected));
+    input.setAttribute("aria-activedescendant", popup.children[selected].id);
+    popup.children[selected].scrollIntoView({block:"nearest"});
+  }
+  function accept(index) {
+    input.value = rows[index].tag;
+    close();
+    input.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
+  }
+  input.onblur = close;
+  input.oninput = () => {
+    close();
+    const q = input.value.trim().replace(/^#/, "");
+    if (!q || /[\s,]/.test(q) || mine.includes(q)) return;
+    rows = matches(available, q);
+    popup = document.createElement("div");
+    popup.className = "menu tag-options";
+    popup.id = "tag-options";
+    popup.setAttribute("role","listbox");
+    popup.setAttribute("aria-label",TEXT.suggestions);
+    rows.forEach(({tag,count},i) => {
+      const row = document.createElement("div");
+      row.id = "tag-option-" + i;
+      row.setAttribute("role","option");
+      row.className = "menu-item";
+      row.textContent = count ? tag + " · " + count : TEXT.create + " “" + tag + "”";
+      row.onmousedown = e => { e.preventDefault(); e.stopPropagation(); accept(i); };
+      popup.append(row);
+    });
+    // Keep menu clicks inside its outside-click guard.
+    const r = input.getBoundingClientRect();
+    document.body.append(popup);
+    popup.style.left = Math.max(8, Math.min(r.left, innerWidth - popup.offsetWidth - 8)) + "px";
+    popup.style.top = (r.bottom + popup.offsetHeight < innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - popup.offsetHeight - 4)) + "px";
+    input.setAttribute("aria-expanded","true");
+    select(0);
+  };
+  input.onkeydown = e => {
+    if (!popup || e.isComposing || e.shiftKey || !["ArrowDown","ArrowUp","Escape","Enter","Tab"].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === "Escape") close();
+    else if (e.key.startsWith("Arrow")) select(selected + (e.key === "ArrowDown" ? 1 : -1));
+    else accept(selected);
+  };
+  close();
+}
+
+export async function selftest(check) {
+  const { folders } = host.state;
+  const [a,b] = folders.filter(f => !parent(f));
+  const original = [...ranks.keys()];
+  if (a && b) {
+    reorder(b,a,"before");
+    await load(folders);
+    check("sibling order persisted", rank(b) < rank(a));
+    await scope(a);
+    check("workspace sidebar", !!document.querySelector(".workspace-exit") &&
+      [...document.querySelectorAll('#nav [data-nav^="nb:"]')].every(el => under(el.dataset.nav.slice(3), a)));
+    await scope("");
+    await persist(original);
+    folders.sort(host.compare);
+    host.render();
+  }
+  check("MCP id and note URI", noteItems(0).length === 2 && generation > 0);
+  const input = document.createElement("input");
+  document.body.append(input);
+  suggest(input, [{tag:"notebook",count:3}], []);
+  input.value = "ntbk";
+  input.oninput();
+  check("fuzzy tag count and creation", popup.children.length === 2 && popup.firstChild.textContent.includes("3"));
+  input.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab"}));
+  check("Tab accepts tag", input.value === "notebook" && !popup);
+  input.remove();
+  const query = new URLSearchParams({generation, folder:a || "", test:"1"});
+  await invoke("open_draft",{title:TEXT.draft,query:query.toString()});
+  const found = () => host.state.notes.some(n => n.title === "Organize draft test" && n.folder === (a || ""));
+  for (let i=0; i<80 && !found(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  check("secondary draft created and main refreshed", found());
 }

@@ -420,6 +420,7 @@ function renderChrome() {
 
 function renderMeta(m) {
   const tags = m.tags.map((t) => `<span class="pill" data-tag="${esc(t)}" style="--hue:var(--tag-${tagHue(t)})">${esc(t)}<span class="x" data-untag="${esc(t)}">${icon("close", 10)}</span></span>`).join("");
+  org.hideTags();
   $("meta").hidden = !settings.get().showMeta;
   $("meta").innerHTML = `
     <button class="meta-btn" id="folder-btn">${icon(notebookIcon(m.folder) || "notebook", 16)}<span>${esc(folderLabel(m.folder))}</span>${icon("chevronDown", 12)}</button>
@@ -433,6 +434,7 @@ let menuOff = null;
 let menuClosed = null;
 let menuAnchor = null;
 function closeMenu() {
+  org.hideTags();
   document.getElementById("menu")?.remove();
   menuOff?.();
   menuOff = null;
@@ -471,7 +473,7 @@ function showMenu(anchor, items, opts = {}) {
     if (e.key === "Escape") { closeMenu(); e.stopPropagation(); }
     if (e.key === "Enter" && e.target.matches("input")) { const v = e.target.value.trim(); const it = items[e.target.dataset.i]; if (v) { closeMenu(); it.onSubmit(v); } }
   });
-  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
   (m.querySelector("input") || m.querySelector(".checked") || m.querySelector(".menu-item"))?.focus({ preventScroll: true });
@@ -500,7 +502,7 @@ function openIconPicker(anchor, folder) {
     const cm = byId(S.current);
     if (cm) renderMeta(cm);
   });
-  const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+  const outside = (e) => { if (!m.contains(e.target) && !e.target.closest(".tag-options")) closeMenu(); };
   const armed = setTimeout(() => document.addEventListener("mousedown", outside, true));
   menuOff = () => { clearTimeout(armed); document.removeEventListener("mousedown", outside, true); };
 }
@@ -1385,7 +1387,8 @@ const ACTIONS = [
   { id: "paletteAlt", label: "Command palette (alternate)", keys: "Mod+P", always: true, run: () => P.open ? closePalette() : openPalette() },
   { id: "quick", label: "Quick note switcher", keys: "Mod+Shift+O", run: () => openPalette(q => paletteItems(q, true), "Switch note…") },
   { id: "global", label: "Search all notes", keys: "Mod+Shift+F", run: () => { pickNav("all"); searchList(); } },
-  { id: "book", label: "New notebook", keys: "Mod+Shift+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
+  { id: "new-window", label: org.TEXT.draft, keys: "Mod+Shift+N", run: org.draft },
+  { id: "book", label: "New notebook", keys: "Mod+Alt+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
   { id: "list", label: "Toggle note list", keys: "Mod+Shift+L", run: toggleList },
   { id: "task", label: "Toggle task checkbox", keys: "Mod+Shift+X", run: toggleTask },
   { id: "pin", label: "Toggle pin", keys: "Mod+Shift+P", run: togglePin },
@@ -2215,6 +2218,9 @@ function wire() {
       pickNav("tag:" + e.target.closest("[data-tag]").dataset.tag);
     }
   });
+  $("meta").addEventListener("focusin", e => {
+    if (e.target.id === "tag-input") org.suggest(e.target, vaultTags(), byId(S.current)?.tags || []);
+  });
   $("meta").addEventListener("keydown", async (e) => {
     if (e.target.id !== "tag-input") return;
     const m = byId(S.current);
@@ -2419,8 +2425,7 @@ async function tagMenu(anchor = "btn-tags") {
     if (S.current !== m.id) return;
     renderMeta(byId(m.id)); renderNav(); renderList(); tagMenu(anchor);
   };
-  const used = new Map();
-  for (const n of S.notes) if (!n.trashed) for (const t of n.tags) used.set(t, (used.get(t) || 0) + 1);
+  const used = new Map(vaultTags().map(t => [t.tag, t.count]));
   const mine = byId(m.id).tags;
   const sugg = [...used].filter(([t]) => !mine.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 8);
   const dot = (t) => `<span class="dot" style="--hue:var(--tag-${tagHue(t)})"></span>`;
@@ -2429,6 +2434,7 @@ async function tagMenu(anchor = "btn-tags") {
     ...(mine.length ? [{ head: "On this note" }, ...mine.map((t) => ({ label: t, icon: dot(t), checked: true, run: () => set(mine.filter((x) => x !== t)) }))] : []),
     ...(sugg.length ? [{ head: "In your vault" }, ...sugg.map(([t]) => ({ label: t, icon: dot(t), run: () => set([...mine, t]) }))] : []),
   ], { align: "right", width: 220 });
+  org.suggest($("menu").querySelector("input"), vaultTags(), mine);
 }
 
 const onboarding = createOnboarding({
@@ -3253,6 +3259,7 @@ async function selftest() {
   }
   closeSettings(); settings.set({ vim: false, vimNavigation: false }); await sleep(600);
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
+  await org.selftest(check);
   await log("DONE");
 }
 
