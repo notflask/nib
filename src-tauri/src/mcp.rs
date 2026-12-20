@@ -1220,9 +1220,12 @@ mod tests {
             .unwrap()
             .contains(&"x".repeat(40000)));
         s.token = random().unwrap();
-        assert!(proxy(connect(s.port).unwrap(), &s, &mut sid, "{}")
-            .unwrap_err()
-            .contains("401"));
+        // the server may close right after sending 401, so a reset on the client side also counts as a refusal
+        let refused = proxy(connect(s.port).unwrap(), &s, &mut sid, "{}").unwrap_err();
+        assert!(
+            refused.contains("401") || refused.to_lowercase().contains("reset") || refused.to_lowercase().contains("broken pipe"),
+            "unexpected: {refused}"
+        );
         thread.join().unwrap()
     }
 }
