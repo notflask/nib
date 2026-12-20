@@ -59,12 +59,23 @@ export const DEFAULTS = Object.freeze({
   smoothCursor: true,      // animated caret and selection
   activeLine: true,        // highlight the caret line
   spellcheck: true,
+  tabSize: 2,              // 2 | 4 | 8 spaces per tab
+  indentWithTabs: false,   // insert literal tabs instead of spaces
+  autoPair: true,          // close brackets, quotes and Markdown pairs
+  continueLists: true,     // Enter continues lists and task items
+  pasteUrlAsLink: true,    // pasting a URL over selected text creates a link
+  cursorStyle: "line",     // block | line | underline
+  cursorBlink: "smooth",   // smooth | classic | off
+  scrollPastEnd: true,     // extra space after the last line
+  editorWidth: "full",     // full | readable
+  previewWidth: 760,       // px, max width of rendered preview
+  previewCodeNumbers: false, // line numbers in preview code blocks
   glass: 55,               // % see-through when transparency is on
   transparency: true,      // translucent window, macOS style
   animations: true,
 });
 
-export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], glass: [10, 85] };
+export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85] };
 const KEY = "settings.v1";
 
 function clamp(v, [lo, hi]) { return Math.min(hi, Math.max(lo, v)); }
@@ -93,6 +104,21 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("smoothCursor", (v) => typeof v === "boolean");
   pick("activeLine", (v) => typeof v === "boolean");
   pick("spellcheck", (v) => typeof v === "boolean");
+  // Segmented controls pass dataset strings, so coerce numeric tab sizes before checking.
+  if (typeof input.tabSize === "number" || typeof input.tabSize === "string") {
+    const ts = Number(input.tabSize);
+    if ([2, 4, 8].includes(ts)) o.tabSize = ts;
+  }
+  pick("indentWithTabs", (v) => typeof v === "boolean");
+  pick("autoPair", (v) => typeof v === "boolean");
+  pick("continueLists", (v) => typeof v === "boolean");
+  pick("pasteUrlAsLink", (v) => typeof v === "boolean");
+  pick("cursorStyle", (v) => ["block", "line", "underline"].includes(v));
+  pick("cursorBlink", (v) => ["smooth", "classic", "off"].includes(v));
+  pick("scrollPastEnd", (v) => typeof v === "boolean");
+  pick("editorWidth", (v) => ["full", "readable"].includes(v));
+  if (Number.isFinite(input.previewWidth)) o.previewWidth = Math.round(clamp(input.previewWidth, RANGE.previewWidth) / 20) * 20;
+  pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
   if (Number.isFinite(input.fontSize)) o.fontSize = Math.round(clamp(input.fontSize, RANGE.fontSize));
@@ -159,7 +185,15 @@ export function applyCss(s = state, root = document.documentElement) {
   set("--ligatures", s.ligatures ? "normal" : "none");
   set("--liga-feat", s.ligatures ? '"calt" 1, "liga" 1' : '"calt" 0, "liga" 0');
   root.dataset.codeTheme = s.codeTheme;
-  root.dataset.smooth = s.smoothCursor ? "on" : "off";
+  root.dataset.cursor = s.cursorStyle;
+  root.dataset.cursorBlink = s.cursorBlink;
+  // Keep data-smooth="on" driving the smooth caret CSS, gated by cursorBlink === "smooth".
+  root.dataset.smooth = s.smoothCursor && s.cursorBlink === "smooth" ? "on" : "off";
+  root.dataset.scrollPastEnd = s.scrollPastEnd ? "on" : "off";
+  root.dataset.editorWidth = s.editorWidth;
+  set("--editor-max", s.editorWidth === "readable" ? "760px" : "none");
+  set("--preview-max", s.previewWidth + "px");
+  root.dataset.previewCodeNumbers = s.previewCodeNumbers ? "on" : "off";
   root.dataset.glass = s.transparency ? "on" : "off";
   // layered glass like Inkdrop: sidebar most see-through, list in between, editor mostly solid
   set("--a-paper", Math.round(100 - s.glass * 0.3) + "%");

@@ -1,14 +1,14 @@
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
-import { Compartment, EditorSelection, EditorState, StateEffect } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, LanguageDescription, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
-import { autocompletion } from "@codemirror/autocomplete";
+import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
 
@@ -214,11 +214,23 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
   const vimSlot = new Compartment();
   const lineSlot = new Compartment();
   const spellSlot = new Compartment();
+  const tabSlot = new Compartment();
+  const pairSlot = new Compartment();
+  const listSlot = new Compartment();
+  const pasteSlot = new Compartment();
   let cfg = settings;
+
+  // Disable built-in keymap and URL paste so each can be toggled live via its own compartment.
+  const mdSupport = markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages, addKeymap: false, pasteURLAsLink: false });
+  const mdCloseBrackets = mdSupport.language.data.of({ closeBrackets: { brackets: ["(", "[", "{", "'", '"', "`", "*", "_"] } });
 
   const modeExt = () => [syntaxHighlighting(sourceStyle), inlineCodePills(), EditorView.editorAttributes.of({ class: "cm-source" })];
   const codeExt = [syntaxHighlighting(codeStyle), autoCode()];
   const spellAttrs = (on) => EditorView.contentAttributes.of({ spellcheck: on ? "true" : "false", autocorrect: "off", autocapitalize: "off" });
+  const tabExt = (c) => [EditorState.tabSize.of(c.tabSize), indentUnit.of(c.indentWithTabs ? "\t" : " ".repeat(c.tabSize))];
+  const pairExt = (on) => (on ? [closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
+  const listExt = (on) => (on ? Prec.high(keymap.of(markdownKeymap)) : []);
+  const pasteExt = (on) => (on ? pasteURLAsLink : []);
   const hint = () => {
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
@@ -254,7 +266,11 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
     vimSlot.of(cfg.vim ? vim() : []),
     numSlot.of(numbers(cfg.lineNumbers)),
     wrapSlot.of(cfg.wordWrap ? EditorView.lineWrapping : []),
-    markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages }),
+    tabSlot.of(tabExt(cfg)),
+    mdSupport,
+    pairSlot.of(pairExt(cfg.autoPair)),
+    listSlot.of(listExt(cfg.continueLists)),
+    pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
     codeExt,
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
@@ -314,6 +330,10 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, titles, 
       if (prev.vim !== next.vim) effects.push(vimSlot.reconfigure(next.vim ? vim() : []));
       if (prev.activeLine !== next.activeLine) effects.push(lineSlot.reconfigure(next.activeLine ? highlightActiveLine() : []));
       if (prev.spellcheck !== next.spellcheck) effects.push(spellSlot.reconfigure(spellAttrs(next.spellcheck)));
+      if (prev.tabSize !== next.tabSize || prev.indentWithTabs !== next.indentWithTabs) effects.push(tabSlot.reconfigure(tabExt(next)));
+      if (prev.autoPair !== next.autoPair) effects.push(pairSlot.reconfigure(pairExt(next.autoPair)));
+      if (prev.continueLists !== next.continueLists) effects.push(listSlot.reconfigure(listExt(next.continueLists)));
+      if (prev.pasteUrlAsLink !== next.pasteUrlAsLink) effects.push(pasteSlot.reconfigure(pasteExt(next.pasteUrlAsLink)));
       if (effects.length) view.dispatch({ effects });
       if (prev.vim !== next.vim) { vimCm = null; attachVim(); }
       view.requestMeasure();
