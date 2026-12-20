@@ -26,6 +26,8 @@ pub struct Config {
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
     #[serde(default)]
+    nonce: String,
+    #[serde(default)]
     clients: HashMap<String, String>,
     token: String,
     port: u16,
@@ -52,8 +54,9 @@ impl Settings {
         let file = path()?;
         if !file.try_exists().map_err(err)? {
             let s = Self {
+                nonce: random()?,
                 clients: HashMap::new(),
-            token: random()?,
+                token: random()?,
                 port: 47615,
                 config: Config::default(),
             };
@@ -100,8 +103,13 @@ fn now() -> u64 {
 const MASTER: &str = "unnamed agent";
 
 fn identity(s: &Settings, auth: &str) -> Option<String> {
-    if authorized(auth, &s.token) { return Some(MASTER.into()); }
-    s.clients.iter().find(|(_, token)| authorized(auth, token)).map(|(id,_)| id.clone())
+    if authorized(auth, &s.token) {
+        return Some(MASTER.into());
+    }
+    s.clients
+        .iter()
+        .find(|(_, token)| authorized(auth, token))
+        .map(|(id, _)| id.clone())
 }
 
 fn tools() -> V {
@@ -398,8 +406,10 @@ fn handle(
         let method = r["method"].as_str().unwrap_or_default();
         let at = now();
         let agent = ua.to_string();
-        if let Some((owner,last)) = l.sessions.get_mut(session) {
-            if owner == &agent { *last = at; }
+        if let Some((owner, last)) = l.sessions.get_mut(session) {
+            if owner == &agent {
+                *last = at;
+            }
         }
         if method == "initialize" {
             let Ok(key) = random() else {
@@ -585,6 +595,38 @@ fn request(
         agent,
     ))
 }
+// Binary preface on the same socket as the subsequent HTTP request.
+// Bind proofs to this listener so another port cannot serve as an oracle.
+fn proof(s: &Settings, challenge: &[u8]) -> Result<[u8; 32]> {
+    use hmac::{Hmac, KeyInit, Mac};
+    if s.nonce.len() != 32 {
+        return Err("Missing server nonce".into());
+    }
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(s.nonce.as_bytes()).map_err(err)?;
+    mac.update(&s.port.to_be_bytes());
+    mac.update(challenge);
+    Ok(mac.finalize().into_bytes().into())
+}
+
+fn verified(s: &Settings) -> Result<TcpStream> {
+    use subtle::ConstantTimeEq;
+    let mut stream = connect(s.port).map_err(err)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(err)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(err)?;
+    let challenge = format!("\0{}", random()?);
+    stream.write_all(challenge.as_bytes()).map_err(err)?;
+    let mut response = [0; 32];
+    stream.read_exact(&mut response).map_err(err)?;
+    if !bool::from(response.ct_eq(&proof(s, challenge.as_bytes())?)) {
+        return Err("Unverified listener".into());
+    }
+    Ok(stream)
+}
+
 fn serve(
     state: &Server,
     app_state: &App,
@@ -601,6 +643,17 @@ fn serve(
         .as_ref()
         .map_err(Clone::clone)?
         .clone();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .map_err(err)?;
+    let mut marker = [0];
+    if stream.peek(&mut marker).map_err(err)? == 1 && marker[0] == 0 {
+        let mut challenge = [0; 33];
+        stream.read_exact(&mut challenge).map_err(err)?;
+        stream
+            .write_all(&proof(&settings, &challenge)?)
+            .map_err(err)?;
+    }
     let (data, sid, ua) = match request(&mut stream, &settings) {
         Ok(r) => r,
         Err(code) => {
@@ -639,11 +692,20 @@ fn serve(
         .unwrap_or_default();
     write!(stream,"HTTP/1.1 {status}\r\nConnection: close\r\n{session}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).map_err(err)
 }
-fn bind(s: &mut Settings) -> Result<TcpListener> {
-    let listener = TcpListener::bind(("127.0.0.1", s.port))
-        .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
-        .map_err(err)?;
+fn listen(s: &mut Settings) -> Result<TcpListener> {
+    let listener = match TcpListener::bind(("127.0.0.1", s.port)) {
+        Ok(listener) => listener,
+        Err(_) => {
+            s.token = random()?;
+            TcpListener::bind(("127.0.0.1", 0)).map_err(err)?
+        }
+    };
+    s.nonce = random()?;
     s.port = listener.local_addr().map_err(err)?.port();
+    Ok(listener)
+}
+fn bind(s: &mut Settings) -> Result<TcpListener> {
+    let listener = listen(s)?;
     s.save()?;
     Ok(listener)
 }
@@ -756,7 +818,7 @@ fn proxy(mut stream: TcpStream, s: &Settings, sid: &mut String, line: &str) -> R
         .set_read_timeout(Some(Duration::from_secs(30)))
         .map_err(err)?;
     write!(stream,"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {}\r\nMcp-Session-Id: {}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",s.port,s.token,sid,line.len(),line).map_err(err)?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream.take(8 * 1024 * 1024 + 1));
     let mut headers = reader.by_ref().lines();
     let status = headers
         .next()
@@ -778,6 +840,9 @@ fn proxy(mut stream: TcpStream, s: &Settings, sid: &mut String, line: &str) -> R
     }
     let mut body = String::new();
     reader.read_to_string(&mut body).map_err(err)?;
+    if reader.get_ref().limit() == 0 {
+        return Err("Response too large".into());
+    }
     Ok(body)
 }
 pub fn stdio() -> Result<()> {
@@ -804,11 +869,15 @@ pub fn stdio() -> Result<()> {
         }
         let mut s = Settings::load()?;
         if let Some(token) = std::env::var_os("NOTES_MCP_TOKEN") {
-            s.token = token.into_string().map_err(|_| "Invalid client credential")?;
-            if !s.clients.values().any(|t| t == &s.token) { return Err("Unknown client credential".into()); }
+            s.token = token
+                .into_string()
+                .map_err(|_| "Invalid client credential")?;
+            if !s.clients.values().any(|t| t == &s.token) {
+                return Err("Unknown client credential".into());
+            }
         }
         if vault.is_none() {
-            if let Ok(stream) = connect(s.port) {
+            if let Ok(stream) = verified(&s) {
                 let body = match proxy(stream, &s, &mut sid, &line) {
                     Ok(body) => body,
                     Err(message) => {
@@ -833,7 +902,11 @@ pub fn stdio() -> Result<()> {
         }
         if let Some(v) = &mut vault {
             v.rescan(None);
-            let agent = s.clients.iter().find(|(_, t)| *t == &s.token).map_or(MASTER, |(id,_)| id);
+            let agent = s
+                .clients
+                .iter()
+                .find(|(_, t)| *t == &s.token)
+                .map_or(MASTER, |(id, _)| id);
             let reply = handle(v, &s, &mut log, line.as_bytes(), &sid, agent);
             if let Some(key) = reply.session {
                 sid = key
@@ -964,7 +1037,9 @@ fn configure(file: &Path, change: Option<bool>, token: Option<&str>) -> Result<b
         };
         if install {
             let mut entry = json!({"command":exe,"args":["--mcp"]});
-            if let Some(token) = token { entry["env"] = json!({"NOTES_MCP_TOKEN":token}); }
+            if let Some(token) = token {
+                entry["env"] = json!({"NOTES_MCP_TOKEN":token});
+            }
             servers.insert("notes".into(), entry);
         } else {
             servers.remove("notes");
@@ -1030,6 +1105,7 @@ mod tests {
     fn settings() -> Settings {
         Settings {
             port: 0,
+            nonce: random().unwrap(),
             clients: HashMap::new(),
             token: random().unwrap(),
             config: Config::default(),
@@ -1047,14 +1123,25 @@ mod tests {
         s.clients.insert("cursor".into(), "secret".into());
         let agent = identity(&s, "Bearer secret").unwrap();
         assert_eq!(agent, "cursor");
-        s.config.agents.insert(agent.clone(), Permission { write:false });
+        s.config
+            .agents
+            .insert(agent.clone(), Permission { write: false });
         let dir = tempfile::tempdir().unwrap();
         let mut v = Vault::load(dir.path()).unwrap();
         let mut l = Log::default();
-        let init = rpc("initialize",json!({"clientInfo":{"name":"fake"}}));
-        let sid = handle(&mut v,&s,&mut l,init.as_bytes(),"",&agent).session.unwrap();
+        let init = rpc("initialize", json!({"clientInfo":{"name":"fake"}}));
+        let sid = handle(&mut v, &s, &mut l, init.as_bytes(), "", &agent)
+            .session
+            .unwrap();
         for session in ["", &sid] {
-            let r = handle(&mut v,&s,&mut l,call("create_note",json!({"title":"x"})).as_bytes(),session,&agent);
+            let r = handle(
+                &mut v,
+                &s,
+                &mut l,
+                call("create_note", json!({"title":"x"})).as_bytes(),
+                session,
+                &agent,
+            );
             assert_eq!(r.body.unwrap()["result"]["isError"], true);
         }
         assert!(l.seen.contains_key("cursor"));
@@ -1066,7 +1153,14 @@ mod tests {
         let mut v = Vault::load(dir.path()).unwrap();
         v.create("").unwrap();
         let request = call("trash_note", json!({"id":old}));
-        let reply = handle(&mut v,&settings(),&mut Log::default(),request.as_bytes(),"","");
+        let reply = handle(
+            &mut v,
+            &settings(),
+            &mut Log::default(),
+            request.as_bytes(),
+            "",
+            "",
+        );
         assert!(reply.body.unwrap().to_string().contains("Vault changed"));
         assert!(!v.notes[0].trashed);
     }
@@ -1182,7 +1276,9 @@ mod tests {
                 1
             );
             configure(&file, Some(true), Some("private-client")).unwrap();
-            assert!(fs::read_to_string(&file).unwrap().contains("private-client"));
+            assert!(fs::read_to_string(&file)
+                .unwrap()
+                .contains("private-client"));
             assert!(!merge(&file, Some(false)).unwrap());
             let raw = fs::read_to_string(&file).unwrap();
             assert!(raw.contains("existing") && !raw.contains("--mcp"));
@@ -1219,6 +1315,39 @@ mod tests {
         }
     }
     #[test]
+    fn response_limit() {
+        let mut s = settings();
+        let listener = listen(&mut s).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0; 1024];
+            assert!(stream.read(&mut buf).unwrap() > 0);
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+            let _ = stream.write_all(&vec![b'x'; 8 * 1024 * 1024]);
+        });
+        let result = proxy(connect(s.port).unwrap(), &s, &mut String::new(), "{}");
+        assert_eq!(result.unwrap_err(), "Response too large");
+        server.join().unwrap();
+    }
+    #[test]
+    fn impostor_and_rebind() {
+        let mut s = settings();
+        let listener = listen(&mut s).unwrap();
+        let old = s.token.clone();
+        let thread = std::thread::spawn(move || {
+            let (mut fake, _) = listener.accept().unwrap();
+            let mut challenge = [0; 33];
+            fake.read_exact(&mut challenge).unwrap();
+            fake.write_all(&[0; 32]).unwrap();
+            assert_eq!(fake.read(&mut challenge).unwrap(), 0);
+            listener
+        });
+        assert!(verified(&s).is_err());
+        let _occupied = thread.join().unwrap();
+        let _real = listen(&mut s).unwrap();
+        assert_ne!(s.token, old);
+    }
+    #[test]
     fn loopback() {
         let dir = tempfile::tempdir().unwrap();
         let app = App {
@@ -1228,6 +1357,7 @@ mod tests {
         let mut s = settings();
         s.port = listener.local_addr().unwrap().port();
         let mut remote = settings();
+        remote.nonce = s.nonce.clone();
         remote.token = s.token.clone();
         remote.port = s.port;
         let id = app.vault.lock().unwrap().generation << 26;
@@ -1243,7 +1373,7 @@ mod tests {
             }
         });
         let mut sid = String::new();
-        let mut send = |line: String| proxy(connect(s.port).unwrap(), &s, &mut sid, &line);
+        let mut send = |line: String| proxy(verified(&s).unwrap(), &s, &mut sid, &line);
         assert!(send(rpc(
             "initialize",
             json!({"clientInfo":{"name":"codex-cli"}})
@@ -1266,9 +1396,11 @@ mod tests {
             .contains(&"x".repeat(40000)));
         s.token = random().unwrap();
         // the server may close right after sending 401, so a reset on the client side also counts as a refusal
-        let refused = proxy(connect(s.port).unwrap(), &s, &mut sid, "{}").unwrap_err();
+        let refused = proxy(verified(&s).unwrap(), &s, &mut sid, "{}").unwrap_err();
         assert!(
-            refused.contains("401") || refused.to_lowercase().contains("reset") || refused.to_lowercase().contains("broken pipe"),
+            refused.contains("401")
+                || refused.to_lowercase().contains("reset")
+                || refused.to_lowercase().contains("broken pipe"),
             "unexpected: {refused}"
         );
         thread.join().unwrap()
