@@ -27,6 +27,9 @@ import { appearanceDefaults, appearanceRows, sorts, directions } from "./appeara
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
+import { multiCursorSelftest } from "./editor-cursors.js";
+import { setSlashHost } from "./slash.js";
+import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
 import { selftestTray } from "./tray-view.js";
@@ -1563,7 +1566,7 @@ const actionKeys = id => {
   return action ? keysOf(action) : "";
 };
 const hotHint = id => prettyKeys(actionKeys(id)).join(isMac ? "" : "+");
-const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"]];
+const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"], [N("Add cursor at click"), "Alt+click"], [N("Column selection"), "Alt+Shift+drag"], [N("Back to one cursor"), "Esc"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, N(f.group)]).concat([["custom", N("Other…"), "", N("Custom")]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -1668,7 +1671,7 @@ function controlFor(r, cur) {
     return `<span class="hk">${custom ? `<button class="icon-btn hk-reset" data-hk-reset="${r.id}" aria-label="${esc(tx("Reset {name} to default", { name: tx(a.label) }))}" title="${tx("Reset")}">${icon("restore", 15)}</button>` : ""}<button class="hk-btn${rec ? " rec" : ""}" data-hk="${r.id}" aria-label="${esc(tx("Change shortcut for {name}", { name: tx(a.label) }))}">${rec ? tx("Press keys…") : keysHtml(keysOf(a))}</button></span>`;
   }
   if (r.type === "hkreset") return `<button class="btn quiet" id="hk-reset-all">${tx("Restore…")}</button>`;
-  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
+  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p === "drag" ? tx("Drag") : p === "Alt" || p === "Shift" ? prettyKeys(p)[0] : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
   if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
   return "";
 }
@@ -1719,7 +1722,8 @@ function renderCats() {
   }).join("");
   const tabs = $("pref-tabs"), g = !searching && cur;
   tabs.hidden = !g;
-  tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
+  // the web build drops some pages of a group, so only the ones that exist get a tab
+  tabs.innerHTML = g ? g.cats.filter((id) => catOf(id)).map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
   reveal($("pref-cats").querySelector('[aria-selected="true"]'));
 }
 
@@ -2007,7 +2011,7 @@ function toggleTask() {
   if (S.current == null || byId(S.current)?.trashed) return;
   const view = editor.view;
   const line = view.state.doc.lineAt(view.state.selection.main.head);
-  const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
+  const match = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
   if (!match) return;
   const from = line.from + match[1].length + 1;
   view.dispatch({ changes: { from, to: from + 1, insert: match[2] === " " ? "x" : " " } });
@@ -2537,7 +2541,8 @@ function wire() {
         closeSettings(); e.preventDefault(); e.stopPropagation(); return;
       }
       if (P.open) { closePalette(); e.preventDefault(); return; }
-      if ($("app").classList.contains("focus")) { toggleFocus(); return; }
+      // with several cursors, Escape belongs to the editor first: it collapses them
+      if ($("app").classList.contains("focus") && !(editor?.view.hasFocus && editor.view.state.selection.ranges.length > 1)) { toggleFocus(); return; }
     }
     // In the palette's search field Ctrl-N/J/P/K move the selection, even where Ctrl is the shortcut key (Ctrl-K/Ctrl-P open the palette)
     if (P.open && e.target === $("palette-q") && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[njpk]$/i.test(e.key)) return;
@@ -2796,6 +2801,7 @@ async function boot() {
   });
   installLinks({editor, S, byId, showMenu, setState});
   initExtensions();
+  setSlashHost({ openTemplates });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -2936,6 +2942,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
@@ -3462,6 +3469,7 @@ async function selftest() {
   glide?.finish();
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
+  await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
