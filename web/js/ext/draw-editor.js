@@ -6,9 +6,8 @@ import { i18nObject, f, tx, txn } from "../i18n.js";
 
 export const TEXT = i18nObject("draw-editor", {
   title: "Drawing",
-  save: "Save drawing",
   cancel: "Cancel",
-  discard: "Unsaved changes. Press Esc again to discard.",
+  discard: "Too large to save. Close again to discard the last changes.",
   toolV: "Select", toolR: "Rectangle", toolE: "Ellipse", toolD: "Diamond", toolL: "Line", toolA: "Arrow", toolP: "Pen", toolT: "Text", toolX: "Eraser", toolH: "Hand",
   colors: ["Ink", "Accent", "Blue", "Green", "Amber", "Violet"],
   width: f("Stroke {0}"),
@@ -136,19 +135,17 @@ export function openDrawEditor(api, initial, onSave) {
   const menu = document.createElement("div");
   menu.className = "nd-menu nd-island"; menu.setAttribute("role", "menu"); menu.hidden = true;
   const item = (label, inner, extra = {}) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.className = "nd-menu-item"; b.innerHTML = `<span class="nd-menu-ic">${inner}</span><span>${label}</span>`; Object.assign(b.dataset, extra); return b; };
-  const saveItem = item(TEXT.save, icon("check", 16), { menu: "save" });
   const svgItem = item(TEXT.exportAs(TEXT.svg), icon("download", 16), { exp: "svg" });
   const pngItem = item(TEXT.exportAs(TEXT.png), icon("download", 16), { exp: "png" });
   const gridItem = item(TEXT.grid, G.grid, { menu: "grid" });
   const closeItem = item(TEXT.close, icon("close", 16), { menu: "close" });
-  menu.append(saveItem, svgItem, pngItem, gridItem, sep(), closeItem);
+  menu.append(svgItem, pngItem, gridItem, sep(), closeItem);
   topLeft.append(menuBtn, menu);
   const propsBtn = btn("props-btn", TEXT.styles, G.palette);
   topLeft.append(propsBtn);
 
   const closeBtn = btn("close-btn", TEXT.close, icon("close", 18));
-  const save = Object.assign(document.createElement("button"), { type: "button", className: "btn primary nd-save", textContent: TEXT.save });
-  topRight.append(save, closeBtn);
+  topRight.append(closeBtn);
   const cancel = closeBtn;
   const exp = [svgItem, pngItem];
 
@@ -159,7 +156,8 @@ export function openDrawEditor(api, initial, onSave) {
   const snapV = (v) => (S.grid ? Math.round(v / GRID) * GRID : v);
   const say = (t) => { msg.textContent = t || ""; };
   const picked = () => S.els.filter((e) => S.sel.has(e.id));
-  const mark = () => { S.dirty = true; S.armed = false; say(""); };
+  let saveTimer = 0;
+  const mark = () => { S.dirty = true; S.armed = false; say(""); clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 700); };
 
   function snapshot() { S.undo.push(JSON.stringify(S.els)); if (S.undo.length > 100) S.undo.shift(); S.redo.length = 0; }
   function restore(json) { S.els = JSON.parse(json); S.sel = new Set([...S.sel].filter((id) => byId(id))); }
@@ -462,7 +460,7 @@ export function openDrawEditor(api, initial, onSave) {
     } else if (t.dataset.act) doAct(t.dataset.act);
   };
   for (const part of [bar, props, corner]) part.addEventListener("click", onToolbar);
-  const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute("aria-expanded", String(open)); if (open) saveItem.focus(); };
+  const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute("aria-expanded", String(open)); if (open) svgItem.focus(); };
   menuBtn.addEventListener("click", () => setMenu(menu.hidden));
   propsBtn.addEventListener("click", () => { const on = !o.body.classList.contains("show-props"); o.body.classList.toggle("show-props", on); propsBtn.setAttribute("aria-pressed", String(on)); });
   menu.addEventListener("click", async (e) => {
@@ -470,7 +468,6 @@ export function openDrawEditor(api, initial, onSave) {
     if (!b) return;
     setMenu(false);
     if (b.dataset.exp) await exportAs(b.dataset.exp);
-    else if (b.dataset.menu === "save") doSave();
     else if (b.dataset.menu === "grid") { S.grid = !S.grid; draw(); }
     else if (b.dataset.menu === "close") o.close();
     root.focus();
@@ -478,7 +475,7 @@ export function openDrawEditor(api, initial, onSave) {
   const outside = (e) => { if (!menu.hidden && !topLeft.contains(e.target)) setMenu(false); };
   document.addEventListener("pointerdown", outside, true);
   const chained = o.onClose;
-  o.onClose = () => { document.removeEventListener("pointerdown", outside, true); chained?.(); };
+  o.onClose = () => { document.removeEventListener("pointerdown", outside, true); clearTimeout(saveTimer); chained?.(); };
   o.el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); setMenu(false); menuBtn.focus(); } }, true);
 
   async function exportAs(kind) {
@@ -504,7 +501,7 @@ export function openDrawEditor(api, initial, onSave) {
   const TOOL_KEYS = new Set(Object.keys(tools()));
   o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag || !menu.hidden;
   o.beforeClose = () => {
-    if (!S.dirty || S.armed) return true;
+    if (doSave() || S.armed) return true; // only a drawing over the size limits can fail: the second Close discards it
     S.armed = true; say(TEXT.discard); return false;
   };
   o.el.addEventListener("keydown", (e) => {
@@ -533,13 +530,16 @@ export function openDrawEditor(api, initial, onSave) {
   });
   o.el.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; syncBar(); } });
 
+  /** Autosave: writes the scene into the note (through the editor, so note autosave and undo just work). */
   function doSave() {
+    clearTimeout(saveTimer);
+    if (!S.dirty) return true;
     const text = serializeScene(S.els);
-    if (!text) { say(TEXT.tooLarge); return; }
+    if (!text) { say(TEXT.tooLarge); return false; }
     S.dirty = false;
-    try { onSave(text); } finally { o.close({ silent: false }); }
+    onSave(text);
+    return true;
   }
-  save.addEventListener("click", doSave);
   cancel.addEventListener("click", () => o.close());
 
   // ── start ──

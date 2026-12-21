@@ -81,7 +81,9 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
     check("whiteboard undo removes the last element", cv.querySelectorAll("g[data-id]").length === 2);
     ov.querySelector('[data-act="redo"]').click();
     ov.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true }));
-    ov.querySelector(".btn.primary").click(); await sleep(500);
+    await sleep(1200); // autosave: the scene reaches the note while the whiteboard is still open
+    check("whiteboard autosaves into the note without a save button", !!document.querySelector(".nd-overlay") && !ov.querySelector(".btn.primary") && /```nib-draw\n\[/.test(editor.getDoc()));
+    ov.querySelector(".nd-btn.close-btn").click(); await sleep(500);
     const doc = editor.getDoc();
     const m = /```nib-draw\n([\s\S]*?)\n```/.exec(doc);
     let parsed = null; try { parsed = JSON.parse(m?.[1] || "x"); } catch { /* checked below */ }
