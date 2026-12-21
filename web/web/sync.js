@@ -2,6 +2,7 @@
 // handling, same deletion brake, same Drive layout `Nib/<vault name>`), so web and desktop stay interchangeable.
 import { md5 } from "./vault-core.js";
 import { component } from "./vault-core.js";
+import { keepAncestor, settle } from "./conflicts.js";
 
 const DEFAULTS = { api: "https://www.googleapis.com/drive/v3", upload: "https://www.googleapis.com/upload/drive/v3", token: "https://oauth2.googleapis.com/token" };
 const FOLDER = "application/vnd.google-apps.folder";
@@ -144,6 +145,9 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
   const brake = deletions > DELETE_FLOOR && deletions * 3 > tracked;
   if (brake) rep.warning = `${deletions} deletions were not applied because they would remove most of your notes. Check both sides, then sync again.`;
 
+  // conflict view: keep the common ancestor of every conflict, and afterwards the text of everything in step
+  for (const a of actions) if (a.kind === "conflict" && base[a.path]) keepAncestor(local.v, base[a.path].md5, a.file.md5);
+
   const taken = new Set(Object.keys(here));
   for (const a of actions) {
     try {
@@ -216,6 +220,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
       rep.errors.push(`${a.path}: ${e.message || e}`);
     }
   }
+  settle(local.v, base);
   return rep;
 }
 

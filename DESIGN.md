@@ -76,6 +76,9 @@ Settings → Appearance controls sidebar sections, counts, notebook icons, tag s
 
 The notebook tree includes empty directories. Parent counts include descendants. Search reveals matches inside folded branches. Drag a notebook or a note onto a notebook to move it. The notebook context menu also moves a notebook back to the top level. Renames and moves preserve note IDs and title-based links. Confirming deletion moves the tree to a unique slot under `.trash`, where notes can be restored individually with their original paths.
 
+## Conflicts
+A conflict is a second note: `Title (Drive conflict …).md` (sync) or `Title (conflict).md` (editor recovery). `web/js/conflicts-ui.js` shows a banner above the list and on the note, a `↑ n` chip for changes waiting to sync, and the merge view (`web/js/merge.js`): two columns, stacked on phones, word highlights, current / copy / both per difference. Sync keeps the last synced text of each note in `<vault>/.nib/merge-base/` (never uploaded) as the common ancestor. Applying writes the result to the original and moves both earlier versions to the Trash (`conflicts.rs`, `web/web/conflicts.js`).
+
 ## Editor geometry
 Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).
 

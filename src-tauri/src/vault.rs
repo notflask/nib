@@ -435,6 +435,19 @@ impl Vault {
             .collect()
     }
 
+    /// Lists a file another part of the app just wrote into the Trash (laid out as `.trash/<slot>/<folder>/<file>`).
+    pub(crate) fn adopt_trashed(&mut self, path: &Path) {
+        let trash = self.root.join(".trash");
+        let mut found = Vec::new();
+        if walk(&trash, &trash, &mut found).is_err() { return; }
+        if let Some(mut n) = found.into_iter().find(|n| n.path == path) {
+            n.trashed = true;
+            n.folder = n.folder.split_once('/').map_or_else(String::new, |(_, folder)| folder.into());
+            n.reindex();
+            self.notes.push(n);
+        }
+    }
+
     /// Move the file into `<vault>/.trash`. Reversible with `restore`.
     pub fn trash(&mut self, idx: usize) -> io::Result<()> {
         let dir = self.root.join(".trash");

@@ -8,6 +8,7 @@ import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
+import { readConflict, applyConflict, pendingChanges } from "./conflicts.js";
 
 const SESSION = "nib.session.v1";
 export const session = {
@@ -208,6 +209,11 @@ const handlers = {
   },
   config_read: () => V().readText(CONFIG),
   config_write: ({ json }) => { V().writeText(CONFIG, json); syncSoon(1500); },
+
+  // — conflict view
+  conflict_read: (a) => readConflict(V(), a),
+  conflict_apply: (a) => { applyConflict(V(), a); syncSoon(500); },
+  sync_pending: async () => (syncOn() ? pendingChanges(await (B.scanner?.v === V() ? B.scanner : (B.scanner = new LocalFiles(V()))).scan(), B.base) : []),
 
   // — images
   save_image: async (bytes) => {
