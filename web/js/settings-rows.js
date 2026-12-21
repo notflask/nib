@@ -24,6 +24,12 @@ export const EXTRA_ROWS = [
     type: "switch",
   },
 
+  { cat: "general", section: N("Calendar") },
+  { cat: "general", key: "calendarNote", label: N("Note for new entries"), hint: N("Where events and tasks you add in the calendar are written."), type: "input", placeholder: "Calendar" },
+  { cat: "general", key: "calendarDaily", label: N("Use the daily note instead"), hint: N("Write each entry into the daily note of its day."), type: "switch" },
+  { cat: "general", key: "calendarCreated", label: N("Show notes by creation date"), type: "switch" },
+  { cat: "general", key: "calendarWeekNumbers", label: N("Week numbers"), type: "switch" },
+
   { cat: "editor", section: N("Cursor") },
   {
     cat: "editor",

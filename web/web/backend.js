@@ -168,6 +168,7 @@ const sniff = (b) => {
 const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
 const layoutPath = ".nib/order.json";
+const scanned = new Map(); // body -> its calendar entries
 
 const handlers = {
   // — vault
@@ -177,6 +178,8 @@ const handlers = {
     return V().notes.map((n, i) => [n, i]).filter(([n]) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)).map(([, i]) => metaOf(i));
   },
   note_graph: () => V().linkEdges(),
+  calendar_scan: async () => (await import("../js/calendar/model.js")).scanNotes(V().notes, scanned),
+  calendar_export: ({ text }) => exporter.deliver([{ name: "calendar.ics", data: new TextEncoder().encode(text) }], "calendar"),
   read: ({ id }) => {
     const n = note(id);
     return {
