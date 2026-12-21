@@ -9,6 +9,7 @@ import { parseLatexMacros } from "../latex-macros.js";
 import { requestTypst, typstPdf } from "../typst/engine.js";
 import { parseScene, picture, PALETTE } from "../ext/draw-model.js";
 import { convert, assemble } from "./markdown.js";
+import { exportOptions } from "../extensions.js";
 import { prelude, front, PAPERS, SIZES } from "./style.js";
 
 export const TEXT = i18nObject("pdf-export", {
@@ -50,7 +51,7 @@ export async function collect({ id = null, folder = null }) {
   const metas = (await api.list()).filter((n) => !n.trashed && (id == null ? n.folder === folder || n.folder.startsWith(folder + "/") : n.id === id));
   metas.sort((a, b) => a.folder.localeCompare(b.folder) || a.title.localeCompare(b.title, undefined, { numeric: true }));
   const notes = [];
-  for (const m of metas) notes.push({ title: m.title, body: (await api.read(m.id)).body });
+  for (const m of metas) notes.push({ title: m.title, folder: m.folder, body: (await api.read(m.id)).body });
   return notes;
 }
 
@@ -132,6 +133,19 @@ export function openPdfExport(scope, { flush } = {}) {
     controls[key] = () => box.checked;
   }
 
+  // what extensions can add to the text (annotations): asked for every time, never remembered
+  const extras = exportOptions().map((x) => ({ x, boxes: x.options.map((opt) => {
+    const line = el(form, "label", "", "pdf-check");
+    const box = el(line, "input");
+    box.type = "checkbox";
+    el(line, "span", opt.label);
+    return [opt.key, box];
+  }) }));
+  const withExtras = (note) => extras.reduce((n, { x, boxes }) => {
+    const flags = Object.fromEntries(boxes.map(([k, box]) => [k, box.checked]));
+    return Object.values(flags).some(Boolean) ? { ...n, body: x.apply(n, flags) } : n;
+  }, note);
+
   const row = el(d, "div", "", "rev-row");
   const create = el(row, "button", TEXT.create, "rev-action pdf-create");
   const save = el(row, "button", TEXT.save, "rev-action pdf-save");
@@ -160,7 +174,7 @@ export function openPdfExport(scope, { flush } = {}) {
       const notes = await collect(scope);
       if (!notes.length) throw new Error(TEXT.empty);
       name = scope.folder?.split("/").pop() || notes[0].title;
-      const result = await buildPdf(notes, options, scope.folder?.split("/").pop());
+      const result = await buildPdf(notes.map(withExtras), options, scope.folder?.split("/").pop());
       if (mine !== stale || !d.open) return;
       made = result.pdf;
       out.replaceChildren();

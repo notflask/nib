@@ -7,6 +7,7 @@ import * as acct from "./account.js";
 import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
+import * as annotations from "./annotations.js";
 import * as pw from "./plugins-web.js";
 import { readConflict, applyConflict, pendingChanges } from "./conflicts.js";
 import * as replace from "./replace-web.js";
@@ -229,6 +230,11 @@ const handlers = {
   },
   config_read: () => V().readText(CONFIG),
   config_write: ({ json }) => { V().writeText(CONFIG, json); syncSoon(1500); },
+  annot_list: ({ since }) => annotations.list(V(), since),
+  annot_write: ({ item }) => { const saved = annotations.save(V(), item); syncSoon(1500); return saved; },
+  annot_save_html: async ({ name, html }) => {
+    return exporter.deliver([{ name: name.replace(/[\\/:*?"<>|]+/g, "-"), data: new TextEncoder().encode(html) }]);
+  },
 
   // — conflict view
   conflict_read: (a) => readConflict(V(), a),

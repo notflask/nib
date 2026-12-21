@@ -157,9 +157,10 @@ function disable(id) {
   for (const f of rec.bag.disposers.splice(0).reverse()) { try { f(); } catch (e) { console.error(e); } }
   rec.bag.commands.length = 0; rec.bag.buttons.length = 0; rec.bag.renderers.clear(); rec.bag.views.length = 0;
   rec.bag.slash.length = 0; rec.bag.syntaxes.length = 0; rec.bag.hooks.length = 0;
+  rec.bag.editor.length = 0; rec.bag.exports.length = 0;
 }
 
-const newBag = (id) => ({ id, buttons: [], commands: [], renderers: new Map(), views: [], slash: [], syntaxes: [], hooks: [], disposers: [], overlays: new Set() });
+const newBag = (id) => ({ id, buttons: [], commands: [], renderers: new Map(), views: [], slash: [], syntaxes: [], hooks: [], editor: [], exports: [], disposers: [], overlays: new Set() });
 const bags = () => [...live.values()].map((r) => r.bag);
 
 function makeApi(def, bag) {
@@ -177,6 +178,10 @@ function makeApi(def, bag) {
     /** A button in the note toolbar: { id, title, icon, run, when? } */
     registerToolbarButton: (b) => add(bag.buttons, { ...b, ext: def.id }),
     registerSlash: (s) => add(bag.slash, { ...s, ext: def.id }),
+    /** A CodeMirror extension for every note editor, present only while this extension is on. */
+    registerEditorExtension: (e) => add(bag.editor, e),
+    /** Opt-in additions to exported notes: { id, options: [{ key, label }], apply({ title, folder, body }, flags) -> body } */
+    registerExportOption: (o) => add(bag.exports, { ...o, ext: def.id }),
     /** Marked syntax: { level: "block"|"inline", start(src), tokenizer(src) -> {raw,...}, renderer(token, state) -> html } */
     registerSyntax: (s) => add(bag.syntaxes, { ...s, ext: def.id }),
     /** { afterRender(host, state, { isCurrent }) } called after each preview render. */
@@ -193,6 +198,8 @@ function makeApi(def, bag) {
     note: {
       id: () => host.noteId?.() ?? null,
       meta: () => host.noteMeta?.() ?? null,
+      /** Every note's metadata (id, title, folder, trashed). */
+      list: () => host.notes?.() ?? [],
       body: () => host.getBody?.() ?? "",
       /** Replace [from,to) through the normal editor transaction: autosave and undo just work. */
       replaceRange: (from, to, text) => host.replaceRange?.(from, to, text),
@@ -226,6 +233,8 @@ export const toolbarButtons = () => bags().flatMap((b) => b.buttons);
 export const slashItems = () => bags().flatMap((b) => b.slash);
 export const syntaxes = (level) => bags().flatMap((b) => b.syntaxes).filter((s) => s.level === level);
 export const previewHooks = () => bags().flatMap((b) => b.hooks);
+export const editorExtensions = () => bags().flatMap((b) => b.editor);
+export const exportOptions = () => bags().flatMap((b) => b.exports);
 export const noteViews = () => bags().flatMap((b) => b.views);
 
 export function blockRenderer(lang) {

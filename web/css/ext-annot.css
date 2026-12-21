@@ -1,0 +1,125 @@
+/* Annotations extension: highlights, the bubble over a selection, margin cards, popover, overview. Tokens only. */
+.annot-c0 { --hue: var(--tag-0); }
+.annot-c1 { --hue: var(--tag-1); }
+.annot-c2 { --hue: var(--tag-2); }
+.annot-c3 { --hue: var(--tag-3); }
+.annot-c4 { --hue: var(--tag-4); }
+
+/* highlights */
+.cm-annot { background: color-mix(in srgb, var(--hue) 24%, transparent); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hue) 60%, transparent); border-radius: 2px; cursor: pointer; }
+.cm-annot.active { background: color-mix(in srgb, var(--hue) 42%, transparent); box-shadow: inset 0 -2px 0 var(--hue); }
+.cm-annot.resolved { background: none; box-shadow: none; border-bottom: 1px dashed var(--hue); }
+::highlight(nib-annot-0) { background-color: color-mix(in srgb, var(--tag-0) 26%, transparent); }
+::highlight(nib-annot-1) { background-color: color-mix(in srgb, var(--tag-1) 26%, transparent); }
+::highlight(nib-annot-2) { background-color: color-mix(in srgb, var(--tag-2) 28%, transparent); }
+::highlight(nib-annot-3) { background-color: color-mix(in srgb, var(--tag-3) 26%, transparent); }
+::highlight(nib-annot-4) { background-color: color-mix(in srgb, var(--tag-4) 26%, transparent); }
+::highlight(nib-annot-active) { background-color: color-mix(in srgb, var(--accent) 36%, transparent); }
+
+/* one glass surface for every floating part */
+.annot-bubble, .annot-pop, .annot-overview, .annot-card {
+  background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur);
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 10px 30px var(--shadow-key), 0 2px 6px var(--shadow-ambient);
+  color: var(--ink); font-family: var(--font-ui); }
+
+/* bubble */
+.annot-bubble { position: fixed; z-index: 70; display: flex; align-items: center; gap: var(--s1); padding: var(--s1) var(--s2); border-radius: var(--r-pill); animation: pop-in var(--t-fast) var(--ease); }
+.annot-bubble.touch { left: 50%; transform: translateX(-50%); padding: var(--s2) var(--s3); animation: fade var(--t-base) var(--ease); }
+.annot-sep { width: 1px; align-self: stretch; margin: var(--s1) 2px; background: var(--hairline-strong); }
+.annot-dots { display: inline-flex; align-items: center; gap: 2px; }
+.annot-dot { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; }
+.annot-dot::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--hue); box-shadow: inset 0 0 0 1px var(--hairline); transition: transform var(--t-fast) var(--ease); }
+.annot-dot:hover::before { transform: scale(1.18); }
+.annot-dot[aria-pressed="true"]::before { box-shadow: 0 0 0 2px var(--paper-c), 0 0 0 4px var(--hue); }
+.annot-icon { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-md); color: var(--ink-soft); }
+.annot-icon svg { display: block; }
+.annot-icon:hover { background: var(--hover); color: var(--ink); }
+.annot-bubble .annot-icon { border-radius: 50%; color: var(--ink); }
+.annot-dot:focus-visible, .annot-icon:focus-visible, .annot-btn:focus-visible, .annot-seg button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.annot-bubble.touch .annot-dot, .annot-bubble.touch .annot-icon { width: 44px; height: 44px; }
+.annot-bubble.touch .annot-dot::before { width: 22px; height: 22px; }
+
+/* card */
+.annot-card { position: relative; box-sizing: border-box; border-radius: var(--r-lg); padding: var(--s2) var(--s3) var(--s3); font-size: var(--fs-caption); line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
+.annot-card::before { content: ""; position: absolute; left: 0; top: var(--s3); bottom: var(--s3); width: 3px; border-radius: 0 3px 3px 0; background: var(--hue); }
+.annot-card.active { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 70%, transparent), 0 14px 36px var(--shadow-key); }
+.annot-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.annot-card.resolved .annot-text, .annot-card.resolved .annot-quote { color: var(--ink-faint); }
+.annot-head { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.annot-who { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-weight: var(--fw-semibold); }
+.annot-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.annot-logo { display: inline-flex; flex: none; }
+.annot-time { color: var(--ink-faint); font-size: var(--fs-micro); white-space: nowrap; }
+.annot-space { flex: 1; }
+.annot-head .annot-icon, .annot-head .annot-dot { width: 26px; height: 26px; }
+.annot-head .annot-dot::before { width: 12px; height: 12px; }
+.annot-reply .annot-icon.quiet { opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.annot-reply:hover .annot-icon.quiet, .annot-reply:focus-within .annot-icon.quiet { opacity: 1; }
+@media (hover: none) { .annot-reply .annot-icon.quiet { opacity: 1; } }
+.annot-text { margin: 2px 0 0; white-space: pre-wrap; }
+.annot-reply { margin-top: var(--s2); padding-top: var(--s1); border-top: 1px solid var(--hairline); }
+.annot-quote { margin: var(--s1) 0; padding: 0 0 0 var(--s2); border-left: 2px solid color-mix(in srgb, var(--hue) 55%, transparent); color: var(--ink-soft); white-space: pre-wrap;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.annot-detached { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
+.annot-badge { padding: 1px 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--status-2) 18%, transparent); color: var(--status-2); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+.annot-hint { color: var(--ink-faint); font-size: var(--fs-micro); flex-basis: 100%; }
+.annot-input { display: block; box-sizing: border-box; width: 100%; min-height: 32px; margin-top: var(--s1); padding: 6px 10px; resize: none; border: 0; border-radius: var(--r-md);
+  background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink); font: inherit; line-height: 1.4; caret-color: var(--accent); }
+.annot-input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--focus-ring), 0 0 0 2px var(--accent-soft); }
+.annot-compose { display: flex; align-items: flex-end; gap: var(--s1); }
+.annot-compose .annot-input { flex: 1; min-width: 0; margin-top: var(--s2); }
+.annot-send { margin-bottom: 2px; }
+.annot-actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2); }
+.annot-btn { height: 28px; padding: 0 var(--s3); border-radius: var(--r-md); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--hairline-strong); font-size: var(--fs-caption); }
+.annot-btn:hover { background: var(--hover); color: var(--ink); }
+.annot-btn.primary { background: var(--accent); color: var(--ink-on-accent); box-shadow: none; }
+
+/* margin rail: cards beside their lines */
+.pane.annot-has-rail .column { padding-right: 320px; }
+.pane.annot-has-overview .column { padding-right: 364px; }
+.annot-rail { position: absolute; right: 0; bottom: 0; top: 0; width: 308px; overflow: hidden; z-index: 4; pointer-events: none; outline: none; }
+.annot-rail > * { pointer-events: auto; }
+.annot-rail .annot-card { position: absolute; top: 0; left: var(--s2); right: var(--s4); transition: transform var(--t-base) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.annot-rail .annot-card[hidden] { display: none; }
+.annot-rail .annot-card:not(.active) .annot-head .annot-icon, .annot-rail .annot-card:not(.active) .annot-head .annot-dot { display: none; }
+.annot-rail .annot-card:not(.active):hover .annot-head .annot-icon, .annot-rail .annot-card:not(.active):focus-within .annot-head .annot-icon { display: grid; }
+.annot-rail .annot-card:not(.active):hover .annot-time, .annot-rail .annot-card:not(.active):focus-within .annot-time { display: none; }
+.annot-gone { position: absolute; top: var(--s2); right: var(--s4); z-index: 2; background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); }
+
+/* popover, and the bottom sheet on phones */
+.annot-pop { position: fixed; z-index: 72; box-sizing: border-box; width: min(320px, calc(100vw - 16px)); max-height: min(60vh, 460px); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-xl); animation: pop-in var(--t-fast) var(--ease); outline: none; }
+.annot-pop .annot-card { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.annot-pop .annot-head { padding-right: 30px; }
+.annot-x { position: absolute; top: var(--s2); right: var(--s2); z-index: 1; }
+/* sheets cover running text: nearly opaque, whatever the blur does */
+.annot-pop.sheet, html[data-layout="narrow"] .annot-overview, .annot-bubble.touch { background: color-mix(in srgb, var(--raised) 95%, transparent); }
+.annot-pop.sheet { left: 0 !important; right: 0; width: auto; max-height: 62vh; border-radius: var(--r-xl) var(--r-xl) 0 0; padding: var(--s2) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom)); animation: annot-up var(--t-base) var(--ease); }
+
+/* overview */
+.annot-overview { position: absolute; z-index: 45; top: 68px; right: var(--s3); bottom: var(--s3); width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column; border-radius: var(--r-xl); overflow: hidden; animation: pop-in var(--t-base) var(--ease); outline: none; }
+.annot-ov-head { display: flex; align-items: center; gap: var(--s1); padding: var(--s3) var(--s3) var(--s2) var(--s4); }
+.annot-ov-head h2 { margin: 0; font-size: var(--fs-label); font-weight: var(--fw-semibold); }
+.annot-count { margin-left: 4px; color: var(--ink-faint); font-size: var(--fs-caption); }
+.annot-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); padding: 0 var(--s3) var(--s3) var(--s3); border-bottom: 1px solid var(--hairline); }
+.annot-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hairline); }
+.annot-seg button { height: 26px; padding: 0 var(--s3); border-radius: var(--r-md); color: var(--ink-soft); font-size: var(--fs-caption); }
+.annot-seg button[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
+.annot-filters .annot-dot { width: 24px; height: 24px; }
+.annot-filters .annot-dot::before { width: 12px; height: 12px; }
+.annot-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
+.annot-list .annot-card { flex: none; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); -webkit-backdrop-filter: none; backdrop-filter: none; cursor: pointer; }
+.annot-list .annot-card.active { box-shadow: inset 0 0 0 1px var(--hue); }
+.annot-from { color: var(--ink-faint); font-size: var(--fs-micro); }
+.annot-empty { margin: var(--s6) var(--s3); text-align: center; color: var(--ink-faint); font-size: var(--fs-caption); }
+
+@keyframes annot-up { from { opacity: 0; transform: translateY(24px); } }
+html[data-layout="narrow"] .annot-overview { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 68vh; z-index: 72; border-radius: var(--r-xl) var(--r-xl) 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: annot-up; }
+@media (pointer: coarse) {
+  .annot-icon, .annot-head .annot-icon, .annot-head .annot-dot { width: 36px; height: 36px; }
+  .annot-btn, .annot-seg button { height: 36px; }
+  html.web .annot-input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .annot-bubble, .annot-pop, .annot-overview, .annot-rail .annot-card { animation: none; transition: none; } }
+@media print { .annot-bubble, .annot-pop, .annot-overview, .annot-rail { display: none; } }
+/* the editor's floating formatting bar stays below the annotation panels */
+.pane:has(.annot-overview, .annot-rail) .scroller { position: relative; z-index: 0; isolation: isolate; }

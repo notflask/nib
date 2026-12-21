@@ -112,7 +112,7 @@ export function slashComplete({ state, pos }) {
     const rank = score(query, [o.label, o.detail || ""]);
     if (rank) options.push({ ...o, rank, apply: (view, c, from, to) => {
       // an extension inserts a block: give it a line of its own
-      if (state.sliceDoc(line.from, from - 1).trim()) { view.dispatch({ changes: { from: from - 1, insert: "\n" } }); from++; to++; }
+      if (!o.inline && state.sliceDoc(line.from, from - 1).trim()) { view.dispatch({ changes: { from: from - 1, insert: "\n" } }); from++; to++; }
       o.apply(view, c, from, to);
     } });
   }

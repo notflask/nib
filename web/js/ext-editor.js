@@ -1,8 +1,8 @@
 // Editor side of the extensions: block widgets below fenced blocks whose language an extension renders,
 // and the extra slash-menu items. All of it is data-driven from the registry, so nothing is left behind when an extension is off.
 import { EditorView, Decoration, WidgetType } from "@codemirror/view";
-import { StateEffect, StateField } from "@codemirror/state";
-import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems } from "./extensions.js";
+import { Compartment, StateEffect, StateField } from "@codemirror/state";
+import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems, editorExtensions } from "./extensions.js";
 
 export const refreshExtWidgets = StateEffect.define();
 
@@ -68,14 +68,16 @@ const field = StateField.define({
   provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
 
-export const extWidgets = () => field;
-export const refreshWidgets = (view) => view.dispatch({ effects: refreshExtWidgets.of(null) });
+const registered = new Compartment();   // whole CodeMirror extensions of the enabled extensions
+export const extWidgets = () => [field, registered.of(editorExtensions())];
+export const refreshWidgets = (view) => view.dispatch({ effects: [refreshExtWidgets.of(null), registered.reconfigure(editorExtensions())] });
 
 /** Slash-menu completions contributed by extensions. `insert` may contain ¦ for the caret; or `run(view, from, to)`. */
 export function extSlashOptions() {
   return slashItems().map((s) => ({
     label: s.label,
     detail: s.detail,
+    inline: s.inline,
     apply(view, _, from, to) {
       if (s.run) {
         view.dispatch({ changes: { from: from - 1, to, insert: "" } });

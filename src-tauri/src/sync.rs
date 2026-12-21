@@ -394,6 +394,9 @@ pub fn wanted(rel: &str) -> bool {
     if rel == CONFIG {
         return true;
     }
+    if crate::annot::is_path(rel) {
+        return true;
+    }
     let parts: Vec<&str> = rel.split('/').collect();
     if parts.iter().any(|p| p.is_empty() || !crate::paths::component(p) || *p == "." || *p == ".." || p.contains(['\\', ':', '\0'])) {
         return false;
@@ -546,6 +549,20 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     let theirs = remote.download(&file.id)?;
                     if md5_hex(&theirs) != file.md5 {
                         return Err(format!("{path}: download was corrupted"));
+                    }
+                    // Annotation records merge field by field: nothing is lost and no copy is needed.
+                    if crate::annot::is_path(path) {
+                        let ours = read_local(root, path).map_err(|e| format!("{path}: {e}"))?;
+                        if let Some(merged) = crate::annot::merge_bytes(&ours, &theirs) {
+                            if changed_since_scan(root, path, &local) {
+                                return Ok(());
+                            }
+                            write_local(root, path, &merged).map_err(|e| format!("{path}: {e}"))?;
+                            let f = remote.update(&file.id, &merged)?;
+                            base.insert(path.clone(), Base { md5: md5_hex(&merged), id: f.id });
+                            rep.uploaded += 1;
+                            return Ok(());
+                        }
                     }
                     let copy = conflict_name(path, now_ms, &|p| taken.contains(p) || local_path(root, p).exists());
                     write_local(root, &copy, &theirs).map_err(|e| format!("{copy}: {e}"))?;
@@ -1282,6 +1299,24 @@ mod tests {
         assert!(!base.contains_key("a.md") && base.contains_key("Work/b.md"));
         r.fail.clear();
         assert_eq!(run_cycle(&root(&d), &mut r, &mut base, 2).unwrap().uploaded, 1);
+    }
+
+    #[test]
+    fn annotations_from_both_sides_merge_without_a_copy() {
+        let (d, mut r, mut base) = setup();
+        let rel = ".nib/annotations/a-both.json";
+        std::fs::create_dir_all(root(&d).join(".nib/annotations")).unwrap();
+        std::fs::write(root(&d).join(rel), r#"{"id":"a-both","note":"a.md","quote":"alpha","replies":[]}"#).unwrap();
+        run_cycle(&root(&d), &mut r, &mut base, 1).unwrap();
+        let id = r.files[rel].0.clone();
+        std::fs::write(root(&d).join(rel), r#"{"id":"a-both","note":"a.md","quote":"alpha","replies":[{"id":"r1","text":"here","created":1,"edited":1}]}"#).unwrap();
+        r.update(&id, br#"{"id":"a-both","note":"a.md","quote":"alpha","replies":[{"id":"r2","text":"there","created":2,"edited":2}]}"#).unwrap();
+        let report = run_cycle(&root(&d), &mut r, &mut base, 2).unwrap();
+        assert_eq!(report.conflicts, 0);
+        let merged = std::fs::read_to_string(root(&d).join(rel)).unwrap();
+        assert!(merged.contains("here") && merged.contains("there"));
+        assert_eq!(r.files[rel].1, merged.as_bytes());
+        assert_eq!(std::fs::read_dir(root(&d).join(".nib/annotations")).unwrap().count(), 1);
     }
 
     #[test]

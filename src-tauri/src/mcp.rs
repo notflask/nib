@@ -194,6 +194,7 @@ fn tools() -> V {
         "Move an active note to recoverable trash.",
         "@",
     );
+    list.extend(crate::annot::tools());
     json!({"tools":list})
 }
 
@@ -360,6 +361,9 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     if matches!(name, "read_note" | "get_template") {
         return Ok(json!({"meta":meta(base_id + id,n),"body":n.body}));
     }
+    if crate::annot::handles(name) {
+        return crate::annot::mcp(&v.root, n, name, a, &e.agent);
+    }
     let old = n.clone();
     let result = match name {
         "create_note" => Ok(()),
@@ -474,10 +478,10 @@ fn handle(
                     return error(id, -32602, "Invalid tool or arguments");
                 }
                 let action = match name {
-                    "read_note" | "get_template" => "read",
+                    "read_note" | "get_template" | "list_annotations" => "read",
                     "search_notes" => "search",
                     "create_note" => "create",
-                    "append_to_note" | "replace_note_body" | "move_note" | "set_note_meta" => {
+                    "append_to_note" | "replace_note_body" | "move_note" | "set_note_meta" | "add_annotation" | "reply_annotation" | "resolve_annotation" => {
                         "write"
                     }
                     "trash_note" => "delete",
@@ -1312,7 +1316,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            13
+            13 + crate::annot::tools().len()
         );
         let create = call(
             "create_note",
@@ -1350,6 +1354,41 @@ mod tests {
         assert_eq!(l.entries[0].agent, "claude-code");
         assert_eq!(l.entries[0].note_id, Some(0));
         assert_eq!(l.entries[0].action, "write");
+    }
+    #[test]
+    fn annotation_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(dir.path()).unwrap();
+        v.create_with_content("Work", "Plan", "Ship the beta on Friday.\n", None).unwrap();
+        let mut s = settings();
+        let mut l = Log::default();
+        let note = std::fs::read(dir.path().join("Work/Plan.md")).unwrap();
+        let mut run = |s: &Settings, name: &str, args: V| {
+            let r = handle(&mut v, s, &mut l, call(name, args).as_bytes(), "", "claude-code").body.unwrap()["result"].clone();
+            (r["isError"] == true, r["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+        };
+        let (failed, text) = run(&s, "add_annotation", json!({"title":"Work/Plan","quote":"the beta","comment":"Which build?","color":"green"}));
+        assert!(!failed, "{text}");
+        let id = serde_json::from_str::<V>(&text).unwrap()["annotation"].as_str().unwrap().to_owned();
+        assert!(run(&s, "add_annotation", json!({"title":"Plan","quote":"not in it"})).0);
+        assert!(!run(&s, "reply_annotation", json!({"title":"Plan","annotation":id,"text":"The nightly."})).0);
+        assert!(!run(&s, "resolve_annotation", json!({"title":"Plan","annotation":id})).0);
+        let listed: V = serde_json::from_str(&run(&s, "list_annotations", json!({"title":"Plan"})).1).unwrap();
+        assert_eq!(listed[0]["author"], "claude-code");
+        assert_eq!(listed[0]["resolved"], true);
+        assert_eq!(listed[0]["in_note"], true);
+        assert_eq!(listed[0]["replies"][0]["text"], "The nightly.");
+        s.config.read_only = true;
+        for (name, args) in [
+            ("add_annotation", json!({"title":"Plan","quote":"Friday"})),
+            ("reply_annotation", json!({"title":"Plan","annotation":id,"text":"x"})),
+            ("resolve_annotation", json!({"title":"Plan","annotation":id,"resolved":false})),
+        ] {
+            let (failed, text) = run(&s, name, args);
+            assert!(failed && text.contains("denied"), "{name}: {text}");
+        }
+        assert!(!run(&s, "list_annotations", json!({"title":"Plan"})).0);
+        assert_eq!(std::fs::read(dir.path().join("Work/Plan.md")).unwrap(), note, "the note's text is never touched");
     }
     #[test]
     #[cfg(unix)]

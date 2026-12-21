@@ -1,0 +1,26 @@
+[
+  {
+    "name": "replies from both devices are kept, the later comment wins",
+    "a": { "id": "a-1111", "note": "n.md", "quote": "q", "comment": "new", "color": 1, "edited": 20, "replies": [{ "id": "r1", "text": "from a", "created": 1, "edited": 1 }] },
+    "b": { "id": "a-1111", "note": "n.md", "quote": "q", "comment": "old", "color": 3, "edited": 10, "replies": [{ "id": "r2", "text": "from b", "created": 2, "edited": 2 }] },
+    "want": { "id": "a-1111", "note": "n.md", "quote": "q", "comment": "new", "color": 1, "edited": 20, "replies": [{ "id": "r1", "text": "from a", "created": 1, "edited": 1 }, { "id": "r2", "text": "from b", "created": 2, "edited": 2 }] }
+  },
+  {
+    "name": "each group follows its own time",
+    "a": { "id": "a-2222", "note": "Old.md", "noteAt": 1, "resolved": true, "resolvedAt": 30, "quote": "q", "anchorAt": 1 },
+    "b": { "id": "a-2222", "note": "New.md", "noteAt": 9, "resolved": false, "resolvedAt": 2, "quote": "q edited", "anchorAt": 5 },
+    "want": { "id": "a-2222", "note": "New.md", "noteAt": 9, "resolved": true, "resolvedAt": 30, "quote": "q edited", "anchorAt": 5 }
+  },
+  {
+    "name": "a later delete wins over an edit, a later restore over the delete",
+    "a": { "id": "a-3333", "deleted": false, "deletedAt": 40, "comment": "kept", "edited": 3 },
+    "b": { "id": "a-3333", "deleted": true, "deletedAt": 25, "comment": "kept, then changed", "edited": 26 },
+    "want": { "id": "a-3333", "deleted": false, "deletedAt": 40, "comment": "kept, then changed", "edited": 26 }
+  },
+  {
+    "name": "a deleted reply stays deleted, unknown fields survive",
+    "a": { "id": "a-4444", "future": { "x": 1 }, "replies": [{ "id": "r1", "text": "t", "created": 1, "edited": 5, "deleted": true }] },
+    "b": { "id": "a-4444", "replies": [{ "id": "r1", "text": "t", "created": 1, "edited": 1 }] },
+    "want": { "id": "a-4444", "future": { "x": 1 }, "replies": [{ "id": "r1", "text": "t", "created": 1, "edited": 5, "deleted": true }] }
+  }
+]

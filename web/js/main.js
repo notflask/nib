@@ -2723,6 +2723,7 @@ function initExtensions() {
   ext.setHost({
     noteId: () => S.current,
     noteMeta: () => (S.current != null ? byId(S.current) : null),
+    notes: () => S.notes,
     getBody: () => editor.getDoc(),
     replaceRange: (f, t, s) => editor.replaceRange(f, t, s),
     cursor: () => (S.mode === "preview" ? null : editor.view.state.selection.main.head),

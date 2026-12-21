@@ -17,6 +17,8 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",
   drawName: "Drawing", drawDescription: "Sketch diagrams on a whiteboard stored inside the note.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
+  annotName: "Annotations", annotDescription: "Highlight passages and comment on them in the margin. Your note's text stays unchanged.",
+  annotMargin: "Comment cards in the margin",
   kanbanWidth: "Column width", kanbanDensity: "Card density", kanbanChips: "Show tags and due dates", kanbanDesc: "Show card descriptions",
   narrow: "Narrow", normal: "Normal", wide: "Wide", compact: "Compact", comfortable: "Comfortable",
   mermaidHeight: "Diagram height", mermaidLabel: "Show diagram label", hS: "Short", hM: "Medium", hL: "Tall", hAuto: "Unlimited",
@@ -124,6 +126,9 @@ export function defineBuiltinExtensions() {
     { key: "center", type: "switch", get label() { return EXT_TEXT.presentCenter; }, default: false },
     { key: "progress", type: "switch", get label() { return EXT_TEXT.presentProgress; }, default: true },
     { key: "count", type: "switch", get label() { return EXT_TEXT.presentCount; }, default: true },
+  ] });
+  def("annot", { icon: "comment", size: "≈ 40 KB", load: () => import("./ext/annot.js"), settings: [
+    sw("margin", "annotMargin", true),
   ] });
   applyExtConfig();
 }
