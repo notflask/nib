@@ -2793,6 +2793,15 @@ function initExtensions() {
     cursor: () => (S.mode === "preview" ? null : editor.view.state.selection.main.head),
     setBody: (text) => { const c = diffChange(editor.getDoc(), text); editor.replaceRange(c.from, c.to, c.insert); },
     insertAtCursor: (text, cursor) => { if (S.mode === "preview") setMode("source"); editor.insert(text, cursor); },
+    reveal: (pos) => {
+      if (S.mode === "preview") setMode("source");
+      if (pos != null) { editor.view.dispatch({ selection: { anchor: pos }, scrollIntoView: true }); editor.focus(); }
+    },
+    undo: () => editor.undo(),
+    redo: () => editor.redo(),
+    openWiki,
+    openUrl: openSafeUrl,
+    noteTitles: () => S.notes.filter((n) => !n.trashed).map((n) => n.title),
     onBodyChange: (fn) => { bodyListeners.add(fn); return () => bodyListeners.delete(fn); },
     settings: () => settings.get(),
     toast: pluginHost.toast,

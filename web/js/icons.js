@@ -73,6 +73,15 @@ const P = {
   diamond: "M12 4l8 8-8 8-8-8z",
   minus: "M5 12h14",
   pointer: "M6 4l12 7-5.5 1.5L10 18z",
+  table: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z M3.5 9.5h17 M3.5 14.5h17 M9.5 9.5v10",
+  filter: "M4 6.5h16 M7 12h10 M10 17.5h4",
+  layers: "M12 4l8.5 4.5L12 13 3.5 8.5z M3.5 12.5L12 17l8.5-4.5 M3.5 16L12 20.5l8.5-4.5",
+  sort: "M8 19V5 M4.5 8.5L8 5l3.5 3.5 M16 5v14 M12.5 15.5L16 19l3.5-3.5",
+  grip: "M9 6h.01 M9 12h.01 M9 18h.01 M15 6h.01 M15 12h.01 M15 18h.01",
+  eyeOff: "M4 4l16 16 M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.500 6.5 9.5 6.5a17 17 0 0 1-2.800 3.500 M6.200 7.200C3.800 9 2.5 12 2.5 12S6 18.500 12 18.500a9 9 0 0 0 3.800-.8 M10.200 10.200a2.500 2.500 0 0 0 3.600 3.600",
+  arrowUp: "M12 19V5.5 M6.500 11L12 5.5l5.5 5.5",
+  arrowDown: "M12 5v13.5 M6.500 13l5.5 5.5 5.5-5.5",
+  calendar: "M5.5 5.5h13a1.5 1.5 0 0 1 1.5 1.5v11.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5V7a1.5 1.5 0 0 1 1.500-1.500z M4 10h16 M8.5 3.5v4 M15.5 3.5v4",
   undo: "M9 8L5 12l4 4 M5 12h9a4.5 4.5 0 010 9h-3",
   download: "M12 4.5v10 M7.5 10.5L12 15l4.5-4.5 M5 19.5h14",
   share: "M12 15.5v-11 M7.5 8.5L12 4l4.5 4.5 M6 11.5H5.5a1 1 0 00-1 1v6a1 1 0 001 1h13a1 1 0 001-1v-6a1 1 0 00-1-1H18",
@@ -95,7 +104,7 @@ export function icon(name, size = 16) {
   if (name === "nib") {
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.35 3.1V11.35A1.75 1.75 0 1 0 12.65 11.35V3.1C14.45 6.05 17.4 9.55 18.65 12.45C18.98 13.2 18.85 14.02 18.32 14.74L15.62 18.55C15.35 18.92 14.95 19.15 14.48 19.15H9.52C9.05 19.15 8.65 18.92 8.38 18.55L5.68 14.74C5.15 14.02 5.02 13.2 5.35 12.45C6.6 9.55 9.55 6.05 11.35 3.1Z"/><rect x="8.4" y="20.3" width="7.2" height="1.8" rx="0.9"/></svg>`;
   }
-  const w = name === "more" ? 3.4 : size <= 16 ? 1.4 : 1.5;
+  const w = name === "more" ? 3.4 : name === "grip" ? 2.4 : size <= 16 ? 1.4 : 1.5;
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] ?? glyphPath(name) ?? ""}"/></svg>`;
 }
 

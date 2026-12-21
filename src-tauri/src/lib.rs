@@ -23,6 +23,7 @@ mod vaults;
 mod links;
 mod sync;
 mod conflicts;
+mod table;
 mod account;
 
 use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
