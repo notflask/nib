@@ -1713,7 +1713,8 @@ function renderCats() {
   }).join("");
   const tabs = $("pref-tabs"), g = !searching && cur;
   tabs.hidden = !g;
-  tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
+  // the web build drops some pages of a group, so only the ones that exist get a tab
+  tabs.innerHTML = g ? g.cats.filter((id) => catOf(id)).map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
   reveal($("pref-cats").querySelector('[aria-selected="true"]'));
 }
 
