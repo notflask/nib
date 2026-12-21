@@ -2,7 +2,8 @@
 // Run: node scripts/lang-check-test.mjs   (never talks to any other host)
 import assert from "node:assert/strict";
 import http from "node:http";
-import { Checker, analyze, annotate, allowed, fetchTransport, localRules, merge, parseMatches, parseServer, splitBlocks } from "../web/js/ext/lang-check-core.js";
+import { formulaSpans } from "../web/js/math-context.js";
+import { Checker, analyze, annotate, allowed, fetchTransport, localRules, maskFormulas, merge, parseMatches, parseServer, splitBlocks } from "../web/js/ext/lang-check-core.js";
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log("ok", name); };
@@ -59,7 +60,7 @@ await test("server address: https anywhere, http only for this computer", () => 
 
 await test("offsets stay right with umlauts, emoji and Markdown in front", async () => {
   const doc = "# Über 😀 Fehlr\n\n- [x] Ärger 👨‍👩‍👧 mit **grose** Sache und [Fehlr](https://x.example/Fehlr)\n> Zitat: 𝔘 Fehlr\n\n| Kopf | grose |\n|---|---|\n| 😀 | Fehlr |\n";
-  const { issues } = await check(doc, { language: "de-DE" });
+  const { issues } = await check(doc, { language: "de" });
   assert.deepEqual(issues.map((i) => doc.slice(i.from, i.to)), ["Fehlr", "grose", "Fehlr", "Fehlr", "grose", "Fehlr"]);
 });
 
@@ -72,11 +73,22 @@ await test("code, formulas, links, front matter, tags, wikilink targets, HTML an
     "- item", "", "  ```", "  Fehlr", "  ```", "", "> ```", "> Fehlr", "> ```", "", "Ende [[Fehlr|grose]] gut.",
   ].join("\n");
   seen.length = 0;
-  const { issues } = await check(doc, { language: "de-DE" });
+  const { issues } = await check(doc, { language: "de" });
   assert.deepEqual(issues.map((i) => doc.slice(i.from, i.to)), ["grose"]);   // only the alias of the last wikilink is prose
   for (const s of seen) assert.ok(!s.read.includes("Fehlr"), "server was asked to read: " + s.read);
   const code = seen.map((s) => s.full).join("\n");
   assert.ok(!/const|nib-draw|indented|title:/.test(code), "blocks that are not prose are not even sent");
+});
+
+await test("embeds, block references, block ids, superscripts and formulas are not prose", async () => {
+  const doc = "Text ![[Fehlr#Fehlr]] und ![[Fehlr^abc]] sowie [[Note^Fehlr]] gut. ^Fehlr\n\n> [!TIP] Hinweis\n> Ein Satz ^Fehlr\n\n^Fehlr\n\nx^Fehlr^ und H~Fehlr~O hier.\n\nMit $ Fehlr $ drin und\n$\n  Fehlr\n  Fehlr\n$\nfertig.\n\nNur $$\nFehlr\n$$ so.";
+  const spans = formulaSpans(doc, true);   // the same rules the editor uses (Typst allows `$ x $` and `$` blocks)
+  seen.length = 0;
+  const masked = maskFormulas(doc, spans);
+  assert.equal(masked.length, doc.length);
+  const { issues } = await check(masked, { language: "de" });
+  assert.deepEqual(issues, []);
+  for (const s of seen) assert.ok(!s.read.includes("Fehlr"), "server was asked to read: " + s.read);
 });
 
 await test("annotations rebuild the paragraph exactly", () => {
@@ -106,6 +118,16 @@ await test("language: per paragraph, guessed when clear, else left to the server
   assert.equal(seen.find((s) => s.form.get("language") === "auto").form.get("preferredVariants"), "de-DE,en-US");
 });
 
+await test("language variants: Austrian and British when chosen", async () => {
+  seen.length = 0;
+  const checker = new Checker({ send: fetchTransport });
+  checker.want(["Das ist nicht der Weg und ich bin hier.", "Xyz."], target, "auto", { de: "de-AT", en: "en-GB" });
+  while (checker.pending) await sleep(5);
+  assert.deepEqual(seen.map((x) => x.form.get("language")).sort(), ["auto", "de-AT"]);
+  assert.equal(seen.find((x) => x.form.get("language") === "auto").form.get("preferredVariants"), "de-AT,en-GB");
+  assert.ok(checker.get(target, "auto", "Xyz.", { de: "de-AT", en: "en-GB" }));
+});
+
 await test("nothing is sent without an address, with a refused address, or after switching off", async () => {
   seen.length = 0;
   const checker = new Checker({ send: () => assert.fail("must not send") });
@@ -116,17 +138,17 @@ await test("nothing is sent without an address, with a refused address, or after
   assert.equal(seen.length, 0);
   let calls = 0, aborted = false;
   const live = new Checker({ send: (u, b, signal) => { calls++; return new Promise(() => signal.addEventListener("abort", () => (aborted = true))); } });
-  live.want(["a", "b", "c", "d"].map((x) => x + " ".repeat(5000)), target, "de-DE");
+  live.want(["a", "b", "c", "d"].map((x) => x + " ".repeat(5000)), target, "de");
   assert.equal(calls, 2);
-  live.want([], null, "de-DE");
+  live.want([], null, "de");
   await sleep(10);
   assert.ok(aborted && calls === 2 && live.pending === 0, "switching off aborts and drops the queue");
 });
 
 await test("only changed paragraphs are sent again", async () => {
   seen.length = 0;
-  const { checker } = await check("Erster Fehlr.\n\nZweiter.\n", { language: "de-DE" });
-  await check("Erster Fehlr.\n\nZweiter geändert.\n", { language: "de-DE", checker });
+  const { checker } = await check("Erster Fehlr.\n\nZweiter.\n", { language: "de" });
+  await check("Erster Fehlr.\n\nZweiter geändert.\n", { language: "de", checker });
   assert.equal(seen.length, 2);
   assert.equal(seen[1].full, "Zweiter geändert.");
 });
@@ -134,23 +156,23 @@ await test("only changed paragraphs are sent again", async () => {
 await test("a stale answer is kept for the old text and never placed on the new one", async () => {
   delay = 60;
   const checker = new Checker({ send: fetchTransport });
-  checker.want(["ein Fehlr"], target, "de-DE");
+  checker.want(["ein Fehlr"], target, "de");
   await sleep(15);
-  checker.want(["gar kein Problem mehr"], target, "de-DE");   // the paragraph was edited while the request ran
+  checker.want(["gar kein Problem mehr"], target, "de");   // the paragraph was edited while the request ran
   while (checker.pending) await sleep(5);
   delay = 0;
-  assert.deepEqual(checker.get(target, "de-DE", "gar kein Problem mehr"), []);
-  assert.equal(checker.get(target, "de-DE", "ein Fehlr"), undefined, "the obsolete request was aborted");
+  assert.deepEqual(checker.get(target, "de", "gar kein Problem mehr"), []);
+  assert.equal(checker.get(target, "de", "ein Fehlr"), undefined, "the obsolete request was aborted");
 });
 
 await test("timeouts, broken answers, HTTP errors, rate limits and refused redirects", async () => {
   for (const [name, code] of [["slow", "timeout"], ["garbage", "answer"], ["error", "http"], ["rate", "rate"], ["redirect", "network"]]) {
     mode = name;
     const checker = new Checker({ send: fetchTransport, timeout: 150 });
-    checker.want(["ein Fehlr " + name], target, "de-DE");
+    checker.want(["ein Fehlr " + name], target, "de");
     while (checker.pending) await sleep(5);
     assert.equal(checker.error?.code, code, name);
-    assert.equal(checker.get(target, "de-DE", "ein Fehlr " + name), undefined);
+    assert.equal(checker.get(target, "de", "ein Fehlr " + name), undefined);
     assert.ok(checker.retryAt > Date.now(), "waits before trying again");
     checker.stop();
   }

@@ -342,6 +342,8 @@ export default {
   "lang-check.useServerHint": "When on, the text of the open note is sent to the address above.",
   "lang-check.language": "Language",
   "lang-check.auto": "Auto",
+  "lang-check.german": "German variant",
+  "lang-check.english": "English variant",
   "lang-check.dictionary": "Personal dictionary",
   "lang-check.dictionaryEmpty": "Words you add from a suggestion appear here.",
   "lang-check.rulesOff": "Turned-off rules",

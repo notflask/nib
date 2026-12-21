@@ -24,11 +24,22 @@ const PREFIX = /^[ \t]*(?:>[ \t]?)*(?:[ \t]*\[![A-Za-z]+\][+-]?[ \t]*)?[ \t]*(?:
 const BARE = /^[ \t]*(?:>[ \t]?)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?/;
 const HTML_BLOCK = /^<\/?(address|article|aside|blockquote|body|br|caption|center|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|iframe|img|li|link|main|menu|meta|nav|ol|optgroup|option|p|picture|pre|script|section|source|style|summary|svg|table|tbody|td|textarea|tfoot|th|thead|tr|track|ul|video)(\s|\/?>|$)/i;
 
+const HIDDEN = "\uE000";   // stands for a formula: never sent, never checked, same length
+/** `doc` with the given [{ from, to }] formulas (math-context.js, which knows the LaTeX and Typst rules) blanked out. */
+export function maskFormulas(doc, spans) {
+  let out = "", at = 0;
+  for (const s of spans) { out += doc.slice(at, s.from) + doc.slice(s.from, s.to).replace(/[^\n]/g, HIDDEN); at = s.to; }
+  return out + doc.slice(at);
+}
+
 /** Splits a note into the paragraphs worth checking: [{ from, text }]. Code, formulas, front matter and HTML blocks are left out. */
 export function splitBlocks(doc) {
   const out = [];
   let from = -1, end = 0;
-  const flush = () => { if (from >= 0) out.push({ from, text: doc.slice(from, end) }); from = -1; };
+  const flush = () => {
+    if (from >= 0) { const text = doc.slice(from, end); if (/\p{L}/u.test(text)) out.push({ from, text }); }   // nothing to check without a letter
+    from = -1;
+  };
   let fence = null, until = null, front = false, indented = false, blank = true, inList = false;
   for (let pos = 0, n = 0; pos <= doc.length; n++) {
     let nl = doc.indexOf("\n", pos);
@@ -79,6 +90,7 @@ export function splitBlocks(doc) {
 // Inline things that are not prose. [regex, kind, what the server reads instead]
 const OPAQUE = 2, MARK = 1;
 const INLINE = [
+  [/\uE000+(?:\n\uE000+)*/g, "X"],
   [/(?<!\\)(`+)(?!`)(?:[\s\S]*?[^`])?\1(?!`)/g, "X"],
   [/<(code|kbd|pre|script|style)\b[^<>]*>[\s\S]*?<\/\1>/gi, "X"],
   [/\$\$[\s\S]+?\$\$/g, "X"],
@@ -89,6 +101,8 @@ const INLINE = [
 ];
 const LATER = [
   [/\[\^[^\]\n]+\]/g, ""],
+  [/(?<![^\s])\^[A-Za-z0-9-]+(?=[ \t]*$)/gm, ""],                   // block id: paragraph ^id
+  [/\^[^\s^]+\^|(?<!~)~[^\s~]+~(?!~)/g, ""],                        // ^superscript^ and ~subscript~
   [/\b(?:https?:\/\/|ftp:\/\/|www\.)[^\s<>()\]]*[^\s<>()\].,;:!?'"“”»]/g, "X"],
   [/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, "X"],
   [/(?<![^\s(])(?:~|\.{1,2})?\/[^\s()]*[\p{L}\p{N}_/]|(?<![^\s(])[\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_.-]+)*\.(?:js|ts|rs|py|md|json|css|html|sh|toml|yml|yaml|txt|pdf|png|jpg)(?![\p{L}\p{N}])/gu, "X"],
@@ -303,12 +317,16 @@ export async function fetchTransport(url, body, signal) {
 
 const BATCH = 4000, CODES = /^(network|timeout|redirect|size|address|answer|rate|http|blocked)$/;
 const FIXED = { de: "de-DE", en: "en-US", uk: "uk-UA", ru: "ru-RU" };
+export const VARIANTS = { de: "de-DE", en: "en-US" };
 const guessed = new Map();   // paragraph -> guess: asked for every paragraph on every pass
-export function blockLanguage(text, language) {
-  if (language !== "auto") return language;
-  let g = guessed.get(text);
-  if (g === undefined) { if (guessed.size > 5000) guessed.clear(); guessed.set(text, g = FIXED[guessLanguage(text)] || "auto"); }
-  return g;
+/** The code sent for a paragraph. `language` is "auto", "de", "en", "uk" or "ru"; `variants` picks DE/AT/CH and US/GB. */
+export function blockLanguage(text, language, variants = VARIANTS) {
+  let g = language;
+  if (g === "auto") {
+    g = guessed.get(text);
+    if (g === undefined) { if (guessed.size > 5000) guessed.clear(); guessed.set(text, g = guessLanguage(text) || "auto"); }
+  }
+  return variants[g] || FIXED[g] || "auto";
 }
 
 /**
@@ -321,19 +339,22 @@ export class Checker {
     this.queue = []; this.running = new Set(); this.server = null;
     this.error = null; this.retryAt = 0; this.ok = false; this.last = 0; this.timer = 0;
   }
-  key(server, language, text) { return server.url + "\n" + language + "\n" + text; }
-  get(server, language, text) { return server && !server.error ? this.cache.get(this.key(server, blockLanguage(text, language), text)) : undefined; }
+  key(server, language, text, variants) {
+    const code = blockLanguage(text, language, variants);
+    return server.url + "\n" + (code === "auto" ? code + variants.de + variants.en : code) + "\n" + text;
+  }
+  get(server, language, text, variants = VARIANTS) { return server && !server.error ? this.cache.get(this.key(server, language, text, variants)) : undefined; }
   get pending() { return this.queue.length + this.running.size; }
 
   /** `texts`: paragraphs still to be checked, the most urgent first. Replaces what was queued before. */
-  want(texts, server, language) {
+  want(texts, server, language, variants = VARIANTS) {
     if (!server || server.error) { this.stop(); return; }
     if (this.server !== server.url) { this.stop(); this.server = server.url; }
-    this.opts = { server, language };
+    this.opts = { server, language, variants };
     const wanted = new Set(texts);
     for (const job of this.running) if (!job.texts.some((t) => wanted.has(t))) job.abort.abort();
     const busy = new Set([...this.running].flatMap((j) => (j.abort.signal.aborted ? [] : j.texts)));
-    this.queue = [...wanted].filter((t) => !busy.has(t) && !this.cache.has(this.key(server, blockLanguage(t, language), t)));
+    this.queue = [...wanted].filter((t) => !busy.has(t) && !this.cache.has(this.key(server, language, t, variants)));
     this.pump();
   }
   stop() {
@@ -342,17 +363,18 @@ export class Checker {
     for (const job of this.running) job.abort.abort();
   }
   pump() {
-    const { server, language } = this.opts || {};
+    const { server, language, variants } = this.opts || {};
     const gap = server?.public ? this.pause : 0;   // the public service allows only a few requests per minute
     while (this.server && this.queue.length && this.running.size < (server.public ? 1 : 2)) {
       const wait = Math.max(this.retryAt, this.last + gap) - Date.now();
       if (wait > 0) { if (!this.timer) this.timer = setTimeout(() => { this.timer = 0; this.pump(); }, wait); return; }
-      const lang = blockLanguage(this.queue[0], language), texts = [this.queue.shift()];
-      for (let size = texts[0].length; lang !== "auto" && this.queue.length && blockLanguage(this.queue[0], language) === lang && size + this.queue[0].length < BATCH;) { size += this.queue[0].length; texts.push(this.queue.shift()); }
-      this.run(server, lang, texts);
+      const lang = blockLanguage(this.queue[0], language, variants), texts = [this.queue.shift()];
+      for (let size = texts[0].length; lang !== "auto" && this.queue.length && blockLanguage(this.queue[0], language, variants) === lang && size + this.queue[0].length < BATCH;) { size += this.queue[0].length; texts.push(this.queue.shift()); }
+      this.run(server, lang, texts, variants);
     }
   }
-  async run(server, language, texts) {
+  async run(server, language, texts, variants) {
+    const keys = texts.map((t) => this.key(server, this.opts.language, t, variants));
     const job = { texts, abort: new AbortController() };
     this.running.add(job);
     this.last = Date.now();
@@ -369,7 +391,7 @@ export class Checker {
         base += text.length;
       }
       const form = new URLSearchParams({ data: JSON.stringify({ annotation }), language, disabledRules: "DE_DU_UPPER_LOWER" });
-      if (language === "auto") form.set("preferredVariants", "de-DE,en-US");
+      if (language === "auto") form.set("preferredVariants", variants.de + "," + variants.en);
       const aborted = new Promise((_, no) => job.abort.signal.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
       const res = await Promise.race([this.send(server.url, form.toString(), job.abort.signal), aborted]);
       if (job.abort.signal.aborted) return;
@@ -377,7 +399,7 @@ export class Checker {
       if (res.status >= 300 && res.status < 400) throw new Error("redirect");
       if (res.status !== 200) throw Object.assign(new Error("http"), { status: res.status });
       const matches = parseMatches(res.body);
-      for (const p of parts) this.cache.set(this.key(server, language, p.text), fitMatches(matches, p.base, p.text, p.info));
+      parts.forEach((p, i) => this.cache.set(keys[i], fitMatches(matches, p.base, p.text, p.info)));
       while (this.cache.size > 5000) this.cache.delete(this.cache.keys().next().value);
       this.ok = true; this.error = null;
     } catch (e) {

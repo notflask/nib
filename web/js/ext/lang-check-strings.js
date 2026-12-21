@@ -13,6 +13,8 @@ export const T = i18nObject("lang-check", {
   useServerHint: "When on, the text of the open note is sent to the address above.",
   language: "Language",
   auto: "Auto",
+  german: "German variant",
+  english: "English variant",
   dictionary: "Personal dictionary",
   dictionaryEmpty: "Words you add from a suggestion appear here.",
   rulesOff: "Turned-off rules",

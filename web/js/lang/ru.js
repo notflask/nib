@@ -1258,6 +1258,8 @@ export default {
   "lang-check.useServerHint": "Когда включено, текст открытой заметки отправляется на адрес выше.",
   "lang-check.language": "Язык",
   "lang-check.auto": "Авто",
+  "lang-check.german": "Вариант немецкого",
+  "lang-check.english": "Вариант английского",
   "lang-check.dictionary": "Личный словарь",
   "lang-check.dictionaryEmpty": "Здесь появятся слова, добавленные из подсказки.",
   "lang-check.rulesOff": "Отключённые правила",

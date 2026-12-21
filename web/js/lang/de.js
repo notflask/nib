@@ -1244,6 +1244,8 @@ export default {
   "lang-check.useServerHint": "Wenn eingeschaltet, wird der Text der offenen Notiz an die Adresse oben gesendet.",
   "lang-check.language": "Sprache",
   "lang-check.auto": "Automatisch",
+  "lang-check.german": "Deutsche Variante",
+  "lang-check.english": "Englische Variante",
   "lang-check.dictionary": "Persönliches Wörterbuch",
   "lang-check.dictionaryEmpty": "Wörter, die du aus einem Vorschlag hinzufügst, stehen hier.",
   "lang-check.rulesOff": "Ausgeschaltete Regeln",

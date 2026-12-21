@@ -138,10 +138,12 @@ export function defineBuiltinExtensions() {
   ] });
   // Off until the user wants it: nothing about a note is sent anywhere unless a server is entered and switched on.
   def("langcheck", { icon: "spell", size: "≈ 20 KB", defaultEnabled: false, load: () => import("./ext/lang-check.js"), settings: [
-    { key: "server", type: "input", local: true, default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
+    { key: "server", type: "input", local: true, resets: "useServer", default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
     { key: "useServer", type: "switch", local: true, default: false, get label() { return langText.useServer; }, get hint() { return langText.useServerHint; } },
     { key: "language", type: "seg", default: "auto", get label() { return langText.language; },
-      get options() { return [["auto", langText.auto], ["de-DE", "Deutsch"], ["de-AT", "Österreich"], ["de-CH", "Schweiz"], ["en-US", "English US"], ["en-GB", "English UK"], ["uk-UA", "Українська"], ["ru-RU", "Русский"]]; } },
+      get options() { return [["auto", langText.auto], ["de", "Deutsch"], ["en", "English"], ["uk", "Українська"], ["ru", "Русский"]]; } },
+    { key: "german", type: "seg", default: "de-DE", get label() { return langText.german; }, options: [["de-DE", "DE"], ["de-AT", "AT"], ["de-CH", "CH"]] },
+    { key: "english", type: "seg", default: "en-US", get label() { return langText.english; }, options: [["en-US", "US"], ["en-GB", "GB"]] },
     { key: "dictionary", type: "list", get label() { return langText.dictionary; }, get hint() { return langText.dictionaryEmpty; } },
     { key: "rulesOff", type: "list", get label() { return langText.rulesOff; }, get hint() { return langText.rulesOffEmpty; } },
   ] });

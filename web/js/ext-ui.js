@@ -95,7 +95,18 @@ export function wireExtensionsPage(root, rerender) {
   });
   root.addEventListener("change", (e) => {
     const field = e.target.closest("[data-ext-input]");
-    if (field) setExtConfig(field.dataset.extInput, field.dataset.key, field.value.trim());
+    if (!field) return;
+    const { extInput: id, key } = field.dataset, value = field.value.trim();
+    if (value === extConfig(id)[key]) return;
+    // A new address has to be switched on again: nothing goes to a server the user has not agreed to.
+    const resets = extensionList().find((d) => d.id === id)?.settings.find((s) => s.key === key)?.resets;
+    if (resets && extConfig(id)[resets]) {
+      setExtConfig(id, resets, false);
+      const toggle = root.querySelector(`[data-ext-set="${id}"][data-key="${resets}"]`);
+      toggle?.setAttribute("aria-checked", "false");
+      if (toggle) toggle.dataset.v = "true";
+    }
+    setExtConfig(id, key, value);
   });
   root.addEventListener("click", async (e) => {
     const drop = e.target.closest("[data-ext-drop]");

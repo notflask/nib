@@ -1258,6 +1258,8 @@ export default {
   "lang-check.useServerHint": "Коли ввімкнено, текст відкритої нотатки надсилається на адресу вище.",
   "lang-check.language": "Мова",
   "lang-check.auto": "Авто",
+  "lang-check.german": "Варіант німецької",
+  "lang-check.english": "Варіант англійської",
   "lang-check.dictionary": "Особистий словник",
   "lang-check.dictionaryEmpty": "Тут з’являться слова, додані з підказки.",
   "lang-check.rulesOff": "Вимкнені правила",

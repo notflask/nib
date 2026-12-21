@@ -4,7 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, keymap, showTooltip } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
-import { Checker, analyze, allowed, fetchTransport, localRules, merge, parseServer, splitBlocks } from "./lang-check-core.js";
+import { Checker, analyze, allowed, blockLanguage, fetchTransport, localRules, maskFormulas, merge, parseServer, splitBlocks } from "./lang-check-core.js";
+import { formulaSpans } from "../math-context.js";
+import { mathConfig } from "../math-render.js";
 import { T } from "./lang-check-strings.js";
 
 const DELAY = 600, NEAR = 3000;
@@ -42,11 +44,19 @@ function config() {
   const c = api.config();
   const server = c.useServer ? parseServer(c.server) : null;
   return {
-    server: server && !server.error ? server : null, language: c.language,
+    server: server && !server.error ? server : null, language: c.language, variants: { de: c.german, en: c.english },
     words: new Set(c.dictionary), rules: new Set(c.rulesOff.map((r) => r.split("|")[0])),
   };
 }
-const paragraphs = (doc) => { let b = scans.get(doc); if (!b) scans.set(doc, b = splitBlocks(doc.toString())); return b; };
+function paragraphs(doc) {
+  const typst = mathConfig().mode === "typst";
+  let hit = scans.get(doc);
+  if (!hit || hit.typst !== typst) {
+    const text = doc.toString();
+    scans.set(doc, hit = { typst, blocks: splitBlocks(text.includes("$") ? maskFormulas(text, formulaSpans(text, typst)) : text) });
+  }
+  return hit.blocks;
+}
 function builtin(text, language) {
   const key = language + "\n" + text;
   let v = analyzed.get(key);
@@ -168,6 +178,7 @@ class Runner {
     this.checker = new Checker({ send: WEB ? webTransport : nativeTransport, cache, onUpdate: () => this.schedule(120) });
     this.signature = "";
     this.toasted = "";
+    this.hold = 0;   // no pass before this: answers coming in must not cut the typing pause short
     views.add(this);
     current ||= this;
     this.schedule(150);
@@ -177,6 +188,7 @@ class Runner {
     if (u.docChanged) {
       this.typing = u.transactions.some((tr) => tr.isUserEvent("input.type") || tr.isUserEvent("delete"));
       this.signature = "";
+      this.hold = Date.now() + DELAY;
       this.schedule(DELAY, true);
       clearTimeout(this.idle);
       this.idle = setTimeout(() => { this.typing = false; this.schedule(0); }, 2500);
@@ -185,11 +197,11 @@ class Runner {
   }
   /** `restart`: wait for a pause in typing; otherwise the earliest planned pass wins. */
   schedule(ms, restart = false) {
-    const at = Date.now() + ms;
+    const at = Math.max(Date.now() + ms, this.hold);
     if (this.timer && !restart && this.at <= at) return;
     clearTimeout(this.timer);
     this.at = at;
-    this.timer = setTimeout(() => this.run(), ms);
+    this.timer = setTimeout(() => this.run(), at - Date.now());
   }
   run() {
     this.timer = 0;
@@ -202,7 +214,7 @@ class Runner {
     let at = 0;
     for (const block of paragraphs(doc)) {
       const end = block.from + block.text.length;
-      let server = checker.get(cfg.server, cfg.language, block.text);
+      let server = checker.get(cfg.server, cfg.language, block.text, cfg.variants);
       if (server) server = server.map((i) => ({ ...i, from: i.from + block.from, to: i.to + block.from }));
       else {
         const distance = Math.max(0, block.from - bottom, top - end);
@@ -211,7 +223,7 @@ class Runner {
         server = [];
         if (cfg.server) for (let k = at; k < old.length && old[k].to <= end; k++) server.push(old[k]);   // kept until the new answer is here
       }
-      const local = builtin(block.text, cfg.language).map((i) => ({ ...i, from: i.from + block.from, to: i.to + block.from }));
+      const local = builtin(block.text, blockLanguage(block.text, cfg.language, cfg.variants)).map((i) => ({ ...i, from: i.from + block.from, to: i.to + block.from }));
       for (const i of merge(server, local)) {
         const word = doc.sliceString(i.from, i.to);
         if (!allowed(i, word, cfg)) continue;
@@ -223,7 +235,7 @@ class Runner {
       }
     }
     missing.sort((a, b) => a.distance - b.distance);
-    checker.want(missing.map((m) => m.text), cfg.server, cfg.language);
+    checker.want(missing.map((m) => m.text), cfg.server, cfg.language, cfg.variants);
     this.publish(found, cfg);
   }
   publish(found, cfg) {
