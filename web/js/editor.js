@@ -8,6 +8,7 @@ import { autocompletion } from "@codemirror/autocomplete";
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
+import { agentWriter } from "./agent-writer.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
@@ -473,13 +474,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       if (prev.vim !== next.vim) { vimCm = null; attachVim(); }
       view.requestMeasure();
     },
-    /** Replace text without losing caret or undo history (external change). */
-    patchDoc(text) {
-      const cur = view.state.doc.toString();
-      if (cur === text) return;
-      const sel = view.state.selection.main;
-      view.dispatch({ changes: { from: 0, to: cur.length, insert: text }, selection: { anchor: Math.min(sel.anchor, text.length) }, annotations: [] });
-    },
+    /** Replace text without losing caret or undo history (external change). With the note's id, an agent's edit is played back. */
+    patchDoc(text, noteId) { agentWriter.patch(view, noteId, text); },
     /** Run a Vim ex command (tests, palette). */
     ex(cmd) { const cm = getCM(view); if (cm) Vim.handleEx(cm, cmd); },
     /** Insert text at the caret (templates). */
