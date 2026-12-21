@@ -45,7 +45,10 @@ installs, and restarts. Feed: `https://github.com/notflask/nib/releases/latest/d
 Shipping a new version:
 1. Bump `version` in `src-tauri/tauri.conf.json` (and `package.json`).
 2. `scripts/release.sh` → `release/` with dmg, `.app.tar.gz(.sig)`, NSIS setup `.exe(.sig)`, portable exe, `latest.json`.
-3. `gh release create vX.Y.Z release/* --title "Nib X.Y.Z"`.
+   On Windows: `powershell -ExecutionPolicy Bypass -File scripts\release.ps1` builds the setup `.exe(.sig)`, portable exe
+   and a `latest.json` for Windows only (Macs then find no update); copy a Mac build's files into `release\` and add
+   `-KeepRelease` to include them.
+3. `gh release create vX.Y.Z release/* --title "Nib X.Y.Z"` (PowerShell: `gh release create vX.Y.Z (Get-ChildItem release).FullName --title "Nib X.Y.Z"`).
 
 The private signing key is `~/.tauri/nib-updater.key` (not in the repo). Lose it and installed apps can no longer
 update; they would need a manual reinstall.
