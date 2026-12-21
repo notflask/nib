@@ -230,6 +230,10 @@ const handlers = {
     const label = id != null ? v.notes[id].title : folder || v.name;
     return exporter.deliver(files, label);
   },
+  save_pdf: (data, options) => {
+    const title = new TextDecoder().decode(Uint8Array.from(atob(options?.headers?.name || ""), (c) => c.charCodeAt(0)));
+    return exporter.deliver([{ name: (title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Nib") + ".pdf", data }], title);
+  },
   open_draft: () => fail(NOT_ON_WEB),
   publish_draft: () => fail(NOT_ON_WEB),
   log: ({ msg }) => console.log("[ui]", msg),
@@ -293,10 +297,10 @@ const handlers = {
   account_delete: () => fail("Delete your account in the desktop app."),
 };
 
-export async function invoke(cmd, args) {
+export async function invoke(cmd, args, options) {
   const h = handlers[cmd];
   if (!h) { console.warn("[web] command not available:", cmd); throw new Error(NOT_ON_WEB); }
-  return h(args === undefined ? {} : args);
+  return h(args === undefined ? {} : args, options);
 }
 
 export const internals = B;

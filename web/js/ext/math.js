@@ -4,6 +4,7 @@
 // Placing formulas is done in two passes so a long note never makes the browser lay out once per formula:
 // first everything is read (styles, positions), then everything that is ready is written in one go.
 // Typst formulas that are not cached yet are typeset in the background, those on screen first.
+import { blockStart, blockMath, inlineMath } from "../math-syntax.js";
 import { TEXT as PV } from "../preview-power.js";
 import { mathConfig, mathError, typstJob, placeTypst, peekTypst, requestTypst, warmUpTypst, loadLatex, latexHtmlNow } from "../math-render.js";
 
@@ -11,41 +12,12 @@ export const TEXT = { get error() { return PV.mathError; } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const state = (s) => (s.math ||= { items: [], eq: 0 });
 
-// Typst: `$ x $` alone on its line is a display formula, and so is a `$ … $` that runs over several lines:
-//   $
-//     f(x) &= x^2 \
-//          &= x dot x
-//   $
-// The content may not hold an unescaped `$` or a blank line (that ends the paragraph in Markdown).
-const TYPST_BLOCK = /^\$(\s(?:\\[\s\S]|(?!\n[ \t]*\n)[^$\\])*?\s)\$[ \t]*(?:\n|$)/;
-const TYPST_BLOCK_START = /(^|\n)\$(?=\s)/g;
-
 export function activate(api) {
   const latex = new Map();
   api.registerSyntax({
     level: "block",
-    start: (src) => {
-      const a = src.indexOf("$$");
-      if (mathConfig().mode !== "typst") return a;
-      let b = -1;
-      TYPST_BLOCK_START.lastIndex = 0;
-      for (let m; (m = TYPST_BLOCK_START.exec(src)); ) {
-        const at = m.index + m[1].length;
-        if (TYPST_BLOCK.test(src.slice(at))) { b = at; break; }
-        TYPST_BLOCK_START.lastIndex = at + 1;
-      }
-      return a < 0 ? b : b < 0 ? a : Math.min(a, b);
-    },
-    tokenizer(src) {
-      if (mathConfig().mode === "typst" && !src.startsWith("$$")) {
-        const t = TYPST_BLOCK.exec(src);
-        if (t && t[1].trim()) return { raw: t[0], expr: t[1].trim(), unnumbered: false, typstDisplay: true };
-      }
-      const m = /^\$\$([ \t]*\*?)[ \t]*\n([\s\S]+?)\n[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src) || /^\$\$([^\n$]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
-      if (!m) return undefined;
-      const single = m.length === 2;
-      return { raw: m[0], expr: (single ? m[1] : m[2]).trim(), unnumbered: !single && m[1].trim() === "*" };
-    },
+    start: (src) => blockStart(src, mathConfig().mode === "typst"),
+    tokenizer: (src) => blockMath(src, mathConfig().mode === "typst"),
     renderer(t, s) {
       const st = state(s);
       const tagged = /\\tag\*?\{|\\nonumber\b|\\notag\b/.test(t.expr);
@@ -57,14 +29,7 @@ export function activate(api) {
   api.registerSyntax({
     level: "inline",
     start: (src) => src.indexOf("$"),
-    tokenizer(src) {
-      if (src.startsWith("$$")) return undefined;
-      // LaTeX: opening $ not followed by whitespace, closing $ not preceded by whitespace and not followed by a digit.
-      // Typst writes `$ x $` with spaces, so spaces are fine there.
-      const m = (mathConfig().mode === "typst" ? /^\$((?:\\.|[^$\\\n])+?)\$(?!\d)/ : /^\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/).exec(src);
-      if (m && !m[1].trim()) return undefined;
-      return m ? { raw: m[0], expr: m[1].trim() } : undefined;
-    },
+    tokenizer: (src) => inlineMath(src, mathConfig().mode === "typst"),
     renderer(t, s) {
       const idx = state(s).items.push({ expr: t.expr, display: false, num: 0 }) - 1;
       return `<span class="pv-math-inline" data-math-idx="${idx}"><span class="pv-math-src">${esc(t.expr)}</span></span>`;

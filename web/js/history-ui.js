@@ -7,7 +7,7 @@ export const TEXT = i18nObject("history-ui", {
   current: "No changes since this revision", empty: "Revisions appear after you edit and pause for five seconds.",
   diff: "Changes from revision to current note", saving: "Save failed. Try again after saving.",
   share: "Share…", note: "Export note…", book: "Export notebook…", vault: "Export vault…",
-  markdown: "Markdown folder", html: "Standalone HTML", exported: "Export saved in",
+  markdown: "Markdown folder", html: "Standalone HTML", pdf: "PDF (lecture script)…", exported: "Export saved in",
   backup: "Backup", folder: "Backup folder", off: "Off", disable: "Turn off",
   pick: "Choose folder…", now: "Back up now", recover: "Restore from backup folder",
   hint: "Choose a dedicated folder. Saves update matching files there. Older names and deleted notes stay in the backup.",
@@ -100,6 +100,7 @@ async function openHistory(note) {
   await select(dates[0]);
   return d;
 }
+const openPdf = async (scope) => (await import("./pdf/ui.js")).openPdfExport(scope, { flush: save });
 function exportPanel(title, scope, folders) {
   const d = panel(title);
   const row = el(d, "div", "", "rev-row");
@@ -113,6 +114,11 @@ function exportPanel(title, scope, folders) {
     await save();
     const path = await invoke("export_notes", { ...scope, ...(select && {folder:select.value}), html });
     if (path) { d.close(); message(T.exported, path); }
+  });
+  // one note or one notebook can also become a typeset PDF
+  if (scope.id != null || scope.folder || folders) button(row, T.pdf, async () => {
+    d.close();
+    await openPdf(scope.id != null ? { id: scope.id } : { folder: select?.value ?? scope.folder });
   });
 }
 function item(id, title, run, glyph = "folder") {
@@ -190,6 +196,6 @@ export async function historyTest(check, api, n) {
   check("backup picker", !!host.querySelector("button"));
   exportPanel(T.note, {id:n.id});
   const exportDialog = document.querySelector(".rev-panel[open]");
-  check("export choices", exportDialog.querySelectorAll(".rev-row button").length === 2);
+  check("export choices", exportDialog.querySelectorAll(".rev-row button").length === 3);
   exportDialog.close();
 }
