@@ -4,7 +4,7 @@ Change app shortcuts in **Settings → Hotkeys**. Click a shortcut, press a comb
 
 | macOS default | Action |
 | --- | --- |
-| ⌘F / ⌘⇧F | Search the current list / all notes, including body text |
+| ⌘F / ⌘⇧F | Search the current list / search and replace in all notes |
 | ⌘K or ⌘P / ⌘⇧O | Command palette / quick note switcher |
 | ⌘N / ⌘⇧N | New note / new notebook |
 | ⌘S / ⌘T | Save now / insert template |

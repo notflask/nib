@@ -2,6 +2,7 @@ mod paths;
 mod organize;
 mod templates;
 mod search;
+mod replace;
 mod backup;
 mod export;
 mod draw;
@@ -382,7 +383,7 @@ pub fn run() {
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,
-            vault_path, folders, change_folder, search::search, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
+            vault_path, folders, change_folder, search::search, replace::replace_find, replace::replace_apply, replace::replace_undo, list, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
             rescan, sync::sync_status, sync::sync_set, sync::sync_now, sync::config_read, sync::config_write, sync::sync_connect, sync::sync_disconnect, account::account_status, account::account_register, account::account_login, account::account_logout, account::account_set_enabled, account::account_change_password, account::account_delete, account::account_usage, vaults::vaults_list, vaults::vault_switch, vaults::vault_create, vaults::vault_set_sync, vaults::vault_rename, vaults::vault_forget, vaults::vault_new_window, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
             github_snippet::fetch_github_snippet,
             agent_activity::template_body,

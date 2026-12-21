@@ -24,6 +24,7 @@ import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
+import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createPreview } from "./preview.js";
@@ -829,6 +830,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  closeVaultSearch();
   await flush();
   S.nav = key;
   renderNav();
@@ -933,6 +935,7 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
   PREF.vault = p;
@@ -1511,7 +1514,7 @@ const HK = { custom: Object.fromEntries(Object.entries(readJson("hotkeys.v1")).f
 const ACTIONS = [
   { id: "paletteAlt", label: N("Command palette (alternate)"), keys: "Mod+P", always: true, run: () => P.open ? closePalette() : openPalette() },
   { id: "quick", label: N("Quick note switcher"), keys: "Mod+Shift+O", run: () => openPalette(q => paletteItems(q, true), "Switch note…") },
-  { id: "global", label: N("Search all notes"), keys: "Mod+Shift+F", run: () => { pickNav("all"); searchList(); } },
+  { id: "global", label: N("Search and replace in all notes"), keys: "Mod+Shift+F", run: () => openVaultSearch({ query: editor.view.hasFocus ? editor.view.state.sliceDoc(editor.view.state.selection.main.from, editor.view.state.selection.main.to).split("\n")[0] : "" }) },
   { id: "new-window", get label() { return org.TEXT.draft; }, keys: "Mod+Shift+N", run: org.draft },
   { id: "book", label: N("New notebook"), keys: "Mod+Alt+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
   { id: "list", label: N("Toggle note list"), keys: "Mod+Shift+L", run: toggleList },
@@ -1978,6 +1981,7 @@ function toggleList() {
   document.querySelector(".list").inert = app.classList.toggle("no-list");
 }
 function searchList() {
+  closeVaultSearch();
   zoneFocus("list");
   $("filter").focus();
   $("filter").select();
@@ -2509,6 +2513,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
     if (dialog) {
@@ -2599,6 +2604,40 @@ async function syncExternal1(force) {
     renderMeta(o.meta); renderBacklinks(o);
   }
 }
+
+// Search and replace across the vault (vault-search.js).
+const vaultSearchHost = {
+  folders: () => S.folders.filter(org.includesFolder),
+  tags: () => vaultTags().map((t) => t.tag).sort((a, b) => a.localeCompare(b)),
+  workspace: () => org.workspace,
+  flush,
+  // Runs inside the save chain, so no autosave can fall between the operation and reloading what it wrote.
+  exclusive: async (action) => {
+    await flush();
+    if (S.dirty) throw new Error(tx("Save failed. Staying on this note so nothing is lost"));
+    const step = S.saving.then(async () => {
+      try { await action(); } finally { await syncExternal1(true).catch((e) => console.error(e)); }
+    });
+    S.saving = step.catch((e) => console.error(e));
+    await step;
+  },
+  jump: async (id, match) => {
+    await openNote(id);
+    if (S.current !== id) return;
+    window.dispatchEvent(new Event("nib-open"));
+    if (!match) return;
+    if (S.mode === "preview") setMode("source");
+    selectMatch(editor.view, match);
+  },
+  // the panel lives in the note list: bring the list into view
+  reveal: () => {
+    closePalette();
+    if ($("app").classList.contains("focus")) toggleFocus();
+    if ($("app").classList.contains("no-list")) toggleList();
+    window.dispatchEvent(new Event("nib-closed"));
+  },
+  closed: () => editor.view.focus(),
+};
 
 // Small text prompt anchored to a button (menu with one input).
 function askText(anchor, placeholder) {
@@ -2866,6 +2905,7 @@ async function boot() {
   shortcutTitles();
   wireNavigation();
   wireSettings();
+  initVaultSearch(vaultSearchHost);
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
@@ -3714,6 +3754,13 @@ async function selftest() {
   selftestTray(check);
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
+  await vaultSearchSelftest({ check, sleep,
+    create: async (title, body) => { const id = await api.create("", title); await api.write(id, body); await refreshAll(); return id; },
+    read: async (id) => (await api.read(id)).body,
+    remove: async (id) => { await api.trash(id); await syncExternal(true); },
+    currentId: () => S.current,
+    getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
+  });
   await log("DONE");
 }
 

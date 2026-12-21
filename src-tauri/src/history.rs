@@ -137,6 +137,19 @@ pub fn flush() {
     }
 }
 
+/// Records `body` as a history entry right away, before a bulk operation overwrites it.
+pub fn checkpoint(path: &Path, body: &str) -> io::Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    let root = config()?;
+    let id = identity(&root, path)?;
+    let mut queue = QUEUE.lock().unwrap();
+    snapshot(&root, &id, body)?;
+    queue.remove(&id);
+    Ok(())
+}
+
 pub fn changed(vault: &Path, path: &Path, old: &str, new: &str) -> io::Result<()> {
     if cfg!(test) || old == new {
         return Ok(());

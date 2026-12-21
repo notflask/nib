@@ -8,6 +8,7 @@ import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
+import * as replace from "./replace-web.js";
 
 const SESSION = "nib.session.v1";
 export const session = {
@@ -183,6 +184,9 @@ const handlers = {
     return V().createWithContent(folder, title, "", null);
   },
   search: ({ query }) => core.search(V().notes, query),
+  replace_find: ({ options }) => replace.find(V(), options),
+  replace_apply: async (args) => { const r = await replace.apply(V(), args); await V().flush(); syncSoon(1500); return r; },
+  replace_undo: async () => { const r = replace.undo(V()); await V().flush(); syncSoon(1500); return r; },
   link_preview: ({ id }) => Array.from(note(id).body).slice(0, 1200).join(""),
   template_body: ({ body }) => core.templateBody(body),
   organization: ({ generation, update }) => {
