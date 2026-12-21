@@ -788,7 +788,7 @@ async function recoverConflict(id) {
 function flush() {
   clearTimeout(S.timer);
   S.saving = S.saving.then(async () => {
-    if (!S.dirty || S.current == null) return;
+    if (!S.dirty || S.current == null || S.readOnly) return;
     const id = S.current;
     const body = editor.getDoc();
     S.dirty = false;
@@ -801,6 +801,7 @@ function flush() {
       plg.emit("note-saved", { id });
     } catch (e) {
       console.error(e);
+      if (S.readOnly) return;   // the vault moved to another tab, which keeps this text (web/web/backend.js)
       if (/conflict/i.test(String(e)) && S.current === id) {
         try { await recoverConflict(id); return; } catch (x) { console.error(x); }
       }
@@ -2678,6 +2679,45 @@ const vaultSearchHost = {
   closed: () => editor.view.focus(),
 };
 
+// Web only: what the tab handover needs from the editor (web/web/backend.js).
+const closeOverlays = () => document.querySelectorAll(".ext-ov-x").forEach((x) => x.click());   // drawings store on close
+const tabApp = {
+  /** Everything typed goes to the vault; false when something could not be stored. */
+  async save() {
+    closeOverlays();
+    if (S.current != null && document.activeElement === $("title")) await commitTitle();
+    await flush();
+    return !S.dirty;
+  },
+  /** The unsaved text, without writing it: this tab has lost the vault. */
+  capture() {
+    closeOverlays();
+    clearTimeout(S.timer);
+    const out = S.dirty && S.current != null ? { path: byId(S.current)?.linkId, text: editor.getDoc() } : null;
+    S.dirty = false;
+    return out;
+  },
+  setReadOnly(on) {
+    S.readOnly = on;
+    editor.setReadOnly(on);
+    $("title").readOnly = on;
+    document.documentElement.classList.toggle("vault-ro", on);
+  },
+  /** The vault was read again from storage: ids are new, so find the open note by its path. */
+  async reload() {
+    await S.saving;
+    const path = byId(S.current)?.linkId, top = $("scroller").scrollTop;
+    clearTimeout(S.timer);
+    Object.assign(S, { dirty: false, current: null, history: [], fragments: [], hpos: -1 });
+    lastTrash = null;
+    await refreshAll();
+    const same = S.notes.find((n) => n.linkId === path && !n.trashed);
+    if (!same) return showFirstOrEmpty();
+    await openNote(same.id);
+    $("scroller").scrollTop = top;
+  },
+};
+
 // Small text prompt anchored to a button (menu with one input).
 function askText(anchor, placeholder) {
   return new Promise((resolve) => {
@@ -2970,6 +3010,7 @@ async function boot() {
   if (flags.picker) setTimeout(() => { const b = document.querySelector("[data-nav^='nb:']"); if (b) openIconPicker(b, b.dataset.nav.slice(3)); }, 900);
   document.activeElement?.blur?.();
 
+  if (typeof __WEB__ !== "undefined" && __WEB__) window.dispatchEvent(new CustomEvent("nib-tab-app", { detail: tabApp }));
   await refreshAll();
   const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
   if (pick) await openNote(pick.id); else showEmpty(true);
