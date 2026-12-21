@@ -1,6 +1,7 @@
 // Export for the browser: builds the files (Markdown or standalone HTML, plus the images they use), packs several into
 // a zip, and hands the result to the system share sheet. Where the browser cannot share files it downloads instead.
 import { Marked } from "marked";
+import { EXPORT_CSS, parseTable, staticTable } from "../js/ext/table-model.js";
 
 // ── zip (stored, no compression: notes are small and images are already compressed) ──
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -46,11 +47,17 @@ export function page(title, body, assets) {
   m.use({
     renderer: {
       html: ({ text }) => esc(text),
+      // database tables: a static table with every row (false = an ordinary code block)
+      code({ text, lang }) {
+        if (lang?.trim().split(/\s+/)[0] !== "nib-table") return false;
+        const r = parseTable(text);
+        return r.error || r.blank ? false : staticTable(r.model, { view: false, limit: Infinity });
+      },
       image: ({ href, text }) => { const n = (href.split(".attachments/")[1] || ""); const src = assets.get(n); return src ? `<img src="${src}" alt="${esc(text || "")}">` : ""; },
       link({ href, tokens }) { const ok = /^(https?:\/\/|mailto:|#)/.test(href); return `<a href="${ok ? esc(href) : "#"}">${this.parser.parseInline(tokens)}</a>`; },
     },
   });
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}</style><h1>${esc(title)}</h1>${m.parse(body)}`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}${EXPORT_CSS}</style><h1>${esc(title)}</h1>${m.parse(body)}`;
 }
 
 /** The files of an export: [{ name, data: Uint8Array }]. `vault` is the web Vault. */

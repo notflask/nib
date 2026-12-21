@@ -159,17 +159,38 @@ fn split_front(text: &str) -> (String, String) {
     (String::new(), text.into())
 }
 
+/// Code fences hide their links, except ```` ```nib-table ````: the cells of a database table link to notes.
+/// Feed every line; true when the line holds no links.
+#[derive(Default)]
+pub(crate) struct Fence {
+    code: bool,
+    table: bool,
+}
+
+impl Fence {
+    pub(crate) fn skips(&mut self, line: &str) -> bool {
+        let t = line.trim_start();
+        if !t.starts_with("```") {
+            return self.code;
+        }
+        if self.code || self.table {
+            (self.code, self.table) = (false, false);
+        } else if t.trim_start_matches('`').split_whitespace().next().is_some_and(|l| l.eq_ignore_ascii_case("nib-table")) {
+            self.table = true;
+        } else {
+            self.code = true;
+        }
+        true
+    }
+}
+
 /// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code.
 pub fn wikilinks(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut fenced = false;
+    let mut fence = Fence::default();
     for line in body.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced {
+        if fence.skips(line) {
             continue;
         }
         let mut rest = line;
@@ -191,12 +212,10 @@ pub fn wikilinks(body: &str) -> Vec<String> {
 fn rewrite_links(body: &str, old: &str, new: &str) -> Option<String> {
     let mut out = String::with_capacity(body.len());
     let mut changed = false;
-    let mut fenced = false;
+    let mut fence = Fence::default();
     let old = old.to_lowercase();
     for line in body.split_inclusive('\n') {
-        let marker = line.trim_start().starts_with("```");
-        if marker { fenced = !fenced; }
-        if fenced || marker {
+        if fence.skips(line) {
             out.push_str(line);
             continue;
         }
@@ -936,6 +955,10 @@ mod tests {
         assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
         assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B").unwrap(), "[[B]]\n```\n[[Ä]]\n```");
         assert!(rewrite_links("nothing here", "x", "y").is_none());
+        let table = "```nib-table\n{\"table\":1}\n{\"a\":\"[[Alpha]]\"}\n```\n```\n[[Hidden]]\n```\n[[Tail]]\n";
+        assert_eq!(wikilinks(table), ["Alpha", "Tail"]);
+        let out = rewrite_links(table, "alpha", "Gamma").unwrap();
+        assert!(out.contains("{\"a\":\"[[Gamma]]\"}") && out.contains("[[Hidden]]"));
     }
 
     #[test]

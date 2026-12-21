@@ -162,13 +162,30 @@ export function validFolder(folder, exists = () => false) {
 
 // ───────────────────────────── links ─────────────────────────────
 
+/**
+ * Code fences hide their links, except ```nib-table: the cells of a database table link to notes.
+ * Feed every line; true when the line holds no links.
+ */
+function fenceSkipper() {
+  let skip = false, table = false;
+  return (line) => {
+    const t = line.trimStart();
+    if (t.startsWith("```")) {
+      if (skip || table) skip = table = false;
+      else if (/^```+[ \t]*nib-table(\s|$)/i.test(t)) table = true;
+      else skip = true;
+      return true;
+    }
+    return skip;
+  };
+}
+
 /** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code. */
 export function wikilinks(body) {
   const out = [], seen = new Set();
-  let fenced = false;
+  const code = fenceSkipper();
   for (const line of lines(body)) {
-    if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
-    if (fenced) continue;
+    if (code(line)) continue;
     let rest = line;
     for (;;) {
       const a = rest.indexOf("[[");
@@ -186,12 +203,11 @@ export function wikilinks(body) {
 
 /** Rewrites links to `old` so they point to `neu`. null when nothing changed. */
 export function rewriteLinks(body, old, neu) {
-  let out = "", changed = false, fenced = false;
+  let out = "", changed = false;
+  const code = fenceSkipper();
   old = old.toLowerCase();
   for (const line of splitInclusive(body)) {
-    const marker = line.trimStart().startsWith("```");
-    if (marker) fenced = !fenced;
-    if (fenced || marker) { out += line; continue; }
+    if (code(line)) { out += line; continue; }
     let rest = line;
     for (;;) {
       const a = rest.indexOf("[[");
@@ -215,10 +231,9 @@ export function rewriteLinks(body, old, neu) {
 /** The line of `body` that links to `title`, with some context before it (for backlink previews). */
 export function snippet(body, title) {
   const target = title.toLowerCase();
-  let fenced = false;
+  const code = fenceSkipper();
   for (const line of lines(body)) {
-    if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
-    if (fenced) continue;
+    if (code(line)) continue;
     let from = 0;
     for (;;) {
       const i = line.indexOf("[[", from);
@@ -268,8 +283,12 @@ export function mentions(notes, id) {
 // ───────────────────────────── excerpt, tasks ─────────────────────────────
 
 export function excerpt(body) {
+  let table = false; // the raw lines of a database table are not prose
   for (const line of lines(body)) {
-    if (line.trimStart().startsWith("#")) continue;
+    const mark = line.trimStart();
+    if (table) { table = !mark.startsWith("```"); continue; }
+    if (/^```+[ \t]*nib-table(\s|$)/i.test(mark)) { table = true; continue; }
+    if (mark.startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
     if (!t || t.startsWith("```")) continue;

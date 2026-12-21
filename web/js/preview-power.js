@@ -245,7 +245,10 @@ export const previewPowerRenderer = {
     const meta = parseCodeMeta(lang);
     if (parseCtx && claimedLang(meta.lang)) {
       const idx = parseCtx.extBlocks.push({ lang: meta.lang.toLowerCase(), text }) - 1;
-      return `<div class="pv-ext-block" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
+      // The hash makes an edited block count as changed, so the next render draws it again instead of keeping the old node.
+      let h = 0;
+      for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+      return `<div class="pv-ext-block" data-ext-hash="${h}" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
     }
 
     const info = langInfo(meta.lang, text);

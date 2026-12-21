@@ -1,7 +1,17 @@
 /// First readable line of the body, markers stripped.
 pub fn excerpt(body: &str) -> String {
+    let mut table = false; // the raw lines of a database table are not prose
     for line in body.lines() {
-        if line.trim_start().starts_with('#') {
+        let mark = line.trim_start();
+        if table {
+            table = !mark.starts_with("```");
+            continue;
+        }
+        if mark.starts_with("```") && mark.trim_start_matches('`').split_whitespace().next() == Some("nib-table") {
+            table = true;
+            continue;
+        }
+        if mark.starts_with('#') {
             continue;
         }
         let t = line.trim().trim_start_matches(['#', '>', '-', '*', ' ']).trim();
@@ -76,5 +86,6 @@ mod tests {
     fn excerpt_skips_headings() {
         assert_eq!(excerpt(&"é".repeat(200)), "é".repeat(160));
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
+        assert_eq!(excerpt("```nib-table\n{\"table\":1}\n```\nAfter"), "After");
     }
 }

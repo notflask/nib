@@ -1,4 +1,4 @@
-use crate::{err, files, history, images, vault, App, Note};
+use crate::{err, files, history, images, table, vault, App, Note};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use pulldown_cmark::{html, Event, Options, Parser, Tag};
 use std::{
@@ -31,7 +31,8 @@ fn escape(s: &str) -> String {
 fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
     let title = escape(title);
     let mut out = format!(
-        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>{title}</title><style>body{{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}}img{{max-width:100%}}pre{{overflow:auto;background:#eee;padding:1em}}blockquote{{border-left:3px solid #ccc;padding-left:1em}}</style><h1>{title}</h1>"#
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>{title}</title><style>body{{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}}img{{max-width:100%}}pre{{overflow:auto;background:#eee;padding:1em}}blockquote{{border-left:3px solid #ccc;padding-left:1em}}{css}</style><h1>{title}</h1>"#,
+        css = table::CSS
     );
     let events = Parser::new_ext(
         body,
@@ -55,7 +56,7 @@ fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
         }
         event
     });
-    html::push_html(&mut out, events);
+    html::push_html(&mut out, table::render(events, escape).into_iter());
     out
 }
 pub fn copy_image(root: &Path, target: &Path, name: &str) -> io::Result<Vec<u8>> {

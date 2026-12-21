@@ -14,6 +14,7 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   mathPlaceholderTypst: "#let ul(body) = underline(offset: 2pt, body)",
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",
   drawName: "Drawing", drawDescription: "Sketch diagrams on a whiteboard stored inside the note.",
+  tableName: "Database table", tableDescription: "Tables with column types, views and totals, stored inside the note.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
   kanbanWidth: "Column width", kanbanDensity: "Card density", kanbanChips: "Show tags and due dates", kanbanDesc: "Show card descriptions",
   narrow: "Narrow", normal: "Normal", wide: "Wide", compact: "Compact", comfortable: "Comfortable",
@@ -110,6 +111,7 @@ export function defineBuiltinExtensions() {
     seg("height", "drawHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"]]),
     sw("grid", "drawGrid", false),
   ] });
+  def("table", { icon: "table", size: "≈ 75 KB", langs: ["nib-table"], load: () => import("./ext/table.js") });
   def("present", { icon: "window", size: "≈ 15 KB", load: () => import("./ext/present.js"), settings: [
     seg("theme", "presentTheme", "auto", [["auto", "sizeAuto"], ["light", "themeLight"], ["dark", "themeDark"]]),
     { key: "size", type: "seg", get label() { return EXT_TEXT.presentSize; }, default: "auto",
