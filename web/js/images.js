@@ -80,6 +80,7 @@ function makeImage(raw, from, lazy = false) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "note-image";
+  button.dataset.image = p.name || "";   // the share renderer reads the file behind the picture
   button.setAttribute("aria-label", [TEXT.resize, p.alt].filter(Boolean).join(" · "));
   const img = document.createElement("img");
   img.alt = p.alt;
