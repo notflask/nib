@@ -9,6 +9,8 @@ import { languages } from "@codemirror/language-data";
 import { createPreview } from "./preview.js";
 import { findFences } from "./extensions.js";
 import { parseScene, picture } from "./ext/draw-model.js";
+import { inkPicture, isInkSource, parseInk } from "./ext/ink-model.js";
+import { parseRef } from "./refs.js";
 import { sanitize, safeHref } from "./share-sanitize.js";
 import { leftOut } from "./share-leftout.js";
 
@@ -68,7 +70,12 @@ async function figures(body, skipped) {
     const figure = make("figure", f.lang === "mermaid" ? "diagram" : "drawing");
     try {
       if (f.lang === "mermaid") figure.append(await mermaidSvg(source));
-      else {
+      else if (isInkSource(source)) {   // handwriting
+        const ink = parseInk(source);
+        if (!ink) throw new Error("invalid handwriting");
+        if (!ink.strokes.length) { body = body.slice(0, f.fenceFrom) + body.slice(f.fenceTo); continue; }
+        figure.append(inkPicture(ink));
+      } else {
         const scene = source.trim() ? parseScene(source) : [];
         if (!scene) throw new Error("invalid drawing");
         if (!scene.length) { body = body.slice(0, f.fenceFrom) + body.slice(f.fenceTo); continue; }
@@ -103,7 +110,15 @@ function plots(host, skipped) {
 }
 
 /** Rewrites the preview's DOM (buttons, app-internal links, toolbars) into plain reading markup. */
-async function tidy(host, made, skipped, origin) {
+async function tidy(host, made, skipped, origin, exists) {
+  // Embedded notes are never part of the page (they are counted as left out), and `^block` ids are not shown.
+  for (const span of host.querySelectorAll("span.embed")) span.remove();
+  for (const a of host.querySelectorAll("a.wikilink")) {
+    const target = a.dataset.wiki || "";
+    if (a.textContent !== target) { a.replaceWith(...a.childNodes); continue; }   // written with its own label
+    const ref = parseRef(target, exists);
+    a.replaceWith([ref.name, ref.heading].filter(Boolean).join(" › "));
+  }
   for (const p of host.querySelectorAll("p")) { const f = made.get(p.textContent.trim()); if (f) p.replaceWith(f); }
   plots(host, skipped);
   for (const block of host.querySelectorAll(".pv-ext-block")) if (block.querySelector("iframe, canvas")) { skipped.embeds++; block.remove(); }
@@ -143,10 +158,11 @@ async function tidy(host, made, skipped, origin) {
   for (const table of host.querySelectorAll("table")) { const box = make("div", "table"); table.replaceWith(box); box.append(table); }
   for (const n of host.querySelectorAll(".pv-swatch")) n.remove();
   for (const n of host.querySelectorAll("[data-line]")) n.removeAttribute("data-line");
+  for (const p of host.querySelectorAll("p")) if (!p.textContent.trim() && !p.querySelector("img, svg, input, math, br")) p.remove();
 }
 
 /** { title, body } of a note -> { html, skipped }. */
-export async function renderShare(body, { origin = "" } = {}) {
+export async function renderShare(body, { origin = "", exists = () => false } = {}) {
   const skipped = { ...leftOut(body), figures: 0 };
   const stage = make("div", "pr-slide share-stage");   // "pr-slide": plots and formulas draw although nothing is on screen
   stage.setAttribute("aria-hidden", "true");
@@ -157,13 +173,13 @@ export async function renderShare(body, { origin = "" } = {}) {
   stage.append(host);
   document.body.append(stage);
   try {
-    const clean = body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").replace(/!\[\[[^\]\n]+\]\]/g, "");
+    const clean = body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
     const { body: md, made } = await figures(clean, skipped);
     const preview = createPreview(host, { hasNote: () => true, staticView: true });
     const slow = new Promise((_, reject) => setTimeout(() => reject(new Error("render timeout")), 45000));
     await Promise.race([preview.set(md, true), slow]);
     await Promise.race([Promise.all([...host.querySelectorAll(".np-slot")].map((s) => s.plotReady)), slow]);
-    await tidy(host, made, skipped, origin);
+    await tidy(host, made, skipped, origin, exists);
     const box = document.createElement("div");
     box.append(sanitize(host, document, { origin }));
     return { html: box.innerHTML, skipped };

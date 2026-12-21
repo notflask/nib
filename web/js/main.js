@@ -901,7 +901,7 @@ async function shareNote(id) {
   await flush();
   if (S.dirty) return;
   const o = await api.read(id);
-  await openShare({ note: { id: o.meta.linkId, title: o.meta.title, body: o.body }, vault: await api.vaultPath(), openAccount: openAccountPage });
+  await openShare({ note: { id: o.meta.linkId, title: o.meta.title, body: o.body }, vault: await api.vaultPath(), openAccount: openAccountPage, exists: noteExists(S) });
 }
 const shareItem = (m) => m && !m.trashed && { id: "share-web", title: SHARE.menu, label: SHARE.menu, icon: icon("globe", 15), run: () => shareNote(m.id) };
 

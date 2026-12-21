@@ -123,6 +123,10 @@ header { margin: 0 0 2.2rem; }
 .doc figure.diagram { background: #FDFCFA; color: #1D1B18; overflow-x: auto; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .doc figure.drawing svg, .doc figure.diagram svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 .doc figure.drawing svg { width: 100%; max-height: 460px; }
+.doc figure.drawing svg.nd-ink-svg { max-height: none; }
+.nd-ink-rule { stroke: var(--hairline-strong); stroke-width: 1px; vector-effect: non-scaling-stroke; fill: none; }
+.nd-ink-pen, .nd-ink-marker { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.nd-ink-marker { opacity: .32; }
 
 .doc .pv-footnotes { margin-top: 3em; font-size: .84em; color: var(--ink-soft); }
 .doc .pv-footnotes hr { margin: 0 0 1.2em; width: 100%; }

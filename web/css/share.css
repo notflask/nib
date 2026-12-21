@@ -45,6 +45,8 @@
   .share-body { display: flex; flex-direction: column; overflow-y: auto; }
   .share-preview { flex: none; height: 46dvh; border-right: 0; border-bottom: 1px solid var(--hairline); }
   .share-side { overflow: visible; flex: 1 0 auto; }
+  /* the main button stays in reach while the choices scroll */
+  .share-actions { position: sticky; bottom: 0; margin: auto calc(-1 * var(--s5)) calc(-1 * var(--s5)); padding: var(--s3) var(--s5); background: var(--raised); box-shadow: 0 -1px 0 var(--hairline); }
   .share-list .share-row { flex-wrap: wrap; }
 }
 @media (pointer: coarse) {

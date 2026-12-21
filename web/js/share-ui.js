@@ -103,7 +103,7 @@ let open = null;
 /**
  * note: { id (stable key), title, body }. `vault` names the vault, `openAccount` leads to the sign-in settings.
  */
-export async function openShare({ note, vault, openAccount }) {
+export async function openShare({ note, vault, openAccount, exists }) {
   open?.close();
   const d = el(document.body, "dialog", "", "share-sheet");
   open = d;
@@ -139,7 +139,7 @@ export async function openShare({ note, vault, openAccount }) {
 
   let page = null, current = null, days = 30;
   const [render, shares] = await Promise.all([
-    import("./share-render.js").then((m) => m.renderShare(note.body, { origin: new URL(account.server).origin })).catch((e) => { console.error(e); return null; }),
+    import("./share-render.js").then((m) => m.renderShare(note.body, { origin: new URL(account.server).origin, exists })).catch((e) => { console.error(e); return null; }),
     share.list().catch((e) => e),
   ]);
   if (!d.isConnected) return;
