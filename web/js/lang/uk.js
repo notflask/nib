@@ -1427,4 +1427,6 @@ export default {
   "draw-editor.zoomOut": "Зменшити",
   "draw-editor.zoomReset": "Скинути масштаб",
   "draw-editor.exportAs": "Експортувати як {0}",
+  "graph.zoomIn": "Збільшити",
+  "graph.zoomOut": "Зменшити",
 };

@@ -1005,7 +1005,7 @@ async function showGraph(local = false) {
     open: openNote,
     edges: api.graph,
     search: api.list,
-    color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : ""),
+    color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : n.folder ? tagCss(n.folder.split("/")[0]) : ""),
   }, { local });
 }
 

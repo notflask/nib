@@ -482,6 +482,8 @@ export default {
   "graph.tag": "Tag",
   "graph.allTags": "All tags",
   "graph.fit": "Show all",
+  "graph.zoomIn": "Zoom in",
+  "graph.zoomOut": "Zoom out",
   "graph.close": "Close graph",
   "graph.empty": "No notes match these filters.",
   "graph.layout": "Arranging…",

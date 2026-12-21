@@ -18,6 +18,8 @@ export const TEXT = i18nObject("graph", {
   tag: "Tag",
   allTags: "All tags",
   fit: "Show all",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
   close: "Close graph",
   empty: "No notes match these filters.",
   layout: "Arranging…",
@@ -59,24 +61,33 @@ function create(deps, startLocal) {
   const tagCount = new Map();
   for (const n of notes) for (const t of n.tags) tagCount.set(t, (tagCount.get(t) || 0) + 1);
   const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+  const chip = (cls, ic, label, options) => `<label class="graph-chip" data-chip="${cls}">${icon(ic, 15)}<span class="graph-chip-text"></span><span class="graph-chip-chevron">${icon("chevronDown", 13)}</span>
+        <select class="${cls}" aria-label="${esc(label)}">${options}</select></label>`;
   scrim.innerHTML = `<div class="graph" role="dialog" aria-modal="true" aria-label="${esc(TEXT.title)}" tabindex="-1">
-    <header class="graph-bar" data-tauri-drag-region>
-      <div class="graph-scope" role="group" aria-label="${esc(TEXT.scope)}">
-        <button type="button" data-scope="global">${esc(TEXT.global)}</button><button type="button" data-scope="local">${esc(TEXT.local)}</button>
-      </div>
-      <select class="graph-depth" aria-label="${esc(TEXT.depth)}">${[1, 2, 3].map((d) => option(d, TEXT.depth + " " + d)).join("")}</select>
-      <input class="graph-search" type="search" aria-label="${esc(TEXT.search)}" placeholder="${esc(TEXT.search)}" spellcheck="false" autocomplete="off">
-      <select class="graph-folder" aria-label="${esc(TEXT.notebook)}">${option("*", TEXT.allNotebooks)}${[...folders].sort().map((f) => option(f, f ? f.split("/").join(" / ") : TEXT.rootNotebook)).join("")}</select>
-      <select class="graph-tag" aria-label="${esc(TEXT.tag)}">${option("", TEXT.allTags)}${[...tagCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => option(t, "#" + t)).join("")}</select>
-      <span class="graph-space" data-tauri-drag-region></span>
-      <button type="button" class="icon-btn graph-fit" aria-label="${esc(TEXT.fit)}" title="${esc(TEXT.fit)}">${icon("focusOut")}</button>
-      <button type="button" class="icon-btn graph-close" aria-label="${esc(TEXT.close)}" title="${esc(TEXT.close)}">${icon("close")}</button>
-    </header>
     <div class="graph-stage">
       <canvas tabindex="0" role="application" aria-label="${esc(TEXT.canvas)}"></canvas>
       <p class="graph-note" hidden></p>
     </div>
-    <footer class="graph-foot"><span class="graph-count"></span><span class="graph-hint">${esc(TEXT.hint)}</span></footer>
+    <header class="graph-bar" data-tauri-drag-region>
+      <div class="graph-island graph-scopebox">
+        <div class="graph-scope" role="group" aria-label="${esc(TEXT.scope)}">
+          <button type="button" data-scope="global" aria-label="${esc(TEXT.global)}" title="${esc(TEXT.global)}">${icon("graph", 16)}<span>${esc(TEXT.global)}</span></button><button type="button" data-scope="local" aria-label="${esc(TEXT.local)}" title="${esc(TEXT.local)}">${icon("notes", 16)}<span>${esc(TEXT.local)}</span></button>
+        </div>
+        <div class="graph-depth" role="group" aria-label="${esc(TEXT.depth)}" hidden>${icon("link", 15)}${[1, 2, 3].map((d) => `<button type="button" data-depth="${d}" aria-label="${esc(TEXT.depth + " " + d)}">${d}</button>`).join("")}</div>
+      </div>
+      <div class="graph-island graph-filters">
+        <label class="graph-searchbox">${icon("search", 16)}<input class="graph-search" type="search" aria-label="${esc(TEXT.search)}" placeholder="${esc(TEXT.search)}" spellcheck="false" autocomplete="off"></label>
+        ${chip("graph-folder", "folder", TEXT.notebook, `${option("*", TEXT.allNotebooks)}${[...folders].sort().map((f) => option(f, f ? f.split("/").join(" / ") : TEXT.rootNotebook)).join("")}`)}
+        ${chip("graph-tag", "hash", TEXT.tag, `${option("", TEXT.allTags)}${[...tagCount].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => option(t, "#" + t)).join("")}`)}
+      </div>
+      <span class="graph-space" data-tauri-drag-region></span>
+      <button type="button" class="graph-round graph-close" aria-label="${esc(TEXT.close)}" title="${esc(TEXT.close)}">${icon("close", 18)}</button>
+    </header>
+    <footer class="graph-foot">
+      <span class="graph-island graph-count"></span>
+      <span class="graph-hint">${esc(TEXT.hint)}</span>
+      <span class="graph-island graph-zoom"><button type="button" data-zoom="out" aria-label="${esc(TEXT.zoomOut)}" title="${esc(TEXT.zoomOut)}">${icon("minus", 16)}</button><button type="button" data-zoom="in" aria-label="${esc(TEXT.zoomIn)}" title="${esc(TEXT.zoomIn)}">${icon("plus", 16)}</button><span class="graph-sep"></span><button type="button" class="graph-fit" aria-label="${esc(TEXT.fit)}" title="${esc(TEXT.fit)}">${icon("focusOut", 16)}</button></span>
+    </footer>
     <div class="graph-live" aria-live="polite"></div>
   </div>`;
   document.body.append(scrim);
@@ -112,7 +123,7 @@ function create(deps, startLocal) {
   function theme() {
     if (palette) return palette;
     const font = getComputedStyle(root).getPropertyValue("--font-ui").trim() || "system-ui";
-    palette = { node: resolve("var(--ink-faint)"), ink: resolve("var(--ink)"), link: resolve("var(--ink-faint)"), accent: resolve("var(--accent)"), halo: resolve("var(--paper-c)"), font };
+    palette = { node: resolve("var(--ink-faint)"), ink: resolve("var(--ink)"), soft: resolve("var(--ink-soft)"), pill: resolve("var(--raised)"), line: resolve("var(--hairline-strong)"), link: resolve("var(--ink-faint)"), accent: resolve("var(--accent)"), halo: resolve("var(--paper-c)"), font };
     labelWidth.clear();
     return palette;
   }
@@ -145,7 +156,7 @@ function create(deps, startLocal) {
       if (!again) settledNow();
     }
     if (autoFit && sim && !timer) {
-      const target = fitView(sim.x, sim.y, width, height);
+      const target = framing();
       const ease = still() ? 1 : 0.18;
       const next = { k: view.k + (target.k - view.k) * ease, x: view.x + (target.x - view.x) * ease, y: view.y + (target.y - view.y) * ease };
       const far = Math.abs(next.k - target.k) > target.k * 0.004 || Math.abs(next.x - target.x) > 0.5 || Math.abs(next.y - target.y) > 0.5;
@@ -154,6 +165,13 @@ function create(deps, startLocal) {
     }
     draw();
     if (again) invalidate();
+  }
+
+  /** Everything in view, in the part of the canvas the floating bars leave free. */
+  function framing() {
+    const top = q(".graph-bar").offsetHeight + 8, bottom = q(".graph-foot").offsetHeight + 16;
+    const v = fitView(sim.x, sim.y, width, Math.max(120, height - top - bottom));
+    return { ...v, y: v.y + top };
   }
 
   const nodeSize = (i) => Math.max(1.6, radius[i] * Math.min(view.k, 2.2));
@@ -208,6 +226,7 @@ function create(deps, startLocal) {
           ctx.arc(sx[i], sy[i], r, 0, 6.2832);
         }
         ctx.fill();
+        if (lit && view.k > 0.5) { ctx.strokeStyle = colors.halo; ctx.lineWidth = 1.5; ctx.stroke(); }
       }
     }
     ctx.globalAlpha = 1;
@@ -228,7 +247,7 @@ function create(deps, startLocal) {
     if (focus >= 0) ring(focus, 3, 2);
 
     // Labels: the focused note and its neighbours first, then the best linked ones; never on top of each other.
-    ctx.font = `12px ${colors.font}`;
+    ctx.font = `500 12px ${colors.font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
@@ -244,7 +263,7 @@ function create(deps, startLocal) {
       if (text.length > 42) text = text.slice(0, 40) + "…";
       let w = labelWidth.get(text);
       if (w === undefined) labelWidth.set(text, w = ctx.measureText(text).width);
-      const top = sy[i] + nodeSize(i) + 3;
+      const top = sy[i] + nodeSize(i) + (forced ? 11 : 4);   // a pill clears the ring around its node
       const cells = [];
       for (let cx = Math.floor((sx[i] - w / 2) / 48); cx <= Math.floor((sx[i] + w / 2) / 48); cx++) {
         for (let cy = Math.floor(top / 16); cy <= Math.floor((top + 13) / 16); cy++) cells.push(cx * 4096 + cy);
@@ -252,8 +271,22 @@ function create(deps, startLocal) {
       if (i !== focus && cells.some((c) => taken.has(c))) return;
       for (const c of cells) taken.add(c);
       ctx.globalAlpha = alpha;
-      ctx.strokeText(text, sx[i], top);
-      ctx.fillText(text, sx[i], top);
+      if (forced) {
+        // the focused note, its neighbours and the open note: a small glass pill
+        const padX = 8, h = 20, x0 = sx[i] - w / 2 - padX, y0 = top - 3;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x0, y0, w + padX * 2, h, 10); else ctx.rect(x0, y0, w + padX * 2, h);
+        ctx.fillStyle = colors.pill; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = i === focus || i === currentIndex ? colors.accent : colors.line; ctx.stroke();
+        ctx.fillStyle = colors.ink;
+        ctx.fillText(text, sx[i], top + 1);
+        ctx.lineWidth = 3; ctx.strokeStyle = colors.halo;
+      } else {
+        ctx.fillStyle = colors.soft;
+        ctx.strokeText(text, sx[i], top);
+        ctx.fillText(text, sx[i], top);
+        ctx.fillStyle = colors.ink;
+      }
       count++;
     };
     if (focus >= 0) { label(focus, true, 1); for (const j of graph.adj[focus]) if (count < 60) label(j, true, 1); }
@@ -339,11 +372,11 @@ function create(deps, startLocal) {
     autoFit = true;
     scrim.dataset.nodes = count;
     scrim.dataset.links = graph.links.length / 2;
-    q(".graph-count").textContent = txn(count, "{n} note", "{n} notes") + " · " + txn(graph.links.length / 2, "{n} link", "{n} links");
+    q(".graph-count").innerHTML = `${icon("graph", 15)}<span>${esc(txn(count, "{n} note", "{n} notes"))}</span><i></i><span>${esc(txn(graph.links.length / 2, "{n} link", "{n} links"))}</span>`;
     message.textContent = TEXT.empty;
     message.hidden = count > 0;
     // start near the final framing, so the first frames don't zoom wildly
-    const first = fitView(sim.x, sim.y, width, height);
+    const first = framing();
     view = alpha === 1 ? { ...first, k: Math.min(first.k, 1) } : first;
     run();
   }
@@ -353,6 +386,15 @@ function create(deps, startLocal) {
     for (const b of scrim.querySelectorAll("[data-scope]")) b.setAttribute("aria-pressed", String((b.dataset.scope === "local") === state.local));
     q('[data-scope="local"]').disabled = deps.current() == null;
     q(".graph-depth").hidden = !state.local;
+    for (const b of scrim.querySelectorAll("[data-depth]")) b.setAttribute("aria-pressed", String(Number(b.dataset.depth) === state.depth));
+    syncChips();
+  }
+  function syncChips() {
+    for (const c of scrim.querySelectorAll(".graph-chip")) {
+      const sel = c.querySelector("select"), text = sel.options[sel.selectedIndex]?.textContent || "";
+      c.querySelector(".graph-chip-text").textContent = text;
+      c.classList.toggle("on", sel.selectedIndex > 0);
+    }
   }
   function scope(local) {
     if (local === state.local || (local && deps.current() == null)) return;
@@ -523,9 +565,10 @@ function create(deps, startLocal) {
   q(".graph-close").addEventListener("click", () => close());
   q(".graph-fit").addEventListener("click", () => { autoFit = true; invalidate(); });
   q(".graph-scope").addEventListener("click", (e) => { const b = e.target.closest("[data-scope]"); if (b) scope(b.dataset.scope === "local"); });
-  q(".graph-depth").addEventListener("change", (e) => { state.depth = Number(e.target.value); rebuild(); });
-  q(".graph-folder").addEventListener("change", (e) => { state.folder = e.target.value === "*" ? null : e.target.value; rebuild(); });
-  q(".graph-tag").addEventListener("change", (e) => { state.tag = e.target.value; rebuild(); });
+  q(".graph-depth").addEventListener("click", (e) => { const b = e.target.closest("[data-depth]"); if (!b) return; state.depth = Number(b.dataset.depth); syncScope(); rebuild(); });
+  scrim.querySelector(".graph-foot").addEventListener("click", (e) => { const b = e.target.closest("[data-zoom]"); if (b) zoom(b.dataset.zoom === "in" ? 1.25 : 1 / 1.25); });
+  q(".graph-folder").addEventListener("change", (e) => { state.folder = e.target.value === "*" ? null : e.target.value; syncChips(); rebuild(); });
+  q(".graph-tag").addEventListener("change", (e) => { state.tag = e.target.value; syncChips(); rebuild(); });
   q(".graph-search").addEventListener("input", (e) => {
     const text = e.target.value.trim();
     const mine = ++searchRun;
