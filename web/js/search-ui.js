@@ -55,24 +55,54 @@ export function marked(value, ranges, escape) {
 }
 
 // Keep initial DOM work independent of the number of matches.
+// The list is redrawn often (opening a note moves the selection, a save updates a time), so rows are compared
+// with what is shown and only the ones whose HTML changed are replaced: selection, focus and scroll stay put.
 let observer;
+const shownRows = new WeakMap();   // box -> HTML of each row element, in order
+const tpl = document.createElement("template");
+function patchRows(box, html) {
+  const old = shownRows.get(box);
+  const kids = box.children;
+  if (old && old.length === kids.length) {
+    let changed = 0;
+    const n = Math.min(old.length, html.length);
+    for (let i = 0; i < n; i++) if (old[i] !== html[i]) changed++;
+    if (changed + Math.abs(old.length - html.length) <= Math.max(8, html.length / 4)) {
+      for (let i = 0; i < n; i++) {
+        if (old[i] === html[i]) continue;
+        tpl.innerHTML = html[i];
+        kids[i].replaceWith(tpl.content);
+      }
+      while (kids.length > html.length) box.lastElementChild.remove();
+      if (html.length > n) box.insertAdjacentHTML("beforeend", html.slice(n).join(""));
+      shownRows.set(box, html);
+      return;
+    }
+  }
+  box.innerHTML = html.join("");
+  shownRows.set(box, html);
+}
+
 export function renderResults(box, rows, row, empty) {
   observer?.disconnect();
   if (!rows.length) {
     box.innerHTML = '<div class="rows-empty"></div>';
     box.firstChild.textContent = empty;
+    shownRows.delete(box);
     return;
   }
   const top = box.scrollTop;
   const count = top ? Math.max(50, box.childElementCount) : 50;
-  box.innerHTML = rows.slice(0, count).map(n => row(n)).join("");
-  box.scrollTop = top;
+  patchRows(box, rows.slice(0, count).map(n => row(n)));
+  if (box.scrollTop !== top) box.scrollTop = top;
   if (rows.length <= count) return;
   let offset = count;
   observer = new IntersectionObserver(entries => {
     if (!entries.some(e => e.isIntersecting && e.target === box.lastElementChild)) return;
     observer.disconnect();
-    box.insertAdjacentHTML("beforeend", rows.slice(offset, offset + 50).map(n => row(n)).join(""));
+    const more = rows.slice(offset, offset + 50).map(n => row(n));
+    box.insertAdjacentHTML("beforeend", more.join(""));
+    shownRows.set(box, [...(shownRows.get(box) || []), ...more]);
     offset += 50;
     if (offset < rows.length) observer.observe(box.lastElementChild);
   }, { root: box, rootMargin: "400px" });
