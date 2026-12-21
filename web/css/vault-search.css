@@ -1,0 +1,45 @@
+/* Search and replace in all notes: a panel over the note list. */
+.list { position: relative; }
+.app.vsearching { --list-w: max(304px, min(420px, 38vw)); }
+.vsearch { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; min-height: 0; background: var(--list); }
+.vs-head { height: var(--toolbar-h); flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--s3) 0 var(--s4); }
+.vs-head h2 { margin: 0; font-size: var(--fs-label); font-weight: var(--fw-semibold); }
+.app.no-sidebar .vs-head { padding-left: 84px; }
+.vs-row { flex: none; display: flex; align-items: center; gap: var(--s1); margin: 0 var(--s3) var(--s2); }
+.vs-row input, .vs-row select { flex: 1; min-width: 0; height: var(--control-h); padding: 0 var(--s2); border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--sunken); color: var(--ink); font: inherit; font-size: var(--fs-label); caret-color: var(--accent); }
+.vs-row input:focus { outline: none; border-color: var(--accent-line); }
+.vs-toggle { flex: none; width: var(--control-h); height: var(--control-h); border-radius: var(--r-sm); font-family: var(--font-mono); font-size: var(--fs-caption); color: var(--ink-faint); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.vs-toggle:hover { background: var(--hover); color: var(--ink); }
+.vs-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.vsearch .btn { background: var(--sunken); }
+.vsearch .btn.primary { background: var(--accent); }
+.vsearch .btn:disabled { opacity: .5; cursor: default; }
+.vs-replace-all { flex: none; max-width: 70%; min-width: 0; white-space: nowrap; overflow: hidden; }
+.vs-replace-all.primary { height: auto; min-height: var(--control-h); white-space: normal; line-height: 1.25; }
+.vs-status { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: 0 var(--s4) var(--s2); font-size: var(--fs-caption); color: var(--ink-faint); }
+.vs-status .error { color: var(--status-4); }
+.vs-report { flex-basis: 100%; color: var(--ink-soft); overflow-wrap: anywhere; }
+.vs-report:empty, .vsearch [hidden] { display: none; }
+.vs-results { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--hairline); padding-bottom: var(--s4); }
+.vs-group { content-visibility: auto; contain-intrinsic-size: auto 80px; padding-top: var(--s2); }
+.vs-note, .vs-match { display: flex; align-items: flex-start; gap: var(--s2); padding: 0 var(--s3); }
+.vsearch input[type="checkbox"] { flex: none; margin: var(--s1) 0 0; accent-color: var(--accent); }
+.vs-go { flex: 1; min-width: 0; text-align: left; border-radius: var(--r-sm); padding: 2px var(--s1); }
+.vs-go:hover { background: var(--hover); }
+.vs-go:focus-visible, .vs-toggle:focus-visible, .vsearch .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.vs-name { display: flex; align-items: baseline; gap: var(--s2); font-size: var(--fs-label); font-weight: var(--fw-medium); color: var(--ink); }
+.vs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-folder { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-caption); font-weight: var(--fw-regular); color: var(--ink-faint); }
+.vs-count { font-size: var(--fs-caption); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.vs-snippet { font-size: var(--fs-caption); line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.vs-snippet del { text-decoration: line-through; }
+.vs-snippet ins { text-decoration: none; background: var(--accent-soft); color: var(--ink); border-radius: var(--r-xs); padding: 0 1px; }
+.vs-match.off .vs-snippet { color: var(--ink-faint); }
+.vs-rest { padding: 2px var(--s3) 0 var(--s10); font-size: var(--fs-caption); color: var(--ink-faint); }
+.vs-more { display: flex; margin: var(--s3) auto 0; }
+html.web .app.vsearching .vs-head { padding-left: var(--s4); }
+@media (pointer: coarse) {
+  html.web .vs-go { padding-top: var(--s2); padding-bottom: var(--s2); }
+  html.web .vs-toggle, html.web .vs-row input, html.web .vs-row select, html.web .vsearch .btn { min-height: 40px; }
+  html.web .vsearch input[type="checkbox"] { width: 20px; height: 20px; margin-top: var(--s2); }
+}

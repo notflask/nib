@@ -9,8 +9,11 @@
 @import "./editor-power.css";
 @import "./images.css";
 @import "./links.css";
+@import "./refs.css";
 @import "./history.css";
+@import "./conflicts.css";
 @import "./import.css";
+@import "./vault-search.css";
 @import "./agent-activity.css";
 @import "./telescope.css";
 @import "./windows.css";
@@ -24,5 +27,6 @@
 @import "./ext-lang-check.css";
 @import "./i18n.css";
 @import "./ext-plot.css";
+@import "./graph.css";
 @import "./motion.css";
 @import "./toast.css";

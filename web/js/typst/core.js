@@ -68,3 +68,41 @@ export async function compileBatch(group, items) {
   };
   return run(items);
 }
+
+const VECTOR = 0, PDF = 1;   // CompileFormatEnum of the compiler; it does not take the names
+
+/**
+ * A whole document as PDF (the PDF export). files: { "/img/name.png": Uint8Array } it may refer to.
+ * -> { pdf, dropped: paths of pictures Typst cannot read (they are left out) }, or throws the compiler's message.
+ */
+export async function compilePdf(source, files = {}) {
+  const $t = await typst();
+  const compiler = await $t.getCompiler();
+  const main = "/nib-export.typ";
+  const run = async (text, format) => {
+    compiler.addSource(main, text);
+    try {
+      const r = await compiler.compile({ mainFilePath: main, format, diagnostics: "unix" });
+      // "unix" diagnostics are lines of "file:line:column: error: message"
+      if (!r.result) throw new Error(String([].concat(r.diagnostics ?? [])[0] ?? "Typst error").replace(/^\S+:\d+:\d+: error: /, "").split("\n")[0]);
+      return r.result;
+    } finally { compiler.unmapShadow(main); }
+  };
+  const mapped = [], dropped = [];
+  const map = (path, data) => { compiler.mapShadow(path, data); mapped.push(path); };
+  try {
+    for (const [path, data] of Object.entries(files)) {
+      map(path, data);
+      // one damaged picture must not stop the whole export: an empty frame takes its place
+      try { await run(`#image("${path}")`, VECTOR); } catch {
+        dropped.push(path);
+        const blank = `/img/blank-${dropped.length}.svg`;
+        map(blank, new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect x="1" y="1" width="118" height="38" fill="none" stroke="#888" stroke-dasharray="4"/></svg>'));
+        source = source.replaceAll(`"${path}"`, `"${blank}"`);
+      }
+    }
+    return { pdf: await run(source, PDF), dropped };
+  } finally {
+    for (const path of mapped) compiler.unmapShadow(path);
+  }
+}

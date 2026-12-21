@@ -444,6 +444,11 @@ fn read_local(root: &Path, rel: &str) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Whether the file is no longer what `scan_local` saw.
+fn changed_since_scan(root: &Path, rel: &str, scanned: &BTreeMap<String, String>) -> bool {
+    read_local(root, rel).ok().map(|d| md5_hex(&d)).as_ref() != scanned.get(rel)
+}
+
 fn write_local(root: &Path, rel: &str, data: &[u8]) -> io::Result<()> {
     let path = local_path(root, rel);
     let new = !path.exists();
@@ -485,6 +490,15 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
         rep.warning = format!("{deletions} deletions were not applied because they would remove most of your notes. Check both sides, then sync again.");
     }
 
+    // Conflict view: keep the common ancestor of every conflict (and, below, the text of everything in step).
+    for action in &actions {
+        if let Action::Conflict { path, file } = action {
+            if let Some(b) = base.get(path) {
+                crate::conflicts::keep_ancestor(root, &b.md5, &file.md5);
+            }
+        }
+    }
+
     let mut taken: BTreeSet<String> = local.keys().cloned().collect();
     for action in actions {
         let outcome: Res<()> = (|| -> Res<()> {
@@ -508,6 +522,13 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     let data = remote.download(&file.id)?;
                     if md5_hex(&data) != file.md5 {
                         return Err(format!("{path}: download was corrupted"));
+                    }
+                    // Edited while we were busy: leave it. The next pass sees both sides changed and keeps both.
+                    if changed_since_scan(root, path, &local) {
+                        if !local.contains_key(path) {
+                            return Err(format!("{path}: a file appeared here while syncing; it was not overwritten"));
+                        }
+                        return Ok(());
                     }
                     write_local(root, path, &data).map_err(|e| format!("{path}: {e}"))?;
                     base.insert(path.clone(), Base { md5: file.md5.clone(), id: file.id.clone() });
@@ -535,7 +556,7 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     rep.conflicts += 1;
                 }
                 Action::DeleteLocal { path } => {
-                    if brake {
+                    if brake || changed_since_scan(root, path, &local) {
                         return Ok(());
                     }
                     let dst = local_path(&root.join(".trash"), &format!("sync-{}/{path}", now_ms / 1000));
@@ -561,6 +582,7 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
             rep.errors.push(e);
         }
     }
+    crate::conflicts::settle(root, base);
     Ok(rep)
 }
 
@@ -771,6 +793,19 @@ fn save_state(root: &Path, s: &VaultState) {
     if let (Some(p), Ok(b)) = (state_path(root), serde_json::to_vec(s)) {
         let _ = crate::mcp::atomic(&p, &b);
     }
+}
+
+/// Conflict view: what differs from the last sync, empty while nothing syncs this vault.
+#[tauri::command(async)]
+pub fn sync_pending(window: Window, app: State<crate::App>) -> Res<Vec<crate::conflicts::Pending>> {
+    only_main(&window)?;
+    let root = app.vault.lock().map_err(|e| e.to_string())?.root.clone();
+    if !(google_on(&load_config()) || crate::account::active()) || !crate::vaults::sync_on(&root) {
+        return Ok(Vec::new());
+    }
+    let base = state_path(&root).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<VaultState>(&b).ok()).unwrap_or_default().base;
+    let local = scan_local(&root).map_err(|e| e.to_string())?;
+    Ok(crate::conflicts::pending(&local, &base))
 }
 
 /// Drops the remembered sync state of a vault (after signing out, so the next account starts from scratch).
@@ -1070,6 +1105,8 @@ mod tests {
         files: BTreeMap<String, (String, Vec<u8>)>,
         next: u32,
         fail: BTreeSet<String>,
+        /// Written to disk during the next download, like typing while a sync runs.
+        during: Vec<(PathBuf, String)>,
     }
 
     impl Remote for Fake {
@@ -1091,6 +1128,7 @@ mod tests {
             Ok(RemoteFile { id: id.into(), md5: md5_hex(data) })
         }
         fn download(&mut self, id: &str) -> Res<Vec<u8>> {
+            for (path, text) in self.during.drain(..) { std::fs::write(path, text).unwrap(); }
             self.files.values().find(|(i, _)| i == id).map(|(_, d)| d.clone()).ok_or_else(|| "unknown id".into())
         }
         fn trash(&mut self, id: &str) -> Res<()> {
@@ -1204,6 +1242,35 @@ mod tests {
         assert_eq!(rep.deleted, 0);
         assert!(rep.warning.contains("20 deletions"));
         assert_eq!(r.files.len(), 20, "Drive keeps everything");
+    }
+
+    #[test]
+    fn edits_made_during_a_pass_are_not_overwritten_or_trashed() {
+        let (d, mut r, mut base) = setup();
+        run_cycle(&root(&d), &mut r, &mut base, 1).unwrap();
+        let id = r.files["Work/b.md"].0.clone();
+        r.update(&id, b"drive edit").unwrap();
+        let gone = r.files["a.md"].0.clone();
+        r.trash(&gone).unwrap();
+        // "Work/b.md" sorts first: both files are edited while it downloads
+        r.during = vec![(root(&d).join("Work/b.md"), "typed b".into()), (root(&d).join("a.md"), "typed a".into())];
+        let rep = run_cycle(&root(&d), &mut r, &mut base, 2).unwrap();
+        assert_eq!(std::fs::read_to_string(root(&d).join("Work/b.md")).unwrap(), "typed b");
+        assert_eq!(std::fs::read_to_string(root(&d).join("a.md")).unwrap(), "typed a");
+        assert_eq!((rep.downloaded, rep.deleted), (0, 0));
+        // the next pass keeps both versions of b and uploads the edited a
+        let next = run_cycle(&root(&d), &mut r, &mut base, 3_000).unwrap();
+        assert_eq!((next.conflicts, next.uploaded), (1, 1));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn a_drive_file_differing_only_in_case_does_not_replace_the_local_one() {
+        let (d, mut r, mut base) = setup();
+        r.create("A.md", b"from the web").unwrap();
+        let rep = run_cycle(&root(&d), &mut r, &mut base, 1).unwrap();
+        assert_eq!(std::fs::read_to_string(root(&d).join("a.md")).unwrap(), "alpha");
+        assert_eq!(rep.errors.len(), 1, "{:?}", rep.errors);
     }
 
     #[test]

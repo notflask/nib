@@ -38,7 +38,7 @@ Vault: `NOTES_VAULT=/path` or "Open vault folder…" in the palette (remembered)
 
 ## Using it
 A vault is a folder of `.md` files; subfolders are notebooks. Front matter keys: `status: active|hold|done|dropped`, `tags: a, b`, `pinned: true`.
-Keys: ⌘K palette · ⌘N new · ⌘S save · ⌘F filter · ⌘1 write · ⌘2 source · ⌘\ sidebar · ⌘[ ⌘] history · ⌘⇧⌫ trash · ⌘B ⌘I bold, italic · ⌘click opens a link. Autosave 0.7 s after typing. `[[` completes note titles. Renaming rewrites `[[links]]` everywhere. Trash lives in `<vault>/.trash`. Outside changes appear within 1.5 s; the note you are editing is never overwritten.
+Keys: ⌘K palette · ⌘N new · ⌘S save · ⌘F filter · ⌘1 write · ⌘2 source · ⌘\ sidebar · ⌘[ ⌘] history · ⌘⇧⌫ trash · ⌘B ⌘I bold, italic · ⌘click opens a link. Autosave 0.7 s after typing. ⌘⇧F searches and replaces in all notes (panel over the note list: case, whole word, regex, notebook and tag filters, per-match include/exclude, one undo for the whole replace; titles are searched, not replaced; regex replacements take `$1`, `$<name>`, `$&`, `\n`). A note that changed since the search is skipped, never overwritten. `[[` completes note titles. Renaming rewrites `[[links]]` everywhere. `[[Note#Heading]]` and `[[Note^block-id]]` (a block is named by ` ^id` at its end) jump there; `#` and `^` complete inside `[[`; `![[…]]` embeds the section in the preview; hover or long-press a link to peek. Trash lives in `<vault>/.trash`. Outside changes appear within 1.5 s; the note you are editing is never overwritten.
 
 ## Settings
 `web/js/settings.js` is the single place for defaults, validation, storage (in-app, no files to edit) and change events. The sheet opens with ⌘, (or the sliders button, or the palette) and applies live.
@@ -75,6 +75,9 @@ Order: All Notes, Templates (picker, makes a new note from a template), Pinned, 
 Settings → Appearance controls sidebar sections, counts, notebook icons, tag styling, row density and content, sorting, pin grouping and editor metadata. The preview uses the same row renderer as the list. The sort chip and settings read the same preferences. Reset appearance restores only the options defined in `web/js/appearance.js`.
 
 The notebook tree includes empty directories. Parent counts include descendants. Search reveals matches inside folded branches. Drag a notebook or a note onto a notebook to move it. The notebook context menu also moves a notebook back to the top level. Renames and moves preserve note IDs and title-based links. Confirming deletion moves the tree to a unique slot under `.trash`, where notes can be restored individually with their original paths.
+
+## Conflicts
+A conflict is a second note: `Title (Drive conflict …).md` (sync) or `Title (conflict).md` (editor recovery). `web/js/conflicts-ui.js` shows a banner above the list and on the note, a `↑ n` chip for changes waiting to sync, and the merge view (`web/js/merge.js`): two columns, stacked on phones, word highlights, current / copy / both per difference. Sync keeps the last synced text of each note in `<vault>/.nib/merge-base/` (never uploaded) as the common ancestor. Applying writes the result to the original and moves both earlier versions to the Trash (`conflicts.rs`, `web/web/conflicts.js`).
 
 ## Editor geometry
 Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).

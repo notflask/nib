@@ -5,10 +5,14 @@
 // - Missing formulas are queued, the newest request first (what the reader is looking at now), and sent to the
 //   worker in batches of up to BATCH formulas that share a size and colour: one compile per batch.
 // - Requests whose preview is gone by the time their turn comes are dropped unsent.
+// - A batch that does not finish in time gets the worker ended and started anew (nothing inside it can interrupt
+//   the compiler), then its formulas are tried one by one, so only the one that never finishes fails.
 // - Each formula ends up as one small <img> of a self-contained SVG: a single DOM node, no stylesheet, no script,
 //   nothing a formula could run, and no layout read to align it (the baseline is measured inside the worker).
 const BATCH = 48;
 const CACHE_MAX = 1500;
+const BATCH_MS = 15000, ONE_MS = 8000;   // generous: a first @preview package of the definitions downloads in here
+const BROKEN = /^unreachable|recursive use of an object|out of memory/i;   // the compiler trapped: do not reuse it
 
 const cache = new Map();     // key -> result ({ src, width, height, drop, pad } | { error })
 const waiting = new Map();   // key -> { key, group, item, waiters: [{ resolve, alive }] }
@@ -41,7 +45,14 @@ function getWorker() {
   if (worker || workerBroken || typeof Worker === "undefined") return worker;
   try {
     worker = new Worker(workerUrl(), { type: "module", name: "typst" });
-    worker.onmessage = (e) => { const c = calls.get(e.data?.id); if (!c) return; calls.delete(e.data.id); e.data.ok ? c.resolve(e.data.result) : c.reject(new Error(e.data.error)); };
+    worker.onmessage = (e) => {
+      const c = calls.get(e.data?.id);
+      if (!c) return;
+      if (e.data.started) { c.timer = setTimeout(expire, c.ms, e.data.id); return; }
+      clearTimeout(c.timer);
+      calls.delete(e.data.id);
+      e.data.ok ? c.resolve(e.data.result) : c.reject(new Error(e.data.error));
+    };
     worker.onerror = (e) => {
       // The script itself failed to load or start: use the main thread from now on, and retry what was pending there.
       e.preventDefault?.();
@@ -55,14 +66,28 @@ function getWorker() {
 let coreP = null;
 async function local(msg) {
   const core = await (coreP ||= import("./core.js"));
-  return msg.type === "warm" ? core.warmUp() : core.compileBatch(msg.group, msg.items);
+  return msg.type === "warm" ? core.warmUp() : msg.type === "pdf" ? core.compilePdf(msg.source, msg.files) : core.compileBatch(msg.group, msg.items);
 }
-function call(msg) {
+/** Ends the worker; whatever else was waiting on it goes to a new one. */
+function restart() {
+  worker?.terminate();
+  worker = null;
+  const pending = [...calls]; calls.clear();
+  for (const [, c] of pending) { clearTimeout(c.timer); call(c.msg, c.ms).then(c.resolve, c.reject); }
+}
+function expire(id) {
+  const c = calls.get(id);
+  if (!c) return;
+  calls.delete(id);
+  restart();
+  c.reject(Object.assign(new Error("Typst took too long"), { timeout: true }));
+}
+function call(msg, ms = BATCH_MS) {
   const w = getWorker();
   if (!w) return local(msg);
   return new Promise((resolve, reject) => {
     const id = ++seq;
-    calls.set(id, { resolve, reject, msg });
+    calls.set(id, { resolve, reject, msg, ms });
     w.postMessage({ id, ...msg });
   });
 }
@@ -71,6 +96,24 @@ function call(msg) {
 let warmed = null;
 export function warmUpTypst() {
   return (warmed ||= call({ type: "warm" }).catch(() => { warmed = null; }));
+}
+
+/** A whole document as PDF: see compilePdf in core.js. */
+export const typstPdf = (source, files) => call({ type: "pdf", source, files });
+
+/** One batch; if it runs out of time, each formula on its own with a limit of its own. */
+async function batch(group, items) {
+  try {
+    const results = await call({ type: "batch", group, items }, items.length > 1 ? BATCH_MS : ONE_MS);
+    if (worker && results.some((r) => BROKEN.test(r.error || ""))) restart();
+    return results;
+  } catch (e) {
+    if (!e.timeout) throw e;
+    if (items.length === 1) return [{ error: e.message }];
+    const out = [];
+    for (const item of items) out.push(...await batch(group, [item]));
+    return out;
+  }
 }
 
 // ── queue ──
@@ -104,7 +147,7 @@ async function pump() {
       const first = jobs[0].item;
       let results;
       try {
-        results = await call({ type: "batch", group: { px: BASE, color: first.color, preamble: first.preamble || "" }, items: jobs.map((j) => ({ expr: j.item.expr, display: !!j.item.display })) });
+        results = await batch({ px: BASE, color: first.color, preamble: first.preamble || "" }, jobs.map((j) => ({ expr: j.item.expr, display: !!j.item.display })));
       } catch (e) {
         results = jobs.map(() => ({ error: e?.message || String(e), transient: true }));
       }
