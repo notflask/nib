@@ -9,3 +9,4 @@ reference/
 .scratch/
 /release/
 web/dist-web
+web/dist-share
