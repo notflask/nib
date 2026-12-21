@@ -1,7 +1,7 @@
 // Typst math from a note is checked before the compiler sees it: a formula must not be able to run code (the compiler
 // downloads and runs @preview packages). In math, code starts with `#`; `$` would end the formula; `std.` and `image(`
-// reach the standard library. Only a few uses of # pass: a length (#h(1em)), a symbol (#sym.arrow), and what the
-// user's own definitions (settings) provide, with plain values as arguments. Pure string work, no DOM.
+// reach the standard library. Only a few uses of # pass: a length (#h(1em)), a symbol (#sym.arrow), plain styling
+// (#text(red)[x]), and what the user's own definitions (settings) provide, with plain values as arguments. Pure string work, no DOM.
 
 const MAX_LENGTH = 20000, MAX_DEPTH = 20;
 const NAME = /[\p{ID_Start}_][\p{ID_Continue}_-]*/uy;
@@ -11,6 +11,9 @@ const STRING = /"[^"\\#$]*"/y;
 const WORDS = new Set("true false none auto black gray silver white navy blue aqua teal eastern purple fuchsia maroon red orange yellow olive green lime left right center top bottom horizon".split(" "));
 // never callable from a note, even if the definitions reuse the name
 const NEVER = new Set("std eval read image plugin csv json yaml toml xml cbor".split(" "));
+
+// Typst's own functions that only style their content; like the user's, they get plain values only
+const STYLE = new Set("text box strong emph underline overline strike highlight smallcaps sub super upper lower".split(" "));
 
 const at = (re, s, i) => { re.lastIndex = i; return re.exec(s)?.[0] ?? null; };
 const skip = (s, i) => i + at(SPACE, s, i).length;
@@ -71,7 +74,7 @@ function code(s, i, names, depth) {
   if (fixed) end = i + fixed.length;
   else {
     const name = at(NAME, s, i + 1);
-    if (!name || !names.has(name)) return -1;
+    if (!name || !(names.has(name) || STYLE.has(name))) return -1;
     end = i + 1 + name.length;
     callable = true;
   }

@@ -61,6 +61,9 @@ const PRE = `// #let commented(x) = x
 #let eval(x) = x`;
 const refused = (e, pre = PRE) => assert.notEqual(typstMathProblem(e, pre), null, `accepted: ${e}`);
 const accepted = (e, pre = PRE) => assert.equal(typstMathProblem(e, pre), null, `refused: ${e}`);
+// plain styling works without definitions, but nothing can ride along in it
+for (const e of ["#text(red)[x]", "#text(fill: red, size: 12pt)[x]", "#box[ab] + 1", "#strong[#emph[x]]", '#underline(offset: 2pt)[y]']) accepted(e, "");
+for (const e of ["#text(eval(\"1\"))[x]", '#text(red)[#import "@preview/a:1.0.0": *]', "#box({ 1 })", "#box(read(\"/a\"))", "#text.with(red)[x]", "#text(size: 1em + 2em)[x]", "#show: x", "#box[$x$]", "#context 1"]) refused(e, "");
 n = 0;
 t("plain formulas, lengths and symbols pass", () => {
   for (const e of ["x^2 + y", "a #h(1em) b", "#sym.arrow.r x", "\\# \\$", "ul(x) + pdv(f, x)", '"a text" (x)', "#sym.arrow [x]"]) accepted(e, "");
