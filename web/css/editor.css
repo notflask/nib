@@ -2,7 +2,7 @@
 .editor-host { min-height: 320px; }
 .cm-editor { background: transparent; user-select: text; -webkit-user-select: text; }
 .cm-editor.cm-focused { outline: none; }
-.cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
+.editor-host .cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
 .cm-editor .cm-content { padding: 0 var(--s4) !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
 .cm-editor .cm-line { padding: 0 !important; }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
