@@ -118,6 +118,7 @@ export function createGrid(root, ctx) {
   function render() {
     if (!model) return;
     layout();
+    root.classList.toggle("is-narrow", root.clientWidth > 0 && root.clientWidth < 420);
     renderBar();
     renderHead();
     renderBody(true);
@@ -194,6 +195,7 @@ export function createGrid(root, ctx) {
       badge.hidden = !n || a === "groupby"; badge.textContent = n;
     }
     bar.querySelector(".nt-new span").textContent = TEXT.newRow;
+    bar.querySelector(".nt-new").setAttribute("aria-label", TEXT.newRow);
     const box = bar.querySelector(".nt-searchbox");
     box.hidden = !searching;
     bar.querySelector(".nt-search").placeholder = TEXT.search;
