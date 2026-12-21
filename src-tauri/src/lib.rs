@@ -274,7 +274,7 @@ fn restore(app: State<App>, id: usize) -> Result<(), String> {
 
 /// Pick up changes made outside the app. `protect` is the note with unsaved edits.
 #[tauri::command]
-fn rescan(app: State<App>, protect: Option<usize>) -> Result<Vec<usize>, String> {
+async fn rescan(app: State<'_, App>, protect: Option<usize>) -> Result<Vec<usize>, String> {   // async: off the UI thread
     with(&app, |v| Ok(v.rescan(protect)))
 }
 
