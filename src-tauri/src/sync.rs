@@ -485,6 +485,15 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
         rep.warning = format!("{deletions} deletions were not applied because they would remove most of your notes. Check both sides, then sync again.");
     }
 
+    // Conflict view: keep the common ancestor of every conflict (and, below, the text of everything in step).
+    for action in &actions {
+        if let Action::Conflict { path, file } = action {
+            if let Some(b) = base.get(path) {
+                crate::conflicts::keep_ancestor(root, &b.md5, &file.md5);
+            }
+        }
+    }
+
     let mut taken: BTreeSet<String> = local.keys().cloned().collect();
     for action in actions {
         let outcome: Res<()> = (|| -> Res<()> {
@@ -561,6 +570,7 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
             rep.errors.push(e);
         }
     }
+    crate::conflicts::settle(root, base);
     Ok(rep)
 }
 
@@ -771,6 +781,19 @@ fn save_state(root: &Path, s: &VaultState) {
     if let (Some(p), Ok(b)) = (state_path(root), serde_json::to_vec(s)) {
         let _ = crate::mcp::atomic(&p, &b);
     }
+}
+
+/// Conflict view: what differs from the last sync, empty while nothing syncs this vault.
+#[tauri::command(async)]
+pub fn sync_pending(window: Window, app: State<crate::App>) -> Res<Vec<crate::conflicts::Pending>> {
+    only_main(&window)?;
+    let root = app.vault.lock().map_err(|e| e.to_string())?.root.clone();
+    if !(google_on(&load_config()) || crate::account::active()) || !crate::vaults::sync_on(&root) {
+        return Ok(Vec::new());
+    }
+    let base = state_path(&root).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<VaultState>(&b).ok()).unwrap_or_default().base;
+    let local = scan_local(&root).map_err(|e| e.to_string())?;
+    Ok(crate::conflicts::pending(&local, &base))
 }
 
 /// Drops the remembered sync state of a vault (after signing out, so the next account starts from scratch).

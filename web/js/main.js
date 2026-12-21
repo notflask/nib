@@ -16,6 +16,7 @@ import { syncPage, TEXT as SYNC } from "./sync-ui.js";
 import { updatesPage, silentCheck, initUpdateButton, checkOnFocus } from "./updater-ui.js";
 import { vaultsPage, TEXT as VAULTS } from "./vaults-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
+import { initConflicts, openConflicts, rememberBase, update as updateConflicts, touch as touchPending, conflictsTest, TEXT as CONFLICTS } from "./conflicts-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
 import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js";
@@ -440,6 +441,7 @@ function sortMenu() {
 }
 
 function renderList() {
+  updateConflicts();
   const c = settings.get();
   $("sort-chip").textContent = `${tx(sorts.find(([key]) => key === c.sortBy)[1])} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
 
@@ -453,6 +455,7 @@ function renderList() {
 
 function renderChrome() {
   const m = S.current != null ? byId(S.current) : null;
+  updateConflicts();
   if ($("add-tag")) $("add-tag").disabled = !m || m.trashed;
   $("btn-pin").classList.toggle("on", !!m?.pinned);
   $("btn-pin").innerHTML = icon("pin");
@@ -755,6 +758,7 @@ async function recoverConflict(id) {
   for (let i = 0; i < 4; i++) {
     const text = editor.getDoc();
     await api.write(copy, text); // always the newest text
+    await rememberBase(byId(copy), S.base, text);
     if (S.current !== id) return; // the user moved on; their text is in the copy
     if (editor.getDoc() !== text) continue; // typed during the write: copy again
     S.dirty = false;
@@ -785,6 +789,7 @@ function flush() {
       upsert(await api.write(id, body));
       if (S.current === id) S.base = body;
       setState("Saved");
+      touchPending();
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
@@ -1110,6 +1115,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
     { id: "vaults", title: VAULTS.title + "…", icon: "folder", run: () => { PREF.cat = "vaults"; localStorage.setItem("pref.cat", "vaults"); openSettings(); } },
+    { id: "conflicts", title: CONFLICTS.command, icon: "restore", run: () => openConflicts() },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
@@ -2869,6 +2875,10 @@ async function boot() {
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
+  initConflicts({
+    notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
+    refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
+  });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -3714,6 +3724,7 @@ async function selftest() {
   selftestTray(check);
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
+  await conflictsTest(check, api);
   await log("DONE");
 }
 
