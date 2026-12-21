@@ -71,7 +71,7 @@ export async function renderMathInto(el, expr, display = false) {
   if (cfg.mode === "typst") {
     const job = typstJob(el, expr, display, cfg);
     const r = peekTypst(job) || await requestTypst([job], { urgent: false })[0];
-    placeTypst(el, r, expr, display);
+    placeTypst(el, r, expr, display, { px: job.px });
   } else {
     el.innerHTML = (await renderLatex(expr, display, cfg)).html;
     el.dataset.engine = "latex";
@@ -82,9 +82,10 @@ export async function renderMathInto(el, expr, display = false) {
 export async function renderMathHtml(expr, display = false) {
   const cfg = mathConfig();
   if (cfg.mode !== "typst") return (await renderLatex(expr, display, cfg)).html;
-  const r = await requestTypst([typstJob(document.body, expr, display, cfg)], { urgent: false })[0];
+  const job = typstJob(document.body, expr, display, cfg);
+  const r = await requestTypst([job], { urgent: false })[0];
   if (r.error) throw new Error(r.error);
-  return typstImage(r, expr, display).outerHTML;
+  return typstImage(r, expr, display, { px: job.px }).outerHTML;
 }
 
 export const mathError = (msg) => `<span class="pv-error" title="${esc(msg)}">${esc(msg)}</span>`;

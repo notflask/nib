@@ -15,8 +15,12 @@ const waiting = new Map();   // key -> { key, group, item, waiters: [{ resolve, 
 let queue = [];              // keys, next first
 let pumping = false;
 
-export const typstKey = (j) => JSON.stringify([j.preamble || "", j.px, j.color, j.display ? 1 : 0, j.expr]);
-const groupKey = (j) => JSON.stringify([j.preamble || "", j.px, j.color]);
+// Formulas are typeset once, at BASE pt, and drawn at any text size by scaling the picture (it is vector art and
+// Typst lays math out in proportion to the font size). So a heading, a slide or a plot label reuses what the
+// note preview already typeset, and the size is not part of the cache key.
+export const BASE = 16;
+export const typstKey = (j) => JSON.stringify([j.preamble || "", j.color, j.display ? 1 : 0, j.expr]);
+const groupKey = (j) => JSON.stringify([j.preamble || "", j.color]);
 
 /** The cached result for a job, or undefined. Never compiles. */
 export function peekTypst(job) {
@@ -100,7 +104,7 @@ async function pump() {
       const first = jobs[0].item;
       let results;
       try {
-        results = await call({ type: "batch", group: { px: first.px, color: first.color, preamble: first.preamble || "" }, items: jobs.map((j) => ({ expr: j.item.expr, display: !!j.item.display })) });
+        results = await call({ type: "batch", group: { px: BASE, color: first.color, preamble: first.preamble || "" }, items: jobs.map((j) => ({ expr: j.item.expr, display: !!j.item.display })) });
       } catch (e) {
         results = jobs.map(() => ({ error: e?.message || String(e), transient: true }));
       }
@@ -119,7 +123,7 @@ async function pump() {
 }
 
 /**
- * Typesets formulas. jobs: [{ expr, display, px, color, preamble }], most urgent first.
+ * Typesets formulas. jobs: [{ expr, display, px, color, preamble }], most urgent first (px only matters when drawing).
  * Returns one promise per job, resolving to the result, or to undefined if `alive()` turned false before it was sent.
  * `urgent` puts these jobs ahead of everything already queued (a fresh preview); otherwise they queue behind.
  */
@@ -152,30 +156,31 @@ export const renderTypst = (job) => requestTypst([job], { urgent: false })[0];
  * is set already, so nothing moves. Slides load theirs at once, decoded before they paint, so a slide never shows a gap.
  * The element is built once per result and cloned after that.
  */
-export function typstImage(r, expr, display, { lazy = false } = {}) {
-  let pair = protos.get(r);
-  if (!pair) protos.set(r, (pair = {}));
-  const kind = lazy ? "lazy" : "eager";
-  let proto = pair[kind];
+export function typstImage(r, expr, display, { lazy = false, px = BASE } = {}) {
+  let byKind = protos.get(r);
+  if (!byKind) protos.set(r, (byKind = new Map()));
+  const k = Math.round((px / BASE) * 1000) / 1000;
+  const kind = (lazy ? "lazy " : "eager ") + k;
+  let proto = byKind.get(kind);
   if (!proto) {
     proto = document.createElement("img");
     // loading and decoding come before src: a copy starts (or defers) its load by them
-    proto.loading = kind;
+    proto.loading = lazy ? "lazy" : "eager";
     proto.decoding = lazy ? "async" : "sync";
     proto.className = "pv-typst";
     proto.alt = expr;
     proto.draggable = false;
     // Block formulas may shrink to fit (aspect ratio kept).
-    const w = r.width + 2 * r.pad, h = r.height + 2 * r.pad;
+    const w = (r.width + 2 * r.pad) * k, h = (r.height + 2 * r.pad) * k;
     proto.style.width = `${w.toFixed(2)}px`;
     if (display) proto.style.aspectRatio = `${w.toFixed(2)} / ${h.toFixed(2)}`; else proto.style.height = `${h.toFixed(2)}px`;
-    proto.style.setProperty("--ty-pad", `${r.pad.toFixed(2)}px`);
-    if (!display) proto.style.setProperty("--ty-drop", `${r.drop.toFixed(2)}px`);
+    proto.style.setProperty("--ty-pad", `${(r.pad * k).toFixed(2)}px`);
+    if (!display) proto.style.setProperty("--ty-drop", `${(r.drop * k).toFixed(2)}px`);
     proto.src = r.src;
-    pair[kind] = proto;
+    byKind.set(kind, proto);
   }
   return proto.cloneNode(false);
 }
-const protos = new WeakMap();   // result -> <img> to clone
+const protos = new WeakMap();   // result -> Map(kind and scale -> <img> to clone)
 
 export const typstStats = () => ({ cached: cache.size, queued: queue.length, worker: !!worker && !workerBroken });

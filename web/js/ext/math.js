@@ -88,10 +88,10 @@ export function activate(api) {
   }
   const fail = (el, msg) => { el.innerHTML = mathError(String(msg || TEXT.error).split("\n")[0].slice(0, 160)); el.dataset.rendered = "1"; };
 
-  function placeTypstResult(el, item, r) {
+  function placeTypstResult(el, item, r, px) {
     try {
       const box = document.createElement("span");
-      placeTypst(box, r, item.expr, item.display, { lazy: !el.closest(".pr-slide, .pr-print") });
+      placeTypst(box, r, item.expr, item.display, { px, lazy: !el.closest(".pr-slide, .pr-print") });
       put(el, item, box.firstChild, "typst");
     } catch (e) { fail(el, e?.message); }
   }
@@ -106,7 +106,7 @@ export function activate(api) {
       if (!item) continue;
       const job = typstJob(el, item.expr, item.display, cfg);
       const hit = peekTypst(job);
-      if (hit) ready.push([el, item, hit]); else todo.push({ el, item, job });
+      if (hit) ready.push([el, item, hit, job.px]); else todo.push({ el, item, job });
     }
     const vh = window.innerHeight || 800;
     for (const t of todo) {
@@ -114,13 +114,13 @@ export function activate(api) {
       t.rank = r.bottom < -vh * 0.5 ? 2 : r.top > vh * 1.5 ? 1 : 0;   // on screen (with a margin), below, above
     }
     // write: everything cached, at once
-    for (const [el, item, r] of ready) placeTypstResult(el, item, r);
+    for (const [el, item, r, px] of ready) placeTypstResult(el, item, r, px);
     if (!todo.length) return;
     todo.sort((a, b) => a.rank - b.rank);   // stable: document order within each band
     const promises = requestTypst(todo.map((t) => t.job), { alive: isCurrent });
     await Promise.all(promises.map((p, i) => p.then((r) => {
-      const { el, item } = todo[i];
-      if (r && isCurrent() && el.isConnected) placeTypstResult(el, item, r);
+      const { el, item, job } = todo[i];
+      if (r && isCurrent() && el.isConnected) placeTypstResult(el, item, r, job.px);
     })));
   }
 
