@@ -113,8 +113,8 @@ export function createTabActions(app) {
     },
 
     /** Restore the tabs of vault `key`; returns the tab that was active, or null. */
-    load(key) {
-      return ui.loadVault(key, ([folder, title]) => app.notes().find((n) => !n.trashed && n.folder === folder && n.title === title)?.id ?? null);
+    load(key, data) {
+      return ui.loadVault(key, ([folder, title]) => app.notes().find((n) => !n.trashed && n.folder === folder && n.title === title)?.id ?? null, data);
     },
   };
 }

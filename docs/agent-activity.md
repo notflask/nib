@@ -2,6 +2,8 @@
 
 **Unread marks.** Notes an agent creates or updates over MCP get an accent dot in the list; notebooks containing them show a subtle badge. Marks are stored per vault in the config dir (`unread-<vault hash>.json`) and cleared when the note is opened.
 
+**Watching an agent write.** When a call changes a note body, the backend emits `agent-edit` `{agent, noteId, chars}` before `vault-changed`. If that note is open, `web/js/agent-writer.js` plays the change back with a named second cursor; the list row shows a live marker either way. The note is already saved, and the editor document is complete from the first moment: the playback is only decorations (not-yet-typed text hidden, removed text drawn as a widget), so it can be dropped at any time (typing, switching notes, closing) without touching text. Each agent call is one undo step. A pill offers to follow the cursor when it is out of view. Settings -> Agents has "Show agents writing" and the speed; with animations off or reduced motion the text appears at once with a fading highlight.
+
 **Activity feed.** Settings -> Agents lists connected agents with last-seen time and a feed of the last 200 read/write/create/delete events (ring buffer, newest first). A note row flashes in the accent colour when an agent reads or writes it (skipped with reduced motion). Clicking an event opens the note.
 
 **Agent-ready templates.** Inside a note in the `Templates` notebook, either form is visible to agents (`get_template`, `read_note`) and stripped when the template is used for a note or inserted:

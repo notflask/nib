@@ -1,5 +1,6 @@
 // Desktop selftest of the tabs: the real editor, saving and switching. Leaves one tab behind, as it found it.
 import { panes } from "./tabs.js";
+import { agentWriter } from "./agent-writer.js";
 
 export async function tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ }) {
   const M = tabs.model;
@@ -37,10 +38,43 @@ export async function tabsSelftest({ check, sleep, tabs, openNote, newNote, api,
     check("tabs: side by side", M.peer?.id === a && S.current === b && document.querySelector(".pane").dataset.split === "right");
     await sleep(100);
     check("tabs: the other pane is read-only", document.querySelector(".peer .cm-content")?.contentEditable === "false");
+    agentWriter.edited({ agent: "claude-code", noteId: a, chars: 30 });
+    await api.write(a, (await api.read(a)).body + "\nfrom the agent, typed in the other pane\n");
+    await refreshAll();
+    await sleep(150);
+    const other = tabs.ui.peerEditor();
+    check("tabs: the other pane is one of the agent's editors", other?.noteId === a && other.editor.view.state.doc.toString().includes("from the agent"));
+    await sleep(3000);
     await tabs.otherPane();
     check("tabs: focus moves to the other pane", S.current === a && M.peer?.id === b);
     tabs.unsplit();
   }
+  // each save says what its text started from: an outside change is merged in, not overwritten
+  const put = async (id, body) => { await api.write(id, body); await refreshAll(); };
+  await openNote(a);
+  await put(a, "top\n\nmiddle\n\nbottom\n");
+  await openNote(b); await openNote(a);
+  editor.view.dispatch({ changes: { from: 0, insert: "typed " } });
+  await api.write(a, "top\n\nmiddle\n\nbottom outside\n");
+  const count = S.notes.length;
+  await openNote(b);
+  check("tabs: changes in different places are merged", (await api.read(a)).body === "typed top\n\nmiddle\n\nbottom outside\n" && S.notes.length === count);
+  await openNote(a);
+  editor.view.dispatch({ changes: { from: 0, to: 5, insert: "mine!" } });
+  await api.write(a, "theirs\n\nmiddle\n\nbottom outside\n");
+  await openNote(b);
+  check("tabs: changes in the same place make a (conflict) note", (await api.read(a)).body.startsWith("theirs") && S.notes.length === count + 1);
+  // a read-only window (web) keeps every pane and every switch read-only
+  editor.setReadOnly(true);
+  await openNote(a);
+  const locked = editor.getDoc();
+  type("never");
+  await openNote(b);
+  type("never");
+  check("tabs: read-only survives switching tabs", !editor.getDoc().includes("never"));
+  await openNote(a);
+  check("tabs: read-only keeps the text", editor.getDoc() === locked);
+  editor.setReadOnly(false);
   await tabs.close(M.active);
   check("tabs: close", M.list.length === 1 && bar().hidden);
   await tabs.reopen();

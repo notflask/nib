@@ -8,6 +8,7 @@ import { autocompletion } from "@codemirror/autocomplete";
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
+import { agentEdit, agentWriter } from "./agent-writer.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
@@ -221,7 +222,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const pairSlot = new Compartment();
   const listSlot = new Compartment();
   const pasteSlot = new Compartment();
-  let cfg = settings;
+  const roSlot = new Compartment();
+  let cfg = settings, readOnly = false;
 
   // Disable built-in keymap and URL paste so each can be toggled live via its own compartment.
   const mdSupport = markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages, addKeymap: false, pasteURLAsLink: false });
@@ -333,6 +335,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     { key: "Backspace", run: deleteMarkupBackward },
   ])) : []);
   const pasteExt = (on) => (on ? pasteURLAsLink : []);
+  // Read-only (web: another tab has the vault): typing, widgets and extensions change nothing; reloads still come in.
+  const roExt = () => (readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.transactionFilter.of((tr) => (tr.docChanged && !tr.annotation(agentEdit) ? [] : tr))] : []);
   const hint = () => {
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
@@ -343,6 +347,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   };
 
   const extensions = () => [
+    roSlot.of(roExt()),
     history(),
     EditorState.allowMultipleSelections.of(true),
     drawSelection(),
@@ -464,7 +469,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       vimCm = null;
       let next = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: extensions() }, { history: historyField });
       const change = textChange(next.doc.toString(), next.toText(text).toString());
-      if (change) next = next.update({ changes: change, annotations: Transaction.addToHistory.of(false) }).state;
+      if (change) next = next.update({ changes: change, annotations: [Transaction.addToHistory.of(false), agentEdit.of(true)] }).state;   // from disk: also when read-only
       view.setState(next);
       attachVim();
     },
@@ -488,13 +493,9 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       if (prev.vim !== next.vim) { vimCm = null; attachVim(); }
       view.requestMeasure();
     },
-    /** Replace text without losing caret or undo history (external change). */
-    patchDoc(text) {
-      const cur = view.state.doc.toString();
-      if (cur === text) return;
-      const sel = view.state.selection.main;
-      view.dispatch({ changes: { from: 0, to: cur.length, insert: text }, selection: { anchor: Math.min(sel.anchor, text.length) }, annotations: [] });
-    },
+    /** Replace text without losing caret or undo history (external change). With the note's id, an agent's edit is played back. */
+    patchDoc(text, noteId) { agentWriter.patch(view, noteId, text); },
+    setReadOnly(on) { readOnly = on; view.dispatch({ effects: roSlot.reconfigure(roExt()) }); },
     /** Run a Vim ex command (tests, palette). */
     ex(cmd) { const cm = getCM(view); if (cm) Vim.handleEx(cm, cmd); },
     /** Insert text at the caret (templates). */

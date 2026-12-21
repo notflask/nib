@@ -104,7 +104,7 @@ export function convert(notes, options = {}) {
     if (found && !typstMode) { tag = found[1]; expr = src.replace(found[0], ""); }
     const num = display && options.numberedEquations && !t.unnumbered && !tag && !/\\nonumber\b|\\notag\b/.test(src);
     if (typstMode) {
-      problem = typstMathProblem(expr);
+      problem = typstMathProblem(expr, options.preamble);
       if (!problem) typ = expr;
     } else {
       try { typ = latexToTypst(expr, options.macros); } catch (e) {

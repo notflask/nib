@@ -2,6 +2,7 @@
 // every switch of notes goes through main.js (`actions`), which saves first.
 import { createModel } from "./tabs-model.js";
 import { createPeerView } from "./editor.js";
+import { agentWriter } from "./agent-writer.js";
 import { icon } from "./icons.js";
 import { i18nObject, f } from "./i18n.js";
 
@@ -77,11 +78,12 @@ export function createTabs({ pane, host, actions }) {
 
   // ── persistence, per vault ──
   let vault = null, saveTimer = 0;
+  const snapshot = () => ({ ...M.serialize(), r: ratio });
   const writeNow = () => {
     clearTimeout(saveTimer);
-    if (vault == null) return;
+    if (vault == null || host.readOnly?.()) return;   // the tab that owns the vault keeps the layout
     const all = read();
-    all[vault] = { ...M.serialize(), r: ratio };
+    all[vault] = snapshot();
     try { localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* storage full or blocked */ }
   };
   const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(writeNow, 200); };
@@ -149,13 +151,16 @@ export function createTabs({ pane, host, actions }) {
     peerMeta.hidden = !cfg.showMeta;
     peerMeta.innerHTML = note ? host.meta(note) : "";
     peerBox.setAttribute("aria-label", TEXT.second(title(tab)));
-    const key = JSON.stringify([tab.id, mode, text, cfg.lineNumbers, cfg.wordWrap, cfg.tabSize]);
+    const key = JSON.stringify([tab.id, mode, cfg.lineNumbers, cfg.wordWrap, cfg.tabSize, text]);
     if (key === shown) return;
-    const same = shown && JSON.parse(shown)[0] === tab.id;
+    const last = shown && JSON.parse(shown), same = last && last[0] === tab.id;
+    // only the text changed: apply it as a change, so an agent's edit is typed here too
+    const onlyText = same && mode === "source" && view && JSON.stringify(last.slice(0, -1)) === JSON.stringify(JSON.parse(key).slice(0, -1));
     const at = same ? peerScroll.scrollTop : tab.scroll?.top || 0;
     shown = key;
     column.dataset.mode = mode;
     if (mode === "preview") { previewer ??= host.preview(peerPreview, () => (M.peer ? { id: M.peer.id, title: title(M.peer) } : null)); previewer.set(text); }
+    else if (onlyText) return agentWriter.patch(view.view, tab.id, text);
     else { view ??= createPeerView(peerEditorHost); view.set(text, cfg); }
     peerScroll.scrollTop = at;
     requestAnimationFrame(() => { if (shown === key) peerScroll.scrollTop = at; });
@@ -165,7 +170,8 @@ export function createTabs({ pane, host, actions }) {
     const tab = M.peer;
     const seq = ++peerSeq;
     if (!tab) { shown = null; return; }
-    if (tab.state) paintPeer(tab, tab.state.doc.toString());
+    const showsIt = shown && JSON.parse(shown)[0] === tab.id;
+    if (tab.state && !showsIt) paintPeer(tab, tab.state.doc.toString());
     else if (shown && JSON.parse(shown)[0] !== tab.id) { shown = null; peerEditorHost.hidden = true; }
     try {
       const text = await host.readBody(tab.id);
@@ -316,11 +322,19 @@ export function createTabs({ pane, host, actions }) {
     model: M,
     render,
     narrow: () => narrow.matches,
-    /** The window is about to show another vault: write this one's tabs and stop saving. */
-    leaveVault() { writeNow(); vault = null; M.reset(); render(); },
+    /** The second pane as an editor an agent's edit can be played in, or null. */
+    peerEditor: () => (M.peer && view && !peerEditorHost.hidden && column.dataset.mode === "source" && shown && JSON.parse(shown)[0] === M.peer.id
+      ? { editor: view, noteId: M.peer.id } : null),
+    /** The notes are about to get new ids (another vault, a reload): write the tabs, forget them and stop saving.
+     *  Returns what `loadVault` needs to bring the same ones back. */
+    leaveVault() {
+      writeNow();
+      const kept = { vault, data: snapshot() };
+      vault = null; M.reset(); render();
+      return kept;
+    },
     /** Read the saved tabs of `key`; returns the tab to open, or null. From now on changes are saved. */
-    loadVault(key, idOf) {
-      const data = read()[key];
+    loadVault(key, idOf, data = read()[key]) {
       const active = M.restore(data, idOf);
       setRatio(data?.r);
       vault = key;

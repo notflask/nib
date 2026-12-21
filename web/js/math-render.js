@@ -3,8 +3,20 @@
 // Mode and the user's own definitions come from the Math extension settings.
 import { extConfig } from "./extensions.js";
 import { parseLatexMacros } from "./latex-macros.js";
-import { requestTypst, peekTypst, warmUpTypst, typstImage } from "./typst/engine.js";
-export { parseLatexMacros, requestTypst, peekTypst, warmUpTypst };
+import { requestTypst as compile, peekTypst as cached, warmUpTypst, typstImage } from "./typst/engine.js";
+import { typstMathProblem } from "./typst/check.js";
+import { i18nObject } from "./i18n.js";
+export { parseLatexMacros, warmUpTypst };
+
+export const TEXT = i18nObject("math", { blocked: "Blocked: code in a formula ({0})" });
+
+// A formula that would run code (typstJob marks it) never reaches the compiler: it has its error right away.
+export const peekTypst = (job) => (job.blocked ? { error: job.blocked } : cached(job));
+export function requestTypst(jobs, opts) {
+  const allowed = compile(jobs.filter((j) => !j.blocked), opts);
+  let i = 0;
+  return jobs.map((j) => (j.blocked ? Promise.resolve({ error: j.blocked }) : allowed[i++]));
+}
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -52,7 +64,8 @@ const hex = (css) => {
 export function typstJob(host, expr, display, cfg = mathConfig()) {
   const cs = host ? getComputedStyle(host) : null;
   const px = Math.round((parseFloat(cs?.fontSize) || 16) * (display ? 1.1 : 1) * 10) / 10;
-  return { expr, display: !!display, px, color: hex(cs?.color), preamble: cfg.preambleTypst };
+  const problem = typstMathProblem(expr, cfg.preambleTypst);
+  return { expr, display: !!display, px, color: hex(cs?.color), preamble: cfg.preambleTypst, blocked: problem && TEXT.blocked.replace("{0}", problem) };
 }
 
 /** Puts a Typst result into `el` as an <img>; throws the compiler's message for a formula that failed. */

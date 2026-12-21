@@ -55,6 +55,8 @@ const uniqueTitle = (vault, folder, title) => {
 };
 function addNote(vault, title, body) {
   const clean = (title || "").replace(/[\\/:*?"<>|\n\r]+/g, " ").trim().slice(0, 80) || "Shared note";
+  // another tab has the vault: hand the text over to it
+  if (vault.elsewhere) return vault.elsewhere(clean, body);
   return vault.createWithContent("", uniqueTitle(vault, "", clean), body, null);
 }
 
@@ -87,7 +89,7 @@ export function watchLaunchFiles(getVault, flush, loaded) {
     for (const h of params.files) {
       const f = await h.getFile();
       if (f.size > 2 * 1024 * 1024) continue;
-      addNote(v, base(f.name), await f.text());
+      await addNote(v, base(f.name), await f.text());
     }
     await flush();
     if (loaded()) location.reload();

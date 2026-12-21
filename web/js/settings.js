@@ -78,6 +78,8 @@ export const DEFAULTS = Object.freeze({
   glass: 55,               // % see-through when transparency is on
   transparency: true,      // translucent window, macOS style
   animations: true,
+  agentWrite: true,        // show an MCP agent typing into the open note
+  agentSpeed: "normal",    // calm | normal | instant
   seasonSnow: false,       // December–January falling snow (off by default)
   seasonLights: false,     // December–January top-edge garland (off by default)
   seasonSnowIntensity: 50, // % snow particle density (10..100)
@@ -138,6 +140,8 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
+  pick("agentWrite", (v) => typeof v === "boolean");
+  pick("agentSpeed", (v) => ["calm", "normal", "instant"].includes(v));
   pick("seasonSnow", (v) => typeof v === "boolean");
   pick("seasonLights", (v) => typeof v === "boolean");
   if (Number.isFinite(input.seasonSnowIntensity)) o.seasonSnowIntensity = Math.round(clamp(input.seasonSnowIntensity, RANGE.seasonSnowIntensity) / 10) * 10;

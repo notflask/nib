@@ -4,6 +4,7 @@ import { i18nSelftest } from "./i18n-test.js";
 import { i18nObject, tx, txn, N, locale, setLanguage, onLanguageChange, getLanguage, LANGUAGES } from "./i18n.js";
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
+import { agentWriter } from "./agent-writer.js";
 import { platformTest } from "./platform.js";
 import { initWindowControls } from "./wincontrols.js";
 import { startConfigSync } from "./config-sync.js";
@@ -31,6 +32,7 @@ import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, s
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createTabActions } from "./tabs-actions.js";
+import { mergeBodies } from "./recover.js";
 import { TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
@@ -437,7 +439,7 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${nbIcon(n.folder, 14, n.folder ? "notebook" : "notes")}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${n.unread && !n.trashed ? dot() : ""}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
+    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
@@ -727,7 +729,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
     await flush();
     if (seq !== openSeq) return;
     if (unsaved()) {
-      if (S.saveFailed) return setState("Save failed. Staying on this note so nothing is lost");
+      if (S.saveFailed || S.readOnly) return setState("Save failed. Staying on this note so nothing is lost");
       continue;
     }
     o = await api.read(id, true);
@@ -797,6 +799,9 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
 // save chain (that would wait on itself), so leaving a removed note is deferred.
 async function recoverConflict(id) {
   clearTimeout(S.timer);
+  await api.rescan(null);
+  await refreshAll();
+  if (await mergeIn(id)) return;
   const cur = byId(id);
   const title = `${(cur?.title || "Untitled").slice(0, 90)} (conflict)`;
   const copy = await api.create(cur?.folder || "", title);
@@ -817,7 +822,7 @@ async function recoverConflict(id) {
       return;
     }
     S.base = o.body;
-    S.patching = true; editor.patchDoc(o.body); S.patching = false;
+    S.patching = true; editor.patchDoc(o.body, id); S.patching = false;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o);
     setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
@@ -827,16 +832,47 @@ async function recoverConflict(id) {
   setState("Changed elsewhere. Your earlier text is in a “(conflict)” note");
 }
 
+/** Typed text and the outside change touch different places: keep both in the note. False: they do not fit together. */
+async function mergeIn(id) {
+  for (let i = 0; i < 4; i++) {
+    const m = byId(id);
+    if (!m || m.trashed || S.current !== id || S.readOnly) return false;
+    const o = await api.read(id);
+    if (S.current !== id) return false;
+    const mine = editor.getDoc();
+    const text = mergeBodies(S.base, mine, o.body);
+    if (text == null) return false;
+    try {
+      upsert(await api.write(id, text, o.body));
+    } catch (e) {
+      if (!/conflict/i.test(String(e))) throw e;
+      await api.rescan(null); // it changed once more
+      continue;
+    }
+    if (S.current !== id) return true;
+    // typed during the write: the next round merges from the text those keys went into
+    if (editor.getDoc() !== mine) { S.base = mine; S.dirty = true; continue; }
+    S.dirty = false;
+    S.base = text;
+    S.patching = true; editor.patchDoc(text, id); S.patching = false;
+    if (S.mode !== "source") previewNow();
+    renderMeta(o.meta); renderBacklinks(o);
+    setState("Changed elsewhere. Both changes are kept");
+    return true;
+  }
+  return false;
+}
+
 function flush() {
   clearTimeout(S.timer);
   S.saving = S.saving.then(async () => {
-    if (!S.dirty || S.current == null) return;
+    if (!S.dirty || S.current == null || S.readOnly) return;
     const id = S.current;
     const body = editor.getDoc();
     S.dirty = false;
     S.saveFailed = false;
     try {
-      upsert(await api.write(id, body));
+      upsert(await api.write(id, body, S.base));
       if (S.current === id) S.base = body;
       setState("Saved");
       touchPending();
@@ -844,6 +880,7 @@ function flush() {
       plg.emit("note-saved", { id });
     } catch (e) {
       console.error(e);
+      if (S.readOnly) return;   // the vault moved to another tab, which keeps this text (web/web/backend.js)
       if (/conflict/i.test(String(e)) && S.current === id) {
         try { await recoverConflict(id); return; } catch (x) { console.error(x); }
       }
@@ -2716,7 +2753,7 @@ async function syncExternal1(force) {
     if (S.current !== cur.id) return;
     if (S.dirty) { if (o.body !== S.base) await recoverConflict(cur.id); return; }
     if (o.body !== editor.getDoc()) {
-      S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
+      S.patching = true; editor.patchDoc(o.body, cur.id); S.patching = false; S.base = o.body;
       if (S.mode !== "source") previewNow();
       renderMeta(o.meta); renderBacklinks(o);
     }
@@ -2728,7 +2765,7 @@ async function syncExternal1(force) {
   } else if (cur && changed.includes(cur.id) && !S.dirty) {
     const o = await api.read(cur.id);
     if (S.dirty || S.current !== cur.id) return; // typed or switched while we were reading
-    S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
+    S.patching = true; editor.patchDoc(o.body, cur.id); S.patching = false; S.base = o.body;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o);
   }
@@ -2766,6 +2803,48 @@ const vaultSearchHost = {
     window.dispatchEvent(new Event("nib-closed"));
   },
   closed: () => editor.view.focus(),
+};
+
+// Web only: what the tab handover needs from the editor (web/web/backend.js).
+const closeOverlays = () => document.querySelectorAll(".ext-ov-x").forEach((x) => x.click());   // drawings store on close
+const tabApp = {
+  /** Everything typed goes to the vault; false when something could not be stored. */
+  async save() {
+    closeOverlays();
+    if (S.current != null && document.activeElement === $("title")) await commitTitle();
+    await flush();
+    return !S.dirty;
+  },
+  /** The unsaved text, without writing it: this tab has lost the vault. */
+  capture() {
+    closeOverlays();
+    clearTimeout(S.timer);
+    const out = S.dirty && S.current != null ? { path: byId(S.current)?.linkId, text: editor.getDoc() } : null;
+    S.dirty = false;
+    return out;
+  },
+  setReadOnly(on) {
+    S.readOnly = on;
+    editor.setReadOnly(on);
+    $("title").readOnly = on;
+    document.documentElement.classList.toggle("vault-ro", on);
+  },
+  /** The vault was read again from storage: ids are new, so find the open note by its path. */
+  async reload() {
+    const path = byId(S.current)?.linkId, top = $("scroller").scrollTop;
+    const kept = tabs.ui.leaveVault(); // first: no tab may keep an id from before
+    await S.saving;
+    clearTimeout(S.timer);
+    Object.assign(S, { dirty: false, current: null, history: [], fragments: [], hpos: -1 });
+    lastTrash = null;
+    await refreshAll();
+    const active = tabs.load(kept.vault, kept.data);
+    const same = S.notes.find((n) => n.linkId === path && !n.trashed);
+    if (same) await openNote(same.id, { tab: tabs.model.find(same.id) });
+    else if (active) await openNote(active.id, { tab: active });
+    else return showFirstOrEmpty();
+    $("scroller").scrollTop = top;
+  },
 };
 
 // Small text prompt anchored to a button (menu with one input).
@@ -2968,7 +3047,7 @@ async function boot() {
       provider: (q) => noteChoices(q, exclude, run),
     }),
     host: {
-      byId, settings: () => settings.get(), mode: () => S.mode,
+      byId, settings: () => settings.get(), mode: () => S.mode, readOnly: () => S.readOnly,
       readBody: async (id) => (await api.read(id)).body,
       preview: (el, current) => ({ set: renderMarkdownInto(el, "", { current, hasNote: hasWiki }).set }),
       meta: (m) => `<span class="meta-btn">${nbIcon(m.folder, 16)}<span>${esc(folderLabel(m.folder))}</span></span>`
@@ -3065,6 +3144,8 @@ async function boot() {
     notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
     refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
   });
+  // every editor showing a note: the edited one and, side by side, the other pane
+  agentWriter.init({ options: settings.get, views: () => [S.current != null && { editor, noteId: S.current }, tabs.ui.peerEditor()].filter(Boolean), onRows: () => renderList() });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -3079,6 +3160,7 @@ async function boot() {
   if (flags.picker) setTimeout(() => { const b = document.querySelector("[data-nav^='nb:']"); if (b) openIconPicker(b, b.dataset.nav.slice(3)); }, 900);
   document.activeElement?.blur?.();
 
+  if (typeof __WEB__ !== "undefined" && __WEB__) window.dispatchEvent(new CustomEvent("nib-tab-app", { detail: tabApp }));
   await refreshAll();
   if (flags.select != null || flags.selftest) {
     const pick = visible()[Number(flags.select ?? 0)];
@@ -3461,7 +3543,7 @@ async function selftest() {
     editor.focus(); editor.insert("typed after "); clearTimeout(S.timer);
     log("AGENT2-READY"); await sleep(5000);
     await flush(); await sleep(800);
-    check("agent edit during typing is not overwritten", S.notes.some((n) => /^Agent probe \(conflict\)$/.test(n.title)) && editor.getDoc().includes("AGENT-AGAIN"));
+    check("agent edit during typing is not overwritten", (editor.getDoc().includes("typed after") || S.notes.some((n) => /^Agent probe \(conflict\)$/.test(n.title))) && editor.getDoc().includes("AGENT-AGAIN"));
   }
   const probe = S.notes.find((n) => n.title === "Conflict probe");
   if (probe) { // an outside program edits the file while we have unsaved text
@@ -3469,7 +3551,7 @@ async function selftest() {
     log("CONFLICT-READY"); await sleep(3500);
     const before = S.notes.length;
     await flush(); await sleep(600);
-    check("save conflict keeps typed text as a (conflict) note", S.notes.length === before + 1 && S.notes.some((n) => /\(conflict\)$/.test(n.title)));
+    check("save conflict keeps typed text, merged or as a (conflict) note", editor.getDoc().includes("typed locally") || (S.notes.length === before + 1 && S.notes.some((n) => /\(conflict\)$/.test(n.title))));
     check("editor shows the disk version after a conflict", editor.getDoc().includes("changed outside"));
   }
   { // editable hotkeys: record, conflict, reset
@@ -3915,6 +3997,8 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  setMode("source");
+  await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await conflictsTest(check, api);
