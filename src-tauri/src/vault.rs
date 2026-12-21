@@ -420,11 +420,20 @@ impl Vault {
                 let note = &mut self.notes[i];
                 let text = read_note(&self.root, &note.path)?;
                 let (front, body) = split_front(&text);
-                if !wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title)) {
+                // properties that are a link to the note (`parent: "[[Old]]"`) follow it too
+                let relinked = crate::front::map_values(&front, |v| {
+                    crate::front::link_target(v).and_then(|_| rewrite_links(v, &old, &title, is_title))
+                });
+                let in_body = wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title));
+                if !in_body && relinked.is_none() {
                     return Ok(());
                 }
-                let rewritten = rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?;
-                note.front = front;
+                let rewritten = if in_body {
+                    rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?
+                } else {
+                    body.clone()
+                };
+                note.front = relinked.unwrap_or(front);
                 note.body = body;
                 note.revision = Sha256::digest(text).into();
                 self.write_body(i, rewritten)
@@ -585,6 +594,20 @@ impl Vault {
         if !(0..=4).contains(&s) { return Err(io::ErrorKind::InvalidInput.into()); }
         let old = self.notes[idx].front.clone();
         self.notes[idx].set_status(s);
+        self.save(idx).inspect_err(|_| self.notes[idx].front = old)
+    }
+
+    /// Replaces the front matter, if it is still `expect` and the result cannot be mistaken for part of the body.
+    pub fn set_front(&mut self, idx: usize, expect: &str, front: String) -> io::Result<()> {
+        let note = &mut self.notes[idx];
+        if note.front != expect { return Err(io::Error::other("save conflict: the properties changed")); }
+        let old = std::mem::replace(&mut note.front, front);
+        let (head, body) = split_front(&note.serialize());
+        let trim = |s: &str| s.trim_end_matches(['\r', '\n']).to_owned();
+        if body != note.body || trim(&head) != trim(&note.front) {
+            note.front = old;
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.save(idx).inspect_err(|_| self.notes[idx].front = old)
     }
 

@@ -4,7 +4,7 @@ import * as core from "./vault-core.js";
 import { Vault } from "./vault.js";
 import { IdbStore, meta, wipeAll } from "./store.js";
 import * as acct from "./account.js";
-import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
+import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG, PROPERTIES } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
@@ -197,6 +197,21 @@ const handlers = {
   create: ({ folder, title }) => { const i = title != null ? V().create(folder, title) : V().create(folder); syncSoon(1500); return i; },
   rename: ({ id, title }) => { note(id); if (!V().rename(id, title)) fail("name unavailable"); syncSoon(1500); return metaOf(id); },
   set_status: ({ id, status }) => { note(id); V().setStatus(id, status); syncSoon(1500); return metaOf(id); },
+  note_front: ({ id }) => note(id).front,
+  set_front: async ({ id, expect, front }) => { note(id); V().setFront(id, expect, front); syncSoon(1500); await V().flush(); return metaOf(id); },
+  write_if: async ({ id, base, body }) => {
+    if (note(id).body !== base) fail("save conflict: the note changed");
+    if (body !== base) V().writeBody(id, body);
+    syncSoon();
+    await V().flush();
+    return metaOf(id);
+  },
+  properties_read: () => [V().generation, V().readText(PROPERTIES)],
+  properties_write: ({ generation, json }) => {
+    if (generation !== V().generation) fail("vault changed");
+    V().writeText(PROPERTIES, json);
+    syncSoon(1500);
+  },
   folders: () => V().folders(),
   change_folder: ({ from, to }) => { V().changeFolder(from ?? null, to ?? null); syncSoon(1500); },
   move_note: ({ id, folder }) => { note(id); V().moveTo(id, folder); syncSoon(1500); return metaOf(id); },

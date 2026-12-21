@@ -9,6 +9,8 @@ const FOLDER = "application/vnd.google-apps.folder";
 const MAX_FILE = 50 * 1024 * 1024;
 const DELETE_FLOOR = 10;
 export const CONFIG = ".nib/config.json";
+export const PROPERTIES = ".nib/properties.json";   // types and select colours of note properties
+const shared = (path) => path === CONFIG || path === PROPERTIES;   // last writer wins, no conflict copy
 
 /** Tests (and local development) can point the Drive calls at a mock server. */
 const devUrls = () => {
@@ -21,7 +23,7 @@ const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Notes, image attachments and the shared settings file. Everything else stays local. */
 export function wanted(rel) {
-  if (rel === CONFIG) return true;
+  if (shared(rel)) return true;
   const parts = rel.split("/");
   if (parts.some((p) => !p || !component(p) || p === "." || p === ".." || /[\\:\0]/.test(p))) return false;
   const name = parts[parts.length - 1].toLowerCase();
@@ -183,7 +185,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
           break;
         }
         case "conflict": {
-          if (a.path === CONFIG) {
+          if (shared(a.path)) {
             // settings: last writer wins, no conflict copy
             const data = await local.read(a.path);
             const f = await remote.update(a.file.id, data);

@@ -23,7 +23,9 @@ import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js"
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
-import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { createNoteLoader, noteExists } from "./refs-ui.js";
+import { createProperties } from "./properties/index.js";
+import { installHoverCards } from "./hover-card.js";
 import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
@@ -484,6 +486,7 @@ function renderMeta(m) {
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
     <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="${tx("Add tag")}" placeholder="${tx("Add tag")}" spellcheck="false" autocomplete="off"></label>`;
+  if (properties) { $("meta").append(properties.el); properties.show(m); }
 }
 
 // ── Popover menu ──────────────────────────────────────────
@@ -716,6 +719,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   await flush();
   if (seq !== openSeq) return;
   if (S.dirty) { setState("Save failed. Staying on this note so nothing is lost"); return; }
+  if (hover && !(await hover.release(id))) return;   // a card editing this note saves first
   const o = await api.read(id, true);
   if (seq !== openSeq) return; // a newer open won
   S.current = id;
@@ -906,6 +910,7 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
 // what previews need to resolve links and fill embeds
@@ -953,6 +958,8 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  hover?.reset();
+  properties?.reset();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -961,6 +968,52 @@ async function afterVaultSwitch(p) {
   await refreshAll();
   await showFirstOrEmpty();
   syncWindowTitle();
+}
+
+// Properties strip (web/js/properties) and hover cards (web/js/hover-card.js).
+function initNoteCards() {
+  const meta = () => (S.current != null ? byId(S.current) : null);
+  properties = createProperties({
+    meta, notes: () => S.notes, flush, openUrl: openSafeUrl, openNote: openWiki,
+    saved: (m) => { upsert(m); renderList(); },
+    reload: () => syncExternal(true),
+  });
+  hover = installHoverCards({
+    preview: $("preview"), view: editor.view,
+    host: {
+      notes: () => S.notes, currentId: () => S.current, exists: noteExists(S), loadNote,
+      find: (name) => S.notes.find((n) => !n.trashed && n.title.toLowerCase() === name.trim().toLowerCase()),
+      searching: () => !!S.matches,
+      vim: () => settings.get().vim,
+      read: (id) => api.noteBody(id),
+      save: async (id, base, body) => {
+        upsert(await invoke("write_if", { id, base, body }));
+        renderList();
+        if (S.mode !== "source") preview.refreshEmbeds();
+      },
+      keepCopy: async (id, body) => {
+        const n = byId(id);
+        const copy = await api.create(n?.folder || "", `${(n?.title || "Untitled").slice(0, 90)} (conflict)`);
+        await api.write(copy, body);
+        await refreshAll();
+      },
+      create: async (name) => {
+        const id = await api.resolveLink(name, S.current);
+        await refreshAll();
+        if (S.mode !== "source") previewNow();
+        return id;
+      },
+      open: (target) => openWiki(target),
+      openUrl: openSafeUrl,
+      // one editor today. Tabs and split view answer these two for all their editors.
+      isOpen: (id) => S.current === id,
+      focusEditor: (id, fragment) => {
+        if (S.mode === "preview") setMode("source");
+        jump(editor, S, setMode, fragment, preview.settled);
+        editor.focus();
+      },
+    },
+  });
 }
 
 // While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
@@ -2565,6 +2618,7 @@ function wire() {
     }
     if (navigationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const menuOpen = !!document.getElementById("menu");
+    if (e.key === "Escape" && document.querySelector(".prop-pop")) return;   // the popover closes itself
     if (e.key === "Escape") {
       if (!$("agents-panel").hidden) return; // its own handler closes it
       if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
@@ -2586,7 +2640,7 @@ function wire() {
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox]")) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox], .prop-pop, .props, .hover-card")) {
       const v = visible();
       const i = v.findIndex((n) => n.id === S.current);
       const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -2863,13 +2917,13 @@ async function boot() {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
-  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
+  initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
   await ext.init();

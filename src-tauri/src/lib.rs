@@ -1,4 +1,6 @@
 mod paths;
+mod front;
+mod properties;
 mod organize;
 mod templates;
 mod search;
@@ -386,6 +388,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            properties::note_front, properties::set_front, properties::write_if, properties::properties_read, properties::properties_write,
             organize::organization, organize::open_draft, organize::publish_draft,
             history::history, history::activity_log, export::export_notes, export::save_pdf, draw::export_drawing, backup::backup,
             import::preview_import, import::finish_import,
