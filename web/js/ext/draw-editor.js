@@ -25,10 +25,13 @@ export const TEXT = i18nObject("draw-editor", {
   tooLarge: "Over the size limits: simplify the drawing to save.",
   zoom: (k) => `${Math.round(k * 100)}%`,
   count: (n) => txn(n, "{n} selected", "{n} selected"),
+  menu: "Menu", close: "Close", stroke: "Stroke", strokeWidth: "Stroke width", styles: "Style", layers: "Layers", actions: "Actions",
+  zoomIn: "Zoom in", zoomOut: "Zoom out", zoomReset: "Reset zoom",
+  exportAs: f("Export as {0}"),
 });
 const tools = () => ({ v: TEXT.toolV, r: TEXT.toolR, e: TEXT.toolE, d: TEXT.toolD, l: TEXT.toolL, a: TEXT.toolA, p: TEXT.toolP, t: TEXT.toolT, x: TEXT.toolX, h: TEXT.toolH });
 
-const TOOL_ICON = { v: "pointer", r: "square", e: "circle", d: "diamond", l: "minus", a: "arrowRight", p: "pen", t: "type", x: "trash", h: "hand" };
+const TOOL_ICON = { v: "pointer", r: "square", e: "circle", d: "diamond", l: "minus", a: "arrowRight", p: "pen", t: "type", x: "eraser", h: "hand" };
 const NS = "http://www.w3.org/2000/svg";
 const GRID = 16;
 
@@ -43,9 +46,9 @@ export function openDrawEditor(api, initial, onSave) {
   };
   let drag = null, textInput = null;
 
-  // ── layout ──
-  const bar = document.createElement("div");
-  bar.className = "nd-bar";
+  // ── layout: a full-screen whiteboard with floating islands, in the manner of Excalidraw ──
+  const bar = document.createElement("div");           // top island: the tools
+  bar.className = "nd-bar nd-island";
   const stage = document.createElement("div");
   stage.className = "nd-stage";
   const root = document.createElementNS(NS, "svg");
@@ -54,12 +57,26 @@ export function openDrawEditor(api, initial, onSave) {
   const scene = document.createElementNS(NS, "g");
   const ui = document.createElementNS(NS, "g");
   world.append(scene, ui); root.append(world); stage.append(root);
+  const props = document.createElement("div");         // left island: style of the selection or of the next shape
+  props.className = "nd-props nd-island";
+  const corner = document.createElement("div");        // bottom-left: zoom, undo, redo
+  corner.className = "nd-corner";
+  const zoomBar = document.createElement("div");
+  zoomBar.className = "nd-island nd-zoombar";
+  const histBar = document.createElement("div");
+  histBar.className = "nd-island nd-histbar";
+  corner.append(zoomBar, histBar);
   const foot = document.createElement("div");
   foot.className = "nd-foot";
-  foot.innerHTML = `<span class="nd-hint"></span><span class="nd-msg" role="status"></span><span class="nd-zoom"></span>`;
+  foot.innerHTML = `<span class="nd-hint"></span><span class="nd-msg" role="status"></span>`;
   foot.querySelector(".nd-hint").textContent = TEXT.hint;
-  const msg = foot.querySelector(".nd-msg"), zoomEl = foot.querySelector(".nd-zoom");
-  o.body.append(bar, stage, foot);
+  const msg = foot.querySelector(".nd-msg");
+  const topLeft = document.createElement("div");
+  topLeft.className = "nd-topleft";
+  const topRight = document.createElement("div");
+  topRight.className = "nd-topright";
+  o.body.classList.add("nd-whiteboard");
+  o.body.append(stage, topLeft, bar, topRight, props, corner, foot);
 
   const btn = (cls, label, inner, extra = {}) => {
     const b = document.createElement("button");
@@ -67,25 +84,73 @@ export function openDrawEditor(api, initial, onSave) {
     Object.assign(b.dataset, extra);
     return b;
   };
+  const art = (inner, size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const G = {
+    front: art('<path d="M9.5 9.5h9v9h-9z" fill="currentColor" fill-opacity=".28"/><path d="M6.5 14.5v-8h8"/>'),
+    back: art('<path d="M5.5 5.5h9v9h-9z" fill="currentColor" fill-opacity=".28"/><path d="M9.5 18.5h9v-9"/>'),
+    group: art('<path d="M4 8V5.5A1.5 1.5 0 015.5 4H8 M16 4h2.5A1.5 1.5 0 0120 5.5V8 M20 16v2.5a1.5 1.5 0 01-1.5 1.5H16 M8 20H5.5A1.5 1.5 0 014 18.5V16"/><path d="M9 9h6v6H9z"/>'),
+    ungroup: art('<path d="M5 5h6v6H5z M13 13h6v6h-6z"/>'),
+    duplicate: art('<path d="M9 9h10v10H9z M5.5 15V5.5H15"/>'),
+    alignLeft: art('<path d="M4.5 4v16 M8.5 8h11 M8.5 14h7"/>'),
+    alignTop: art('<path d="M4 4.5h16 M8 8.5v11 M14 8.5v7"/>'),
+    fill: art('<rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" fill-opacity=".4"/>'),
+    outline: art('<rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/>'),
+    dash: art('<path d="M3.5 12h3 M10.5 12h3 M17.5 12h3"/>'),
+    sketch: art('<path d="M3.5 14.5c1.7-5 3-5 4.6-1.5s3 3.5 4.7-.5 3-5 4.4-1 2 3 3.3 1"/>'),
+    grid: art('<path d="M5 5h14v14H5z M5 12h14 M12 5v14"/>'),
+    plus: art('<path d="M12 5.5v13 M5.5 12h13"/>'),
+    minus: art('<path d="M5.5 12h13"/>'),
+    palette: art('<path d="M12 3.5a8.5 8.5 0 100 17c1.2 0 1.8-.8 1.8-1.6 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-.9.7-1.6 1.6-1.6H17a3.5 3.5 0 003.5-3.5C20.5 6.7 16.8 3.5 12 3.5z"/><path d="M7.5 11.5h.01 M10 7.8h.01 M14.5 7.8h.01"/>', 18),
+    menu: art('<path d="M4.5 7h15 M4.5 12h15 M4.5 17h15"/>', 20),
+  };
   const sep = () => Object.assign(document.createElement("span"), { className: "nd-sep" });
   const group = (...items) => { const g = document.createElement("div"); g.className = "nd-group"; g.append(...items); return g; };
+  const section = (title, ...items) => { const d = document.createElement("div"); d.className = "nd-section"; const h = document.createElement("span"); h.className = "nd-section-title"; h.textContent = title; const g = group(...items); d.append(h, g); return d; };
 
-  const toolBtns = Object.entries(tools()).map(([k, label]) => btn("tool", `${label} (${k.toUpperCase()})`, icon(TOOL_ICON[k], 16), { tool: k }));
+  // Excalidraw's order; each tool shows its key as a small index.
+  const ORDER = ["h", "v", "r", "d", "e", "a", "l", "p", "t", "x"];
+  const toolBtns = ORDER.map((k) => btn("tool", `${tools()[k]} (${k.toUpperCase()})`, icon(TOOL_ICON[k], 18) + `<sub>${k.toUpperCase()}</sub>`, { tool: k }));
   const colorBtns = PALETTE.map((p, i) => { const b = btn("color", TEXT.colors[i], "", { c: i }); b.style.setProperty("--sw", `var(--${p})`); return b; });
   const widthBtns = WIDTHS.map((w) => btn("width", TEXT.width(w), `<i style="height:${Math.max(1, w)}px"></i>`, { w }));
-  const toggle = (key, label, glyph) => btn("flag", label, glyph, { flag: key });
-  const flagBtns = [toggle("fill", TEXT.fill, icon("square", 14)), toggle("dash", TEXT.dash, "┅"), toggle("rough", TEXT.rough, "〰"), toggle("grid", TEXT.grid, "▦")];
+  const toggle = (key, label, inner) => btn("flag", label, inner, { flag: key });
+  const flagBtns = [toggle("fill", TEXT.fill, G.fill), toggle("dash", TEXT.dash, G.dash), toggle("rough", TEXT.rough, G.sketch), toggle("grid", TEXT.grid, G.grid)];
   const act = (id, label, inner) => btn("act", label, inner, { act: id });
-  const actions = [
-    act("undo", TEXT.undo, icon("undo", 15)), act("redo", TEXT.redo, `<span style="display:inline-block;transform:scaleX(-1)">${icon("undo", 15)}</span>`),
-    act("front", TEXT.front, "▲"), act("back", TEXT.back, "▼"), act("group", TEXT.group, "⊞"), act("ungroup", TEXT.ungroup, "⊟"),
-    act("duplicate", TEXT.duplicate, "⧉"), act("alignLeft", TEXT.alignLeft, "⇤"), act("alignTop", TEXT.alignTop, "⤒"), act("delete", TEXT.delete, icon("trash", 15)), act("fit", TEXT.fit, icon("focusOut", 15)),
-  ];
-  bar.append(group(...toolBtns), sep(), group(...colorBtns), sep(), group(...widthBtns), sep(), group(...flagBtns), sep(), group(...actions));
-  const exp = [btn("exp", TEXT.svg, TEXT.svg, { exp: "svg" }), btn("exp", TEXT.png, TEXT.png, { exp: "png" })];
-  const save = Object.assign(document.createElement("button"), { type: "button", className: "btn primary", textContent: TEXT.save });
-  const cancel = Object.assign(document.createElement("button"), { type: "button", className: "btn quiet", textContent: TEXT.cancel });
-  o.actions.append(...exp, cancel, save);
+  const undoBtn = act("undo", TEXT.undo, icon("undo", 16));
+  const redoBtn = act("redo", TEXT.redo, `<span style="display:inline-block;transform:scaleX(-1)">${icon("undo", 16)}</span>`);
+  const arrange = [act("front", TEXT.front, G.front), act("back", TEXT.back, G.back), act("group", TEXT.group, G.group), act("ungroup", TEXT.ungroup, G.ungroup)];
+  const edit = [act("duplicate", TEXT.duplicate, G.duplicate), act("alignLeft", TEXT.alignLeft, G.alignLeft), act("alignTop", TEXT.alignTop, G.alignTop), act("delete", TEXT.delete, icon("trash", 16))];
+  const fitBtn = act("fit", TEXT.fit, icon("focusOut", 16));
+  const actions = [undoBtn, redoBtn, ...arrange, ...edit, fitBtn];
+  const toolBy = (keys) => group(...keys.map((k) => toolBtns[ORDER.indexOf(k)]));
+  bar.append(toolBy(["h", "v"]), sep(), toolBy(["r", "d", "e", "a", "l"]), sep(), toolBy(["p", "t", "x"]));
+  props.append(section(TEXT.stroke, ...colorBtns), section(TEXT.strokeWidth, ...widthBtns), section(TEXT.styles, ...flagBtns), section(TEXT.layers, ...arrange), section(TEXT.actions, ...edit));
+  const zoomOut = btn("zoom", TEXT.zoomOut, G.minus, { zoom: "out" });
+  const zoomIn = btn("zoom", TEXT.zoomIn, G.plus, { zoom: "in" });
+  const zoomEl = btn("zoom nd-zoom", TEXT.zoomReset, "100%", { zoom: "reset" });
+  zoomBar.append(zoomOut, zoomEl, zoomIn, sep(), fitBtn);
+  histBar.append(undoBtn, redoBtn);
+
+  // Menu (top left): save, export, grid, close. Mirrors the menu of a whiteboard app.
+  const menuBtn = btn("menu-btn", TEXT.menu, G.menu);
+  menuBtn.setAttribute("aria-haspopup", "menu"); menuBtn.setAttribute("aria-expanded", "false");
+  const menu = document.createElement("div");
+  menu.className = "nd-menu nd-island"; menu.setAttribute("role", "menu"); menu.hidden = true;
+  const item = (label, inner, extra = {}) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "menuitem"); b.className = "nd-menu-item"; b.innerHTML = `<span class="nd-menu-ic">${inner}</span><span>${label}</span>`; Object.assign(b.dataset, extra); return b; };
+  const saveItem = item(TEXT.save, icon("check", 16), { menu: "save" });
+  const svgItem = item(TEXT.exportAs(TEXT.svg), icon("download", 16), { exp: "svg" });
+  const pngItem = item(TEXT.exportAs(TEXT.png), icon("download", 16), { exp: "png" });
+  const gridItem = item(TEXT.grid, G.grid, { menu: "grid" });
+  const closeItem = item(TEXT.close, icon("close", 16), { menu: "close" });
+  menu.append(saveItem, svgItem, pngItem, gridItem, sep(), closeItem);
+  topLeft.append(menuBtn, menu);
+  const propsBtn = btn("props-btn", TEXT.styles, G.palette);
+  topLeft.append(propsBtn);
+
+  const closeBtn = btn("close-btn", TEXT.close, icon("close", 18));
+  const save = Object.assign(document.createElement("button"), { type: "button", className: "btn primary nd-save", textContent: TEXT.save });
+  topRight.append(save, closeBtn);
+  const cancel = closeBtn;
+  const exp = [svgItem, pngItem];
 
   // ── helpers ──
   const nextId = () => S.els.reduce((m, e) => Math.max(m, e.id), 0) + 1;
@@ -174,6 +239,8 @@ export function openDrawEditor(api, initial, onSave) {
         || (a === "group" && S.sel.size < 2) || (a === "ungroup" && !sel.some((e) => e.g));
     }
     root.dataset.tool = S.tool;
+    // like Excalidraw: the style panel shows for a selection or a drawing tool, not for the hand, pointer or eraser alone
+    o.body.classList.toggle("has-props", S.sel.size > 0 || !["h", "v", "x"].includes(S.tool));
     root.style.cursor = S.tool === "h" || S.space ? "grab" : S.tool === "v" ? "default" : S.tool === "t" ? "text" : "crosshair";
   }
 
@@ -382,9 +449,10 @@ export function openDrawEditor(api, initial, onSave) {
   }, { passive: false });
 
   // ── toolbar ──
-  bar.addEventListener("click", (e) => {
+  const onToolbar = (e) => {
     const t = e.target.closest("button");
     if (!t || t.disabled) return;
+    if (t.dataset.zoom) { const r = root.getBoundingClientRect(); if (t.dataset.zoom === "reset") { zoomAt(r.width / 2, r.height / 2, 1 / S.view.k); } else zoomAt(r.width / 2, r.height / 2, t.dataset.zoom === "in" ? 1.25 : 0.8); return; }
     if (t.dataset.tool) { S.tool = t.dataset.tool; if (S.tool !== "v") S.sel.clear(); draw(); }
     else if (t.dataset.c != null) styleSel({ c: Number(t.dataset.c) });
     else if (t.dataset.w != null) styleSel({ w: Number(t.dataset.w) });
@@ -392,11 +460,26 @@ export function openDrawEditor(api, initial, onSave) {
       const f = t.dataset.flag;
       if (f === "grid") { S.grid = !S.grid; draw(); } else styleSel({ [f]: !(picked()[0] ? !!picked()[0][f] : S.style[f]) });
     } else if (t.dataset.act) doAct(t.dataset.act);
+  };
+  for (const part of [bar, props, corner]) part.addEventListener("click", onToolbar);
+  const setMenu = (open) => { menu.hidden = !open; menuBtn.setAttribute("aria-expanded", String(open)); if (open) saveItem.focus(); };
+  menuBtn.addEventListener("click", () => setMenu(menu.hidden));
+  propsBtn.addEventListener("click", () => { const on = !o.body.classList.contains("show-props"); o.body.classList.toggle("show-props", on); propsBtn.setAttribute("aria-pressed", String(on)); });
+  menu.addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    setMenu(false);
+    if (b.dataset.exp) await exportAs(b.dataset.exp);
+    else if (b.dataset.menu === "save") doSave();
+    else if (b.dataset.menu === "grid") { S.grid = !S.grid; draw(); }
+    else if (b.dataset.menu === "close") o.close();
+    root.focus();
   });
-  o.actions.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-exp]");
-    if (b) await exportAs(b.dataset.exp);
-  });
+  const outside = (e) => { if (!menu.hidden && !topLeft.contains(e.target)) setMenu(false); };
+  document.addEventListener("pointerdown", outside, true);
+  const chained = o.onClose;
+  o.onClose = () => { document.removeEventListener("pointerdown", outside, true); chained?.(); };
+  o.el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); setMenu(false); menuBtn.focus(); } }, true);
 
   async function exportAs(kind) {
     try {
@@ -419,7 +502,7 @@ export function openDrawEditor(api, initial, onSave) {
 
   // ── keyboard ──
   const TOOL_KEYS = new Set(Object.keys(tools()));
-  o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag;
+  o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag || !menu.hidden;
   o.beforeClose = () => {
     if (!S.dirty || S.armed) return true;
     S.armed = true; say(TEXT.discard); return false;
