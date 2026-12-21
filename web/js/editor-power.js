@@ -1,11 +1,12 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
-import { extSlashOptions } from "./ext-editor.js";
+import { slashComplete } from "./slash.js";
+import { mathComplete } from "./math-snippets.js";
 import { EditorSelection, Prec } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
 import * as commands from "@codemirror/commands";
 import { selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
 import { indentUnit, syntaxTree } from "@codemirror/language";
-import { acceptCompletion, closeCompletion, completionStatus, selectedCompletion, startCompletion } from "@codemirror/autocomplete";
+import { acceptCompletion, closeCompletion, completionStatus, selectedCompletion } from "@codemirror/autocomplete";
 import { getCM } from "@replit/codemirror-vim";
 import { languages } from "@codemirror/language-data";
 import { i18nObject, f, tx, txn } from "./i18n.js";
@@ -459,25 +460,6 @@ const languageOptions = [
       .map((s) => s.toLowerCase()),
   ),
 ].map((label) => ({ label, type: "language" }));
-const blocks = {
-  ...prefixes,
-  block: "```¦\n\n```",
-  rule: "---\n",
-  table: "| ¦" + TEXT.header + " | " + TEXT.value + " |\n| --- | --- |\n|     |     |",
-  image: "![¦]()",
-  alert: "> [!NOTE]\n> ",
-  wiki: "[[¦]]",
-};
-const slashOptions = Object.entries(blocks).map(([id, template]) => ({
-  get label() { return TEXT[id]; },
-  get detail() { return TEXT.hints; },
-  apply(view, _, from, to) {
-    const insert = template.replace("¦", "");
-    const anchor = from - 1 + (template.includes("¦") ? template.indexOf("¦") : insert.length);
-    view.dispatch({ changes: { from: from - 1, to, insert }, selection: { anchor }, scrollIntoView: true });
-    if (id === "wiki" || id === "block") startCompletion(view);
-  },
-}));
 const alerts = TEXT.types.map((label) => ({
   label,
   apply(view, _, from, to) {
@@ -495,8 +477,8 @@ export function powerComplete({ state, pos, explicit }) {
     return { from: line.from + before.lastIndexOf("`") + 1, options: languageOptions };
   }
   if (fence) return null;
-  if (pos === line.to && /^\s*\/[\w ]*$/.test(before))
-    return { from: line.from + before.indexOf("/") + 1, options: [...slashOptions, ...extSlashOptions()] };
+  const menu = slashComplete({ state, pos }) || mathComplete({ state, pos });
+  if (menu) return menu;
   if (/^\s*>\s*\[![a-z]*$/i.test(before)) return { from: line.from + before.indexOf("!") + 1, options: alerts };
   if (/(?:^|[^\w]):[\w+-]{2,}$/.test(before))
     return { from: line.from + before.lastIndexOf(":") + 1, options: emojiOptions };

@@ -208,3 +208,12 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 
 /* Formula delimiters in the source editor */
 .cm-math-delim { color: var(--accent); font-weight: var(--fw-semibold); }
+
+/* completion lists (slash menu): the Markdown shortcut sits on the right, rows are tall enough to tap.
+   The tooltip hangs off <body> and CodeMirror's own theme sets a height: the doubled classes outrank it. */
+.cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul { min-width: 260px; max-height: 300px; }
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail { margin-left: auto; padding-left: var(--s4); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-style: normal; font-size: var(--fs-micro); color: var(--ink-faint); }
+@media (pointer: coarse) {
+  .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul { max-height: min(44vh, 320px); }
+  .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul > li { height: 44px; flex-shrink: 0; }
+}

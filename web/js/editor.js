@@ -17,6 +17,7 @@ import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { modKey } from "./platform.js";
 import { mathHighlight } from "./math-highlight.js";
+import { mathSnippets } from "./math-snippets.js";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
@@ -398,6 +399,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     pairSlot.of(pairExt(cfg.autoPair)),
     listSlot.of(listExt(cfg.continueLists)),
     pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
+    mathSnippets,   // before powerExtensions: its Tab comes first
     codeExt, powerExtensions, extWidgets(),
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),

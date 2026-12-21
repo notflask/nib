@@ -27,6 +27,8 @@ import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
+import { setSlashHost } from "./slash.js";
+import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
 import { selftestTray } from "./tray-view.js";
@@ -2793,6 +2795,7 @@ async function boot() {
   });
   installLinks({editor, S, byId, showMenu, setState});
   initExtensions();
+  setSlashHost({ openTemplates });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -2929,6 +2932,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
