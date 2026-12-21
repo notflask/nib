@@ -82,7 +82,7 @@ header { margin: 0 0 2.2rem; }
 .doc li > ul, .doc li > ol { margin: .25em 0; }
 .doc li > p { margin: 0 0 .5em; }
 .doc li.task { list-style: none; position: relative; }
-.doc li.task > input[type="checkbox"], .doc li.task > p > input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: absolute; left: -1.45em; top: .36em; width: .95em; height: .95em; margin: 0; border-radius: .28em; box-shadow: inset 0 0 0 1.5px var(--hairline-strong); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.doc li.task > input[type="checkbox"], .doc li.task > p > input[type="checkbox"] { appearance: none; -webkit-appearance: none; position: absolute; font: inherit; left: -1.35em; top: .38em; top: calc((1lh - .85em) / 2); width: .85em; height: .85em; margin: 0; border-radius: .28em; box-shadow: inset 0 0 0 1.5px var(--hairline-strong); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .doc li.task > input:checked, .doc li.task > p > input:checked { background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 80% no-repeat; box-shadow: none; }
 .doc blockquote { padding-left: 1.1em; border-left: 3px solid var(--accent-soft); color: var(--ink-soft); font-style: italic; }
 .doc hr { border: 0; height: 1px; background: var(--hairline-strong); margin: 2.4em auto; width: 40%; }
