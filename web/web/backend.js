@@ -314,10 +314,13 @@ const handlers = {
       mentions: core.mentions(V().notes, id),
     };
   },
-  write: async ({ id, body }) => {
+  write: async ({ id, body, base }) => {
     const v = V();
     note(id);
-    if (v.notes[id].body !== body) v.writeBody(id, body);
+    if (v.notes[id].body !== body) {
+      if (base != null && base !== v.notes[id].body) fail("save conflict: the note changed since it was opened");
+      v.writeBody(id, body);
+    }
     const saved = metaOf(id);
     syncSoon();
     await v.flush();   // "Saved" only once it is on the device

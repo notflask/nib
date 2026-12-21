@@ -4,6 +4,7 @@ import { i18nSelftest } from "./i18n-test.js";
 import { i18nObject, tx, txn, N, locale, setLanguage, onLanguageChange, getLanguage, LANGUAGES } from "./i18n.js";
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
+import { agentWriter } from "./agent-writer.js";
 import { platformTest } from "./platform.js";
 import { initWindowControls } from "./wincontrols.js";
 import { startConfigSync } from "./config-sync.js";
@@ -436,7 +437,7 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${nbIcon(n.folder, 14, n.folder ? "notebook" : "notes")}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${n.unread && !n.trashed ? dot() : ""}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
+    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
@@ -796,7 +797,7 @@ function flush() {
     const body = editor.getDoc();
     S.dirty = false;
     try {
-      upsert(await api.write(id, body));
+      upsert(await api.write(id, body, S.base));
       if (S.current === id) S.base = body;
       setState("Saved");
       touchPending();
@@ -2651,7 +2652,7 @@ async function syncExternal1(force) {
     if (S.current !== cur.id) return;
     if (S.dirty) { if (o.body !== S.base) await recoverConflict(cur.id); return; }
     if (o.body !== editor.getDoc()) {
-      S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
+      S.patching = true; editor.patchDoc(o.body, cur.id); S.patching = false; S.base = o.body;
       if (S.mode !== "source") previewNow();
       renderMeta(o.meta); renderBacklinks(o);
     }
@@ -2663,7 +2664,7 @@ async function syncExternal1(force) {
   } else if (cur && changed.includes(cur.id) && !S.dirty) {
     const o = await api.read(cur.id);
     if (S.dirty || S.current !== cur.id) return; // typed or switched while we were reading
-    S.patching = true; editor.patchDoc(o.body); S.patching = false; S.base = o.body;
+    S.patching = true; editor.patchDoc(o.body, cur.id); S.patching = false; S.base = o.body;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o);
   }
@@ -3020,6 +3021,7 @@ async function boot() {
     notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
     refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
   });
+  agentWriter.init({ options: settings.get, views: () => (S.current != null ? [{ editor, noteId: S.current }] : []), onRows: () => renderList() });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -3869,6 +3871,8 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  setMode("source");
+  await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await conflictsTest(check, api);

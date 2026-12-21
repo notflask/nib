@@ -288,6 +288,19 @@ await test("without Web Locks the tabs ask each other", async () => {
   a.close(); b.close(); c.close();
 });
 
+await test("an edit that started from outdated text is refused, not written over a newer one", async () => {
+  const A = await tab(bundle);
+  await A.open("stale base");
+  const id = await A.backend.invoke("create", { folder: "", title: "Shared" });
+  await A.backend.invoke("write", { id, body: "one" });
+  await A.backend.invoke("write", { id, body: "one, by an agent" });   // the editor still shows "one"
+  await assert.rejects(A.backend.invoke("write", { id, body: "one, typed", base: "one" }), /conflict/);
+  assert.equal((await A.backend.invoke("read", { id })).body, "one, by an agent");
+  await A.backend.invoke("write", { id, body: "both", base: "one, by an agent" });
+  assert.equal((await A.backend.invoke("read", { id })).body, "both");
+  A.close();
+});
+
 await rm(tabsDir, { recursive: true, force: true });
 
 console.error = quiet;
