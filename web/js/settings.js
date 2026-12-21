@@ -3,6 +3,7 @@ import { appearanceRows, appearanceDefaults } from "./appearance.js";
 // UI lives in settings-panel (main.js); Vim `:set` commands write here too.
 import { THEMES } from "./themes.js";
 import { N } from "./i18n.js";
+import { vimAvailable } from "./vim/available.js";
 
 const SYSTEM = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -61,6 +62,9 @@ export const DEFAULTS = Object.freeze({
   wordWrap: true,
   vim: false,
   vimNavigation: false,
+  vimStatus: true,         // status line while Vim keys are on
+  vimLeap: false,          // s + two characters jumps (g s always does)
+  vimrc: "",               // the user's .vimrc, parsed as data (web/js/vim/vimrc.js)
   smoothCursor: true,      // animated caret and selection
   activeLine: true,        // highlight the caret line
   spellcheck: true,
@@ -116,8 +120,11 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("wordWrap", (v) => typeof v === "boolean");
   pick("vimNavigation", (v) => typeof v === "boolean");
   pick("vim", (v) => typeof v === "boolean");
-  // The browser version has no Vim: touch screens have no Esc key, and a synced desktop setting must not trap the editor.
-  if (typeof __WEB__ !== "undefined" && __WEB__) { o.vim = false; o.vimNavigation = false; }
+  pick("vimStatus", (v) => typeof v === "boolean");
+  pick("vimLeap", (v) => typeof v === "boolean");
+  pick("vimrc", (v) => typeof v === "string" && v.length <= 20000);
+  // Without a hardware keyboard there is no Esc key, and a synced desktop setting must not trap the editor.
+  if (!vimAvailable()) { o.vim = false; o.vimNavigation = false; }
   pick("smoothCursor", (v) => typeof v === "boolean");
   pick("activeLine", (v) => typeof v === "boolean");
   pick("spellcheck", (v) => typeof v === "boolean");

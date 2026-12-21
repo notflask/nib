@@ -14,7 +14,8 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
-import { Vim, getCM, vim } from "@replit/codemirror-vim";
+import { Vim, getCM } from "@replit/codemirror-vim";
+import { vimExtension } from "./vim/index.js";
 import { modKey } from "./platform.js";
 import { mathHighlight } from "./math-highlight.js";
 import { mathSnippets } from "./math-snippets.js";
@@ -364,7 +365,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       constructor(v) { this.flip = false; this.v = v; }
       update(u) { if (u.selectionSet || u.docChanged) { this.flip = !this.flip; this.v.dom.dataset.kick = this.flip ? "b" : "a"; } }
     }),
-    vimSlot.of(cfg.vim ? vim() : []),
+    vimSlot.of(cfg.vim ? vimExtension() : []),
     // Vim sizes blocks from a copied glyph and substitutes a space for tabs.
     // Measure the actual primary cell after Vim schedules its cursor draw.
     ViewPlugin.fromClass(class {
@@ -462,7 +463,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       if (prev.inlineImages !== next.inlineImages) effects.push(imageSlot.reconfigure(next.inlineImages ? imageWidgets : []));
       if (prev.lineNumbers !== next.lineNumbers) effects.push(numSlot.reconfigure(numbers(next.lineNumbers)));
       if (prev.wordWrap !== next.wordWrap) effects.push(wrapSlot.reconfigure(next.wordWrap ? EditorView.lineWrapping : []));
-      if (prev.vim !== next.vim) effects.push(vimSlot.reconfigure(next.vim ? vim() : []));
+      if (prev.vim !== next.vim) effects.push(vimSlot.reconfigure(next.vim ? vimExtension() : []));
       if (prev.activeLine !== next.activeLine) effects.push(lineSlot.reconfigure(next.activeLine ? highlightActiveLine() : []));
       if (prev.spellcheck !== next.spellcheck) effects.push(spellSlot.reconfigure(spellAttrs(next.spellcheck)));
       if (prev.tabSize !== next.tabSize || prev.indentWithTabs !== next.indentWithTabs) effects.push(tabSlot.reconfigure(tabExt(next)));
@@ -499,28 +500,4 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     focus: () => view.focus(),
     focusStart() { view.focus(); view.dispatch({ selection: { anchor: 0 } }); },
   };
-}
-
-/**
- * Vim `:` commands that change the editor. Everything else in Vim is stock.
- * `api` = { get, set, save }: settings getter/setter and a save callback.
- */
-export function registerVimCommands(api) {
-  const bool = (name, aliases, read, write) =>
-    Vim.defineOption(name, read(), "boolean", aliases, (v) => {
-      if (v === undefined) return read();
-      write(!!v);
-    });
-  bool("number", ["nu"], () => api.get().lineNumbers !== "off", (v) => {
-    if (!v) api.set({ lineNumbers: "off" });
-    else if (api.get().lineNumbers === "off") api.set({ lineNumbers: "absolute" });
-  });
-  bool("relativenumber", ["rnu"], () => api.get().lineNumbers === "relative", (v) => {
-    if (v) api.set({ lineNumbers: "relative" });
-    else if (api.get().lineNumbers === "relative") api.set({ lineNumbers: "absolute" });
-  });
-  bool("wrap", [], () => api.get().wordWrap, (v) => api.set({ wordWrap: v }));
-  Vim.defineEx("write", "w", () => api.save());
-  Vim.defineEx("wq", "wq", () => api.save());
-  Vim.defineEx("x", "x", () => api.save());
 }

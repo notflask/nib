@@ -29,7 +29,10 @@ import { appearanceDefaults, appearanceRows, sorts, directions } from "./appeara
 import { api } from "./api.js";
 import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
-import { createEditor, registerVimCommands } from "./editor.js";
+import { createEditor } from "./editor.js";
+import { leaderActive, leaderKeydown, registerVimCommands, setVimActions, vimAvailable } from "./vim/index.js";
+import { VIM_ROWS, VIM_ROW_ICONS } from "./vim/settings-rows.js";
+import { mountVimrc } from "./vim/rc-editor.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { setSlashHost } from "./slash.js";
 import { mathSnippetTests } from "./math-snippets.js";
@@ -1142,7 +1145,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? tx("Turn word wrap off") : tx("Turn word wrap on"), icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: tx("Cycle line numbers"), icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
-    ...(typeof __WEB__ !== "undefined" && __WEB__ ? [] : [{ id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) }]),
+    ...(!vimAvailable() ? [] : [{ id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) }]),
     { id: "sidebar", title: tx("Toggle sidebar"), keys: actionKeys("sidebar"), icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
@@ -1646,7 +1649,9 @@ const ROWS = [
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
   { cat: "editor", section: N("Input") },
   { cat: "editor", key: "spellcheck", label: N("Spell check"), type: "switch" },
-  { cat: "editor", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
+  { cat: "editor", when: vimAvailable, key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
+
+  ...VIM_ROWS,
 
   ...EXTRA_ROWS,
 
@@ -1654,7 +1659,7 @@ const ROWS = [
   { cat: "files", label: N("Vault folder"), type: "vault" },
 
   { cat: "hotkeys", section: N("Shortcuts") },
-  { cat: "hotkeys", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
+  { cat: "hotkeys", when: vimAvailable, key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
   ...ACTIONS.map((a) => ({ cat: "hotkeys", get label() { return a.label; }, type: "hotkey", id: a.id })),
   { cat: "hotkeys", section: N("Fixed") },
   ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
@@ -1716,6 +1721,7 @@ const ROW_ICON = {
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
   ...SEASON_ROW_ICONS,
+  ...VIM_ROW_ICONS,
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
 const rowGlyph = (r) => {
@@ -1736,6 +1742,7 @@ function rowHtml(r0, cur) {
   if (r.section) return `<div class="s-section">${r.section}</div>`;
   const hint = r.type === "hotkey" && HK.error && HK.recording === r.id ? `<span class="s-hint plg-err">${esc(HK.error)}</span>` : r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
   if (r.type === "sample") return `<div class="s-block">${controlFor(r, cur)}</div>`;
+  if (r.type === "vimrc") return `<div class="s-block s-vimrc"><div class="s-label">${rowGlyph(r)}<span class="s-text">${esc(r.label)}${hint}</span></div><div data-vimrc></div></div>`;
   if (r.type === "themes") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   const stack = r.sub ? " sub" : "";
   return `<div class="s-row${stack}"><div class="s-label">${r.sub ? "" : rowGlyph(r)}<span class="s-text">${r.label}${hint}</span></div>${controlFor(r, cur)}</div>`;
@@ -1816,6 +1823,8 @@ function renderSettings({ animate = false } = {}) {
   const inPlace = !q && PREF.cat === "plugins" && body.dataset.cat === "plugins" && !animate;
   if (!inPlace) body.innerHTML = html;
   body.dataset.cat = q ? "" : PREF.cat;
+  const rcHost = body.querySelector("[data-vimrc]");
+  if (rcHost && !rcHost.firstChild) mountVimrc(rcHost, { value: cur.vimrc, onChange: (text) => { PREF.sliding = true; settings.set({ vimrc: text }); PREF.sliding = false; } });
   if (!q && PREF.cat === "plugins" && !inPlace) body.dataset.view = "";
   if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
@@ -1984,6 +1993,23 @@ function showVimMode(mode) {
   b.hidden = !mode;
   if (mode) { b.dataset.mode = mode; b.textContent = mode.toUpperCase(); }
 }
+
+// What Vim commands can do in the app (web/js/vim/actions.js lists the fallbacks for what is not here yet).
+const vimActions = {
+  currentNote: () => S.current,
+  notes: () => S.notes.filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder })),
+  openNote: (id) => openNote(id), openWiki, openUrl: openSafeUrl, newNote, save: saveNow,
+  search: (query) => openVaultSearch({ query }),
+  stepNote, leaveEditor: () => zoneFocus("list"),
+  focusZone: (dir) => ("hk".includes(dir) ? zoneFocus("list") : zoneFocus("edit")),
+  commands: () => {
+    const all = new Map(ACTIONS.map((a) => [a.id, tx(a.label)]));
+    for (const c of paletteCommands()) if (!all.has(c.id)) all.set(c.id, c.title);
+    return [...all].map(([id, title]) => ({ id, title }));
+  },
+  run: (id) => (ACTIONS.find((a) => a.id === id) || paletteCommands().find((c) => c.id === id))?.run?.(),
+};
+const paletteCommands = () => paletteItems("", false).filter((c) => c.type === PALETTE_TEXT.typeCommand);
 
 // ── Wiring ────────────────────────────────────────────────
 // Keyboard focus lives on stable containers. Rows can be replaced during a save.
@@ -2225,6 +2251,7 @@ function navigationKey(e) {
   const target = e.target.closest ? e.target : document.activeElement;
   const k = e.key;
 
+  if (leaderActive() && !target.closest(".cm-content")) return leaderKeydown(e);
   const z = $("menu") ? "menu" : P.open ? "picker"
     : settingsOpen() ? (navKeys.zone === "cats" ? "cats" : "prefs")
     : navKeys.zone;
@@ -2262,6 +2289,7 @@ function navigationKey(e) {
     if (z === "edit") { zoneFocus("list"); return true; }
     return false;
   }
+  if ((z === "list" || z === "side") && !prior && leaderKeydown(e)) return true;
   if (k === "?") { navigationDialog(); return true; }
   if (k === "Tab") {
     if (z === "picker") { $("palette-q").focus(); return true; }
@@ -2931,7 +2959,8 @@ async function boot() {
     pv.addEventListener("scroll", sync(pv, ed, pvToEd), { passive: true });
   }
   initImages(editor.view, () => byId(S.current), showMenu, () => { if (S.mode === "preview") previewNow(); });
-  registerVimCommands({ get: settings.get, set: settings.set, save: flush });
+  setVimActions(vimActions);
+  registerVimCommands({ get: settings.get, set: settings.set, save: flush, subscribe: settings.subscribe });
   settings.subscribe((cur, changed) => {
     settings.applyCss(cur);
     if (Object.keys(changed).some(k => k in appearanceDefaults)) {

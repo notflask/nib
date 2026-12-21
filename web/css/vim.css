@@ -1,0 +1,56 @@
+/* Vim mode (web/js/vim): status line, which-key card, command line, jump labels, previews, the .vimrc field. */
+
+/* Status line ------------------------------------------ */
+.nib-status { position: absolute; right: var(--s5); bottom: var(--s3); z-index: 5; max-width: calc(100% - var(--s8)); height: 26px; display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3) 0 3px; overflow: hidden; white-space: nowrap; border-radius: var(--r-pill); font-family: var(--font-mono); font-size: var(--fs-micro); line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink-faint); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 2px 8px var(--shadow-ambient); pointer-events: none; }
+.nib-status[hidden], .nib-status span:empty { display: none; }
+.nib-status .st-mode { height: 20px; display: inline-flex; align-items: center; padding: 0 var(--s2); border-radius: var(--r-pill); font-weight: var(--fw-semibold); letter-spacing: 0.08em; color: var(--accent); background: var(--accent-soft); }
+.nib-status .st-mode[data-mode="insert"], .nib-status .st-mode[data-mode="replace"] { color: var(--ink); background: var(--sunken); }
+.nib-status .st-mode[data-mode="visual"] { color: var(--status-1); background: color-mix(in srgb, var(--status-1) 16%, transparent); }
+.nib-status .st-keys { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.nib-status .st-rec { color: var(--status-4); font-weight: var(--fw-semibold); }
+.nib-status .st-hits { color: var(--ink-soft); }
+.pane.nib-has-status #vim-badge { display: none; }
+.pane:has(.column[data-mode="preview"]) .nib-status, .pane:has(> .empty:not([hidden])) .nib-status { display: none; }
+.cm-editor .cm-vim-panel:has(> .nib-recording) { display: none; }
+
+/* Command line ----------------------------------------- */
+.cm-editor .cm-vim-panel { position: relative; }
+.nib-complete { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--s2)); margin: 0; padding: var(--s1); list-style: none; max-height: 260px; overflow: auto; border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); font-family: var(--font-ui); }
+.nib-complete li { min-height: 30px; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: 0 var(--s3); border-radius: var(--r-sm); font-size: var(--fs-label); color: var(--ink); cursor: pointer; }
+.nib-complete li[aria-selected="true"], .nib-complete li:hover { background: var(--accent-soft); }
+.nib-complete small { font-size: var(--fs-micro); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* In the text ------------------------------------------ */
+.nib-yank { background: color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 2px; animation: nib-yank 320ms var(--ease) both; }
+@keyframes nib-yank { 60% { background: color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; } }
+.cm-content .nib-leap { position: relative; display: inline-block; width: 1ch; margin-right: -1ch; z-index: 3; text-align: center; text-indent: 0; border-radius: 3px; font-weight: var(--fw-semibold); color: var(--paper-c, #fff); background: var(--accent); }
+.nib-sub-old { text-decoration: line-through; background: color-mix(in srgb, var(--status-4) 20%, transparent); }
+.nib-sub-hit { background: color-mix(in srgb, var(--accent) 24%, transparent); border-radius: 2px; }
+.nib-sub-new { background: color-mix(in srgb, var(--status-3) 24%, transparent); border-radius: 2px; }
+:root[data-motion="off"] .nib-yank { animation: none; }
+@media (prefers-reduced-motion: reduce) { .nib-yank { animation: none; } }
+
+/* Which-key -------------------------------------------- */
+.nib-whichkey { position: fixed; z-index: 60; left: 50%; bottom: var(--s8); transform: translateX(-50%); width: min(640px, calc(100vw - var(--s8))); max-height: 60vh; overflow: auto; padding: var(--s3); border-radius: var(--r-xl); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 18px 48px var(--shadow-key), 0 2px 8px var(--shadow-ambient); font-family: var(--font-ui); color: var(--ink); animation: nib-wk var(--t-base) var(--ease); }
+@keyframes nib-wk { from { opacity: 0; translate: 0 8px; } }
+:root[data-motion="off"] .nib-whichkey { animation: none; }
+@media (prefers-reduced-motion: reduce) { .nib-whichkey { animation: none; } }
+.wk-head { display: flex; gap: var(--s1); padding: 0 var(--s2) var(--s2); margin-bottom: var(--s2); border-bottom: 1px solid var(--hairline); }
+.wk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px; }
+.wk-item { display: flex; align-items: center; gap: var(--s3); min-height: 34px; padding: 0 var(--s2); border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-label); color: var(--ink); text-align: left; cursor: pointer; }
+.wk-item:hover, .wk-item:focus-visible { background: var(--hover); }
+.wk-item span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wk-group span { color: var(--accent); font-weight: var(--fw-medium); }
+.nib-whichkey kbd { flex: none; min-width: 24px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: var(--r-sm); font: var(--fw-medium) var(--fs-micro)/1 var(--font-mono); color: var(--ink); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); }
+
+/* .vimrc in the settings ------------------------------- */
+.s-vimrc .s-label { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0 var(--s3); }
+.rc-field { border-radius: var(--r-md); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); overflow: hidden; }
+.rc-field:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
+.rc-field .cm-editor { font-size: 13px; max-height: 260px; outline: none; }
+.rc-field .cm-scroller { font-family: var(--font-mono); line-height: 1.6; min-height: 150px; overflow: auto; }
+.rc-field .cm-content { padding: var(--s2) 0; caret-color: var(--accent); }
+.rc-field .cm-gutters { background: transparent; border: 0; color: var(--ink-ghost); }
+.rc-field .cm-rc-bad { background: color-mix(in srgb, var(--status-4) 16%, transparent); }
+.rc-errors { list-style: none; margin: var(--s2) 0 0; padding: 0; font-size: var(--fs-caption); color: var(--status-4); }
+.rc-errors:empty { display: none; }
