@@ -91,7 +91,7 @@ export function activate(api) {
   function placeTypstResult(el, item, r) {
     try {
       const box = document.createElement("span");
-      placeTypst(box, r, item.expr, item.display);
+      placeTypst(box, r, item.expr, item.display, { lazy: !el.closest(".pr-slide, .pr-print") });
       put(el, item, box.firstChild, "typst");
     } catch (e) { fail(el, e?.message); }
   }

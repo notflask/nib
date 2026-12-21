@@ -146,21 +146,36 @@ export function requestTypst(jobs, { alive = () => true, urgent = true } = {}) {
 
 export const renderTypst = (job) => requestTypst([job], { urgent: false })[0];
 
-/** An <img> for a result. Inline images sit on the text baseline; the padding around the ink is cancelled by margins. */
-export function typstImage(r, expr, display) {
-  const img = document.createElement("img");
-  img.className = "pv-typst";
-  img.alt = expr;
-  img.decoding = "sync";
-  img.draggable = false;
-  // Sized before the picture loads, so nothing moves when it arrives. Block formulas may shrink to fit (aspect ratio kept).
-  const w = r.width + 2 * r.pad, h = r.height + 2 * r.pad;
-  img.style.width = `${w.toFixed(2)}px`;
-  if (display) img.style.aspectRatio = `${w.toFixed(2)} / ${h.toFixed(2)}`; else img.style.height = `${h.toFixed(2)}px`;
-  img.style.setProperty("--ty-pad", `${r.pad.toFixed(2)}px`);
-  if (!display) img.style.setProperty("--ty-drop", `${r.drop.toFixed(2)}px`);
-  img.src = r.src;
-  return img;
+/**
+ * An <img> for a result. Inline images sit on the text baseline; the padding around the ink is cancelled by margins.
+ * `lazy` (the note preview): off-screen formulas are fetched and decoded only as they come near the viewport; their size
+ * is set already, so nothing moves. Slides load theirs at once, decoded before they paint, so a slide never shows a gap.
+ * The element is built once per result and cloned after that.
+ */
+export function typstImage(r, expr, display, { lazy = false } = {}) {
+  let pair = protos.get(r);
+  if (!pair) protos.set(r, (pair = {}));
+  const kind = lazy ? "lazy" : "eager";
+  let proto = pair[kind];
+  if (!proto) {
+    proto = document.createElement("img");
+    // loading and decoding come before src: a copy starts (or defers) its load by them
+    proto.loading = kind;
+    proto.decoding = lazy ? "async" : "sync";
+    proto.className = "pv-typst";
+    proto.alt = expr;
+    proto.draggable = false;
+    // Block formulas may shrink to fit (aspect ratio kept).
+    const w = r.width + 2 * r.pad, h = r.height + 2 * r.pad;
+    proto.style.width = `${w.toFixed(2)}px`;
+    if (display) proto.style.aspectRatio = `${w.toFixed(2)} / ${h.toFixed(2)}`; else proto.style.height = `${h.toFixed(2)}px`;
+    proto.style.setProperty("--ty-pad", `${r.pad.toFixed(2)}px`);
+    if (!display) proto.style.setProperty("--ty-drop", `${r.drop.toFixed(2)}px`);
+    proto.src = r.src;
+    pair[kind] = proto;
+  }
+  return proto.cloneNode(false);
 }
+const protos = new WeakMap();   // result -> <img> to clone
 
 export const typstStats = () => ({ cached: cache.size, queued: queue.length, worker: !!worker && !workerBroken });

@@ -56,9 +56,9 @@ export function typstJob(host, expr, display, cfg = mathConfig()) {
 }
 
 /** Puts a Typst result into `el` as an <img>; throws the compiler's message for a formula that failed. */
-export function placeTypst(el, r, expr, display) {
+export function placeTypst(el, r, expr, display, opts) {
   if (r.error) throw new Error(r.error);
-  el.replaceChildren(typstImage(r, expr, display));
+  el.replaceChildren(typstImage(r, expr, display, opts));
   el.dataset.engine = "typst";
 }
 

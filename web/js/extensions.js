@@ -60,7 +60,16 @@ export function isEnabled(id) {
 export const isActive = (id) => live.has(id);
 
 const CFG_KEY = "ext.settings.v1"; // { extId: { key: value } }, shared between devices (see config-sync.js)
-const readCfg = () => { try { const v = JSON.parse(localStorage.getItem(CFG_KEY) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+// Read for every formula the Markdown parser meets, so the parsed value is kept until the stored text changes.
+let cfgRaw = null, cfgVal = {};
+const readCfg = () => {
+  let raw = null;
+  try { raw = localStorage.getItem(CFG_KEY); } catch { return {}; }
+  if (raw === cfgRaw) return cfgVal;
+  cfgRaw = raw;
+  try { const v = JSON.parse(raw || "{}"); cfgVal = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { cfgVal = {}; }
+  return cfgVal;
+};
 /** Current values of an extension's settings (defaults filled in, unknown or wrongly typed values ignored). */
 export function extConfig(id) {
   const d = defs.get(id), saved = readCfg()[id] || {};
@@ -83,7 +92,7 @@ export function applyExtConfig() {
   }
 }
 export function setExtConfig(id, key, value) {
-  const all = readCfg();
+  const all = { ...readCfg() };
   all[id] = { ...(all[id] || {}), [key]: value };
   try { localStorage.setItem(CFG_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
   applyExtConfig();
