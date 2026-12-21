@@ -78,7 +78,7 @@ export async function build(vault, { id = null, folder = null, html = false }) {
 export async function deliver(files, label) {
   const stamp = new Date().toISOString().slice(0, 10);
   const single = files.length === 1;
-  const type = (n) => (n.endsWith(".html") ? "text/html" : n.endsWith(".md") ? "text/markdown" : "application/octet-stream");
+  const type = (n) => (n.endsWith(".html") ? "text/html" : n.endsWith(".md") ? "text/markdown" : n.endsWith(".pdf") ? "application/pdf" : "application/octet-stream");
   let file;
   if (single) file = new File([files[0].data], files[0].name.split("/").pop(), { type: type(files[0].name) });
   else file = new File([zip(files)], `${(label || "Nib").replace(/[\\/:*?"<>|]+/g, "-")} ${stamp}.zip`, { type: "application/zip" });

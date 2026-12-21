@@ -379,7 +379,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             organize::organization, organize::open_draft, organize::publish_draft,
-            history::history, history::activity_log, export::export_notes, draw::export_drawing, backup::backup,
+            history::history, history::activity_log, export::export_notes, export::save_pdf, draw::export_drawing, backup::backup,
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview,

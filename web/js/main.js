@@ -2947,6 +2947,7 @@ async function selftest() {
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
+  await (await import("./pdf/ui.js")).pdfSelftest(check);
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
   await commitTitle();

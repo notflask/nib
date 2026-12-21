@@ -98,3 +98,13 @@
 .sync-fold-body { padding: 0 0 var(--s4) var(--s4); }
 .sync-fold-body.nib-form { max-width: 340px; }
 .sync-fold-body .sync-fine { margin: 0 0 var(--s2); }
+
+/* Export as PDF */
+.pdf-form { display: grid; gap: var(--s3); margin: var(--s5); }
+.pdf-row, .pdf-check { display: flex; align-items: center; gap: var(--s3); font-size: var(--fs-label); }
+.pdf-row { justify-content: space-between; }
+.pdf-panel > .rev-row { margin: var(--s5); }
+.pdf-create, .pdf-save { background: var(--accent-soft); color: var(--accent); }
+.pdf-panel [hidden] { display: none; }
+.pdf-status ul { margin: var(--s3) var(--s5); padding-left: var(--s5); max-height: 160px; overflow: auto; font-size: var(--fs-label); -webkit-user-select: text; }
+.pdf-detail { white-space: pre-wrap; color: var(--ink-soft); }

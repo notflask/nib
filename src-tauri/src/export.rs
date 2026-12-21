@@ -6,7 +6,10 @@ use std::{
     io,
     path::{Path, PathBuf},
 };
-use tauri::State;
+use tauri::{
+    ipc::{InvokeBody, Request},
+    State,
+};
 
 pub fn destination(root: &Path, target: &Path) -> io::Result<PathBuf> {
     let dst = target.canonicalize()?;
@@ -153,6 +156,50 @@ pub async fn export_notes(
     .map_err(err)?
     .map_err(err)
 }
+/// The PDF export: the bytes are typeset in the webview; here they only get a native save dialog.
+#[tauri::command]
+pub async fn save_pdf(request: Request<'_>) -> Result<Option<String>, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("binary".into());
+    };
+    if !bytes.starts_with(b"%PDF-") {
+        return Err("invalid".into());
+    }
+    let name = request.headers().get("name").and_then(|v| STANDARD.decode(v).ok());
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_file_name(pdf_name(&String::from_utf8_lossy(&name.unwrap_or_default())))
+        .add_filter("PDF", &["pdf"])
+        .save_file()
+        .await
+    else {
+        return Ok(None);
+    };
+    let path = file.path();
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("extension".into());
+    }
+    std::fs::write(path, bytes).map_err(err)?;
+    Ok(Some(path.display().to_string()))
+}
+/// A note or notebook title as a file name.
+fn pdf_name(title: &str) -> String {
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .take(80)
+        .collect();
+    let clean = clean.trim().trim_start_matches('.');
+    format!("{}.pdf", if clean.is_empty() { "Nib" } else { clean })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +223,12 @@ mod tests {
         );
         let html = history::read(dst.path(), &dst.path().join("a/b/Test.html")).unwrap();
         assert!(html.contains("data:image/gif;base64,") && html.contains("<h1>Heading</h1>"));
+    }
+    #[test]
+    fn pdf_file_names() {
+        assert_eq!(pdf_name("../a/b: c"), "-a-b- c.pdf");
+        assert_eq!(pdf_name("  "), "Nib.pdf");
+        assert_eq!(pdf_name("Аналіз 1"), "Аналіз 1.pdf");
     }
     #[test]
     fn safe_html() {
