@@ -32,6 +32,8 @@ import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { setSlashHost } from "./slash.js";
+import { foldActions, setFoldKey } from "./editor-fold.js";
+import { blockActions, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
@@ -726,6 +728,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   upsert(o.meta);
   if (unread) renderNav();
   editor.setDoc(o.body);
+  setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -1564,6 +1567,8 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...foldActions(() => editor.view),
+  ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
@@ -1583,7 +1588,7 @@ const ACTIONS = [
 ];
 const keysOf = (a) => HK.custom[a.id] ?? a.keys;
 const comboOf = (e) => {
-  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key;
+  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.altKey && /^Bracket(Left|Right)$/.test(e.code) ? (e.code === "BracketLeft" ? "[" : "]") : e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod && !(e.ctrlKey && isMac)) return null; // plain and Option-only keys are for typing
@@ -1713,7 +1718,7 @@ const ROW_ICON = {
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
   lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
-  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
+  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
   ...SEASON_ROW_ICONS,
 };
@@ -2872,6 +2877,7 @@ async function boot() {
   installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
   initExtensions();
   setSlashHost({ openTemplates });
+  setBlockHost({ showMenu, toast, noteTitle: () => byId(S.current)?.title });
   await ext.init();
   extHost.refresh();
   telescope.init();

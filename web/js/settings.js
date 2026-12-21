@@ -69,6 +69,7 @@ export const DEFAULTS = Object.freeze({
   autoPair: true,          // close brackets, quotes and Markdown pairs
   continueLists: true,     // Enter continues lists and task items
   pasteUrlAsLink: true,    // pasting a URL over selected text creates a link
+  blockHandle: true,       // + and grip beside a hovered block
   cursorStyle: "line",     // block | line | underline
   cursorBlink: "smooth",   // smooth | classic | off
   scrollPastEnd: true,     // extra space after the last line
@@ -138,6 +139,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
+  pick("blockHandle", (v) => typeof v === "boolean");
   pick("seasonSnow", (v) => typeof v === "boolean");
   pick("seasonLights", (v) => typeof v === "boolean");
   if (Number.isFinite(input.seasonSnowIntensity)) o.seasonSnowIntensity = Math.round(clamp(input.seasonSnowIntensity, RANGE.seasonSnowIntensity) / 10) * 10;

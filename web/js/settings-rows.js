@@ -24,6 +24,14 @@ export const EXTRA_ROWS = [
     type: "switch",
   },
 
+  {
+    cat: "editor",
+    key: "blockHandle",
+    label: N("Block handle"),
+    hint: N("A + and a grip beside the hovered block, to move blocks or change them."),
+    type: "switch",
+  },
+
   { cat: "editor", section: N("Cursor") },
   {
     cat: "editor",

@@ -3,6 +3,8 @@ import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
 import { multiCursors } from "./editor-cursors.js";
+import { foldExtension } from "./editor-fold.js";
+import { blockExtension } from "./editor-blocks.js";
 import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
@@ -401,6 +403,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
     mathSnippets,   // before powerExtensions: its Tab comes first
     codeExt, powerExtensions, extWidgets(),
+    foldExtension, blockExtension,
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
     spellSlot.of(spellAttrs(cfg.spellcheck)),
