@@ -14,14 +14,17 @@ const state = (s) => (s.math ||= { items: [], eq: 0 });
 
 export function activate(api) {
   const latex = new Map();
+  // The parser asks at nearly every token; settings cannot change in the middle of a (synchronous) parse.
+  let memo = null;
+  const parseConfig = () => memo || (queueMicrotask(() => { memo = null; }), (memo = mathConfig()));
   api.registerSyntax({
     level: "block",
-    start: (src) => blockStart(src, mathConfig().mode === "typst"),
-    tokenizer: (src) => blockMath(src, mathConfig().mode === "typst"),
+    start: (src) => blockStart(src, parseConfig().mode === "typst"),
+    tokenizer: (src) => blockMath(src, parseConfig().mode === "typst"),
     renderer(t, s) {
       const st = state(s);
       const tagged = /\\tag\*?\{|\\nonumber\b|\\notag\b/.test(t.expr);
-      const num = mathConfig().numbering && !t.unnumbered && !tagged ? ++st.eq : 0;
+      const num = parseConfig().numbering && !t.unnumbered && !tagged ? ++st.eq : 0;
       const idx = st.items.push({ expr: t.expr, display: true, num }) - 1;
       return `<div class="pv-math-block" data-math-idx="${idx}"${num ? ` data-eq-num="${num}"` : ""}><span class="pv-math-src">${esc(t.expr)}</span>${num ? `<span class="pv-eq-num">(${num})</span>` : ""}</div>`;
     },
@@ -29,7 +32,7 @@ export function activate(api) {
   api.registerSyntax({
     level: "inline",
     start: (src) => src.indexOf("$"),
-    tokenizer: (src) => inlineMath(src, mathConfig().mode === "typst"),
+    tokenizer: (src) => inlineMath(src, parseConfig().mode === "typst"),
     renderer(t, s) {
       const idx = state(s).items.push({ expr: t.expr, display: false, num: 0 }) - 1;
       return `<span class="pv-math-inline" data-math-idx="${idx}"><span class="pv-math-src">${esc(t.expr)}</span></span>`;

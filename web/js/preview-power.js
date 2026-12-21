@@ -217,6 +217,8 @@ export function beginParse(defs) {
     fnIndex: new Map(),
     extBlocks: [],   // fenced blocks handed to extensions: { lang, text }
     ext: {},         // per-parse scratch space for extension syntaxes
+    // asked for on every inline token: gathered once per parse
+    syntaxes: { block: syntaxes("block"), inline: syntaxes("inline") },
   };
   return parseCtx;
 }
@@ -294,14 +296,14 @@ function dispatcher(level) {
     level,
     start(src) {
       let at = -1;
-      for (const x of syntaxes(level)) {
+      for (const x of parseCtx?.syntaxes[level] ?? syntaxes(level)) {
         const i = x.start(src);
         if (i >= 0 && (at < 0 || i < at)) at = i;
       }
       return at < 0 ? undefined : at;
     },
     tokenizer(src) {
-      for (const x of syntaxes(level)) {
+      for (const x of parseCtx?.syntaxes[level] ?? syntaxes(level)) {
         const t = x.tokenizer(src);
         if (t) return { type: level === "block" ? "extBlock" : "extInline", raw: t.raw, syntax: x, data: t };
       }
@@ -321,7 +323,8 @@ export const previewPowerExtensions = [
   {
     name: "githubSnippet",
     level: "block",
-    start: (src) => { const i = src.search(/(^|\n)https:\/\/github\.com\//); return i < 0 ? -1 : (src[i] === "\n" ? i + 1 : i); }, // line start only, never mid-paragraph
+    // line start only, never mid-paragraph. Asked at every block with all the text that follows: a substring search, not a regex over the rest of the note
+    start: (src) => { let i = src.indexOf("https://github.com/"); while (i > 0 && src[i - 1] !== "\n") i = src.indexOf("https://github.com/", i + 1); return i; },
     tokenizer(src) {
       const m = GH_LINE_RE.exec(src);
       if (!m) return undefined;

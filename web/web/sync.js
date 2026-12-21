@@ -69,6 +69,9 @@ export function conflictName(rel, ms, taken) {
 
 // ───────────────────────────── local side ─────────────────────────────
 
+// file record -> md5. A record is replaced on every write, so hashing happens once per version, not every sync cycle.
+const textHashes = new WeakMap();
+
 /** The vault as the sync engine sees it: paths, md5 of the bytes, read and write. */
 export class LocalFiles {
   constructor(vault) { this.v = vault; this.cache = new Map(); }
@@ -77,9 +80,8 @@ export class LocalFiles {
     const out = {};
     for (const [path, rec] of this.v.files) {
       if (!wanted(path)) continue;
-      const key = path + "\0" + rec.mtime + "\0" + rec.text.length;
-      let h = this.cache.get(key);
-      if (!h) { h = md5(rec.text); this.cache.set(key, h); }
+      let h = textHashes.get(rec);
+      if (!h) textHashes.set(rec, (h = md5(rec.text)));
       out[path] = h;
     }
     for (const [path, rec] of this.v.bins) {

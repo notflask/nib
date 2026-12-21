@@ -281,8 +281,9 @@ fn restore(app: State<App>, id: usize) -> Result<(), String> {
 }
 
 /// Pick up changes made outside the app. `protect` is the note with unsaved edits.
+/// Async so the folder walk (it runs every second or so) is not done on the main thread, where it would stall the window.
 #[tauri::command]
-fn rescan(app: State<App>, protect: Option<usize>) -> Result<Vec<usize>, String> {
+async fn rescan(app: State<'_, App>, protect: Option<usize>) -> Result<Vec<usize>, String> {
     with(&app, |v| Ok(v.rescan(protect)))
 }
 

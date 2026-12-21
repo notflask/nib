@@ -534,28 +534,37 @@ impl Vault {
     /// Pick up changes made outside the app. Returns indices that changed (new, reloaded, removed).
     /// `protect` is a note with unsaved edits: never overwritten from disk.
     pub fn rescan(&mut self, protect: Option<usize>) -> Vec<usize> {
-        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         let mut fresh: Vec<Note> = Vec::new();
         let mut changed: Vec<usize> = Vec::new();
         let mut disk: Vec<Note> = Vec::new();
         if walk(&self.root, &self.root, &mut disk).is_err() {
             return changed;
         }
+        // path -> first live note, so a vault of thousands of notes is not searched once per file
+        let mut at: std::collections::HashMap<&Path, usize> = std::collections::HashMap::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            if !n.trashed {
+                at.entry(n.path.as_path()).or_insert(i);
+            }
+        }
+        let mut found: Vec<(usize, Note)> = Vec::new();
         for d in disk {
-            seen.push(d.path.clone());
-            match self.notes.iter().position(|n| !n.trashed && n.path == d.path) {
-                Some(i) => {
-                    if Some(i) != protect && (d.disk_mtime != self.notes[i].disk_mtime || d.body != self.notes[i].body || d.front != self.notes[i].front) {
-                        let n = &mut self.notes[i];
-                        n.body = d.body;
-                        n.front = d.front;
-                        n.modified = d.modified;
-                        n.disk_mtime = d.disk_mtime;
-                        n.revision = d.revision;
-                        changed.push(i);
-                    }
-                }
+            seen.insert(d.path.clone());
+            match at.get(d.path.as_path()) {
+                Some(&i) => found.push((i, d)),
                 None => fresh.push(d),
+            }
+        }
+        for (i, d) in found {
+            if Some(i) != protect && (d.disk_mtime != self.notes[i].disk_mtime || d.body != self.notes[i].body || d.front != self.notes[i].front) {
+                let n = &mut self.notes[i];
+                n.body = d.body;
+                n.front = d.front;
+                n.modified = d.modified;
+                n.disk_mtime = d.disk_mtime;
+                n.revision = d.revision;
+                changed.push(i);
             }
         }
         for i in 0..self.notes.len() {
