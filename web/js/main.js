@@ -2872,7 +2872,8 @@ async function boot() {
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
-  const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
+  // Set on the editor, its only user: on <html> every frame of the sidebar animation restyled the whole page.
+  const trackPane = () => $("editor").style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
   trackPane();
   setMode(flags.mode || settings.get().defaultMode);

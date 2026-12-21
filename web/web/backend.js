@@ -123,14 +123,28 @@ export function startSync() {
 const V = () => B.vault || fail("No vault is open");
 const note = (id) => V().notes[id] || fail("unknown note");
 
+// What is read out of a note's text, kept until the text changes (the list asks for every note at once).
+const derived = new WeakMap();
+function derive(n) {
+  let d = derived.get(n);
+  if (d && d.body === n.body && d.front === n.front) return d;
+  const [done, total] = core.tasks(n.body);
+  d = {
+    body: n.body, front: n.front, excerpt: core.excerpt(n.body), status: core.status(n.front), pinned: core.pinned(n.front),
+    kanban: (core.frontGet(n.front, "kanban") || "").toLowerCase() === "true", tags: core.tags(n.front), done, total,
+  };
+  derived.set(n, d);
+  return d;
+}
+
 function metaOf(id) {
   const n = V().notes[id];
-  const [done, total] = core.tasks(n.body);
+  const d = derive(n);
   return {
-    unread: false, linkId: n.path, id, title: n.title, folder: n.folder, excerpt: core.excerpt(n.body),
-    created: n.created, modified: n.modified, status: core.status(n.front), pinned: core.pinned(n.front),
-    kanban: (core.frontGet(n.front, "kanban") || "").toLowerCase() === "true",
-    tags: core.tags(n.front), trashed: n.trashed, tasksDone: done, tasksTotal: total,
+    unread: false, linkId: n.path, id, title: n.title, folder: n.folder, excerpt: d.excerpt,
+    created: n.created, modified: n.modified, status: d.status, pinned: d.pinned,
+    kanban: d.kanban,
+    tags: d.tags.slice(), trashed: n.trashed, tasksDone: d.done, tasksTotal: d.total,
   };
 }
 

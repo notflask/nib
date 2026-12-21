@@ -243,7 +243,9 @@ export function mentions(notes, id) {
   const title = notes[id].title;
   const cs = chars(title);
   const re = new RegExp((wordy(cs[0]) ? "\\b" : "") + escapeRe(title) + (wordy(cs[cs.length - 1]) ? "\\b" : ""), "giu");
+  const probe = new RegExp(re.source, "iu");   // most notes never mention the title: skip them without splitting into lines
   const count = (body) => {
+    if (!probe.test(body)) return 0;
     let fenced = false, total = 0;
     for (const line of lines(body)) {
       if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
@@ -366,9 +368,10 @@ export function parseQuery(q) {
 /** Ranges are UTF-16 offsets (what the editor and the result list use). */
 function ranges(hay, needle) {
   // case-insensitive find of the first occurrence; lowercase may change the length, so search in the original
-  const i = hay.toLowerCase().indexOf(needle);
+  const lower = hay.toLowerCase();
+  const i = lower.indexOf(needle);
   if (i < 0) return null;
-  if (hay.length === hay.toLowerCase().length) return [i, i + needle.length];
+  if (hay.length === lower.length) return [i, i + needle.length];
   const re = new RegExp(escapeRe(needle), "iu");
   const m = re.exec(hay);
   return m ? [m.index, m.index + m[0].length] : [i, i + needle.length];

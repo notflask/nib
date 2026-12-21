@@ -10,6 +10,14 @@ const baseOf = (p) => p.slice(p.lastIndexOf("/") + 1);
 const hidden = (p) => p.split("/").some((c) => c.startsWith("."));
 const isNote = (p) => p.toLowerCase().endsWith(".md");
 
+// note -> { body, targets }: backlinks look at every note, parsing each one only when its text changed
+const linkCache = new WeakMap();
+function linkTargets(n) {
+  let c = linkCache.get(n);
+  if (c?.body !== n.body) linkCache.set(n, (c = { body: n.body, targets: new Set(core.wikilinks(n.body).map((t) => t.toLowerCase())) }));
+  return c.targets;
+}
+
 export class VaultError extends Error {}
 const fail = (m) => { throw new VaultError(m); };
 
@@ -103,9 +111,11 @@ export class Vault {
     this.stale = false;
     const changed = [];
     const seen = new Set();
+    const at = new Map();   // path -> index of the live note
+    this.notes.forEach((n, i) => { if (!n.trashed && !at.has(n.path)) at.set(n.path, i); });
     for (const d of this.scan()) {
       seen.add(d.path);
-      const i = this.notes.findIndex((n) => !n.trashed && n.path === d.path);
+      const i = at.get(d.path) ?? -1;
       if (i < 0) { this.notes.push(d); changed.push(this.notes.length - 1); continue; }
       const n = this.notes[i];
       if (i !== protect && (n.revision !== d.revision)) {
@@ -180,7 +190,7 @@ export class Vault {
   backlinks(i) {
     const title = this.notes[i].title.toLowerCase();
     const out = [];
-    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => t.toLowerCase() === title)) out.push(j); });
+    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && linkTargets(n).has(title)) out.push(j); });
     return out;
   }
 
