@@ -803,7 +803,7 @@ function onEdit() {
   telescope.onDocChanged();
   extHost?.bodyChanged();
   if (S.patching) return;
-  if (S.mode === "split") preview.set(editor.getDoc());
+  if (S.mode !== "source") preview.set(editor.getDoc()); // also in preview: extensions edit the note from there
   S.dirty = true;
   setState("Editing");
   clearTimeout(S.timer);
@@ -2647,6 +2647,7 @@ function initExtensions() {
     noteMeta: () => (S.current != null ? byId(S.current) : null),
     getBody: () => editor.getDoc(),
     replaceRange: (f, t, s) => editor.replaceRange(f, t, s),
+    cursor: () => (S.mode === "preview" ? null : editor.view.state.selection.main.head),
     setBody: (text) => { const c = diffChange(editor.getDoc(), text); editor.replaceRange(c.from, c.to, c.insert); },
     insertAtCursor: (text, cursor) => { if (S.mode === "preview") setMode("source"); editor.insert(text, cursor); },
     onBodyChange: (fn) => { bodyListeners.add(fn); return () => bodyListeners.delete(fn); },

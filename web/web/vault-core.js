@@ -268,7 +268,10 @@ export function mentions(notes, id) {
 // ───────────────────────────── excerpt, tasks ─────────────────────────────
 
 export function excerpt(body) {
+  let scene = false; // drawings and handwriting are data, not text
   for (const line of lines(body)) {
+    if (scene) { if (/^\s*```+\s*$/.test(line)) scene = false; continue; }
+    if (/^\s*```+\s*nib-draw\s*$/.test(line)) { scene = true; continue; }
     if (line.trimStart().startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();

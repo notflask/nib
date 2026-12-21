@@ -9,6 +9,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   await selftestExtensions(check);
   (await import("./ext/kanban-model.js")).selftestBoard(check);
   (await import("./ext/draw-model.js")).selftestDraw(check);
+  (await import("./ext/ink-model.js")).selftestInk(check);
   (await import("./ext/present.js")).selftestPresent(check);
 
   const host = $("preview");
@@ -85,6 +86,34 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
     const m = /```nib-draw\n([\s\S]*?)\n```/.exec(doc);
     let parsed = null; try { parsed = JSON.parse(m?.[1] || "x"); } catch { /* checked below */ }
     check("saving writes the scene into the note through the editor", !document.querySelector(".nd-overlay") && Array.isArray(parsed) && parsed.length === 3 && parsed.some((e) => e.k === "a" && e.start && e.end) && doc.endsWith("after\n"));
+  }
+
+  // Handwriting: a pen writes a new page into the note, fingers do not draw
+  {
+    setMode("source");
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "# Ink\n\nbefore\n" }, selection: { anchor: 13 } });
+    await sleep(300);
+    check("toolbar offers a handwriting page", !!document.querySelector('[data-ext-btn="ink"]'));
+    ext.commands().find((c) => c.id === "draw:ink").run(); await sleep(800);
+    const stage = document.querySelector(".nd-ink-stage");
+    check("handwriting opens full screen", !!stage);
+    if (stage) {
+      const r = stage.getBoundingClientRect();
+      const fire = (type, x, y, pointerType, id, pressure = 0.5) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, button: 0, buttons: 1, pointerId: id, pointerType, pressure, isPrimary: true }));
+      const line = (y, pointerType, id) => { fire("pointerdown", 60, y, pointerType, id); for (let i = 1; i <= 20; i++) fire("pointermove", 60 + i * 8, y + (i % 4) * 4, pointerType, id, i / 20); fire("pointerup", 220, y, pointerType, id); };
+      line(60, "pen", 11); line(120, "pen", 12);
+      await sleep(2000);
+      const saved = () => /```nib-draw\n(\{"ink":1[\s\S]*?\]\})\n```/.exec(editor.getDoc())?.[1];
+      const count = () => { try { return JSON.parse(saved()).s.length; } catch { return -1; } };
+      check("pen strokes are saved into the note while writing", count() === 2);
+      const fingerOn = stage.closest(".ext-overlay").querySelector('[data-act="finger"]');
+      if (fingerOn.getAttribute("aria-pressed") === "true") fingerOn.click();
+      await sleep(400); line(200, "touch", 13);
+      document.querySelector('.nd-ink-overlay [data-act="undo"]').click();
+      document.querySelector(".nd-ink-done").click(); await sleep(500);
+      check("a finger does not draw, undo takes back the last stroke", count() === 1);
+      check("the editor shows the handwriting instead of its data", !!document.querySelector(".cm-ext-widget .nd-ink-svg") && !document.querySelector(".cm-content").textContent.includes('"ink"'));
+    }
   }
 
   // Kanban: board view, card operations, and the file stays Markdown

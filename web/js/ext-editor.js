@@ -28,17 +28,22 @@ class BlockWidget extends WidgetType {
 function build(state) {
   const langs = new Set(editorWidgetLangs());
   const wanted = [...new Set([...langs])];
-  if (!wanted.length) return { deco: Decoration.none, spans: [] };
+  if (!wanted.length) return { deco: Decoration.none, atomic: Decoration.none, spans: [] };
   const text = state.doc.toString();
-  const ranges = [], spans = [];
+  const ranges = [], spans = [], hidden = [];
   const seen = new Map();
   for (const f of findFences(text, "")) {
     if (!langs.has(f.lang)) continue;
     const idx = seen.get(f.lang) ?? 0; seen.set(f.lang, idx + 1);
     spans.push([f.fenceFrom, f.fenceTo]);
-    ranges.push(Decoration.widget({ widget: new BlockWidget(f.lang, text.slice(f.from, f.to), idx), block: true, side: 1 }).range(Math.min(state.doc.length, f.fenceTo)));
+    const source = text.slice(f.from, f.to), widget = new BlockWidget(f.lang, source, idx);
+    if (blockRenderer(f.lang)?.replaces?.(source)) {
+      // the widget stands in for the whole block; the caret steps over it and Backspace removes it in one go
+      const range = Decoration.replace({ widget, block: true }).range(f.fenceFrom, f.fenceTo);
+      ranges.push(range); hidden.push(range);
+    } else ranges.push(Decoration.widget({ widget, block: true, side: 1 }).range(Math.min(state.doc.length, f.fenceTo)));
   }
-  return { deco: Decoration.set(ranges, true), spans };
+  return { deco: Decoration.set(ranges, true), atomic: Decoration.set(hidden, true), spans };
 }
 
 const touches = (tr, spans, hasLangs) => {
@@ -58,9 +63,9 @@ const field = StateField.define({
     const forced = tr.effects.some((e) => e.is(refreshExtWidgets));
     if (forced || touches(tr, v.spans, editorWidgetLangs().length > 0 || v.spans.length > 0)) return build(tr.state);
     if (!tr.docChanged) return v;
-    return { deco: v.deco.map(tr.changes), spans: v.spans.map(([a, b]) => [tr.changes.mapPos(a), tr.changes.mapPos(b)]) };
+    return { deco: v.deco.map(tr.changes), atomic: v.atomic.map(tr.changes), spans: v.spans.map(([a, b]) => [tr.changes.mapPos(a), tr.changes.mapPos(b)]) };
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
+  provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
 
 export const extWidgets = () => field;
