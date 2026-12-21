@@ -781,7 +781,7 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
       const lang = el.dataset.extLang;
       const item = ctx.extBlocks[Number(el.dataset.extIdx)];
       const index = counts.get(lang) ?? 0; counts.set(lang, index + 1);
-      if (!item) return;
+      if (!item || el.dataset.rendered === "1") return;   // kept from the last render as it was
       const id = claimedLang(lang);
       if (id) await ensureLoaded(id);
       const r = blockRenderer(lang);

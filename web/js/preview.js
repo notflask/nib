@@ -36,24 +36,34 @@ const marked = new Marked({
 });
 
 function stripFront(md) {
-  return md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  return md.replace(FRONT_RE, "");
 }
 
-/** Mark each top-level block with the source line it starts on, so split view can scroll in step with the editor. */
-function tagLines(host, body, md) {
-  try {
-    const toks = marked.lexer(body);
-    const front = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(md);
-    let line = 1 + (front ? front[0].split("\n").length - 1 : 0);
-    const starts = [];
-    for (const t of toks) {
-      if (t.type !== "space" && t.type !== "def") starts.push(line);
-      line += (t.raw.match(/\n/g) || []).length;
+const FRONT_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
+
+/**
+ * Markdown -> top-level parts, each { html, line }: the HTML of one block and the source line it starts on
+ * (split view scrolls in step with the editor by it). One lexer pass; the parser runs per block, in order,
+ * so footnote and equation numbering come out as they would for the whole document.
+ */
+function parseParts(md, body, footnotes) {
+  const toks = marked.lexer(body);
+  const front = FRONT_RE.exec(md);
+  let line = 1 + (front ? front[0].split("\n").length - 1 : 0);
+  const parts = [];
+  let rawHtml = false;
+  for (const t of toks) {
+    if (t.type !== "space" && t.type !== "def") {
+      const one = [t];
+      one.links = toks.links;
+      parts.push({ html: marked.parser(one), line });
+      if (t.type === "html") rawHtml = true;
     }
-    const kids = [...host.children];
-    if (kids.length !== starts.length && kids.length !== starts.length + 1) return;   // unknown extra blocks: fall back to proportional
-    starts.forEach((l, i) => { kids[i].dataset.line = String(l); });
-  } catch { /* scroll sync falls back to proportions */ }
+    line += (t.raw.match(/\n/g) || []).length;
+  }
+  const fn = footnotes();
+  if (fn) parts.push({ html: fn, line: 0 });
+  return { parts, rawHtml };
 }
 
 export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false }) {
@@ -69,21 +79,70 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
     else if (a.dataset.url) onOpenUrl?.(a.dataset.url);
   });
 
-  function render(md) {
+  // What is on screen, per top-level part: its HTML and the nodes made from it. A later render keeps the nodes of
+  // every part whose HTML did not change (highlighted code, typeset formulas, diagrams stay as they are) and only
+  // builds the parts that did. Scroll position, selection and images in untouched parts are left alone.
+  let shown = [];   // [{ html, nodes }]
+  const tpl = document.createElement("template");
+  const reusable = (html) => !html.includes("data-note-image");   // image buttons remember their source offset
+
+  function build(html) {
+    tpl.innerHTML = html;
+    return [...tpl.content.childNodes];
+  }
+
+  /** Lays out `parts` in `host`, reusing nodes from the last render. Returns the elements that are new. */
+  function reconcile(parts, full) {
+    const pool = new Map();   // html -> [entries], oldest first
+    if (!full) for (const e of shown) if (reusable(e.html)) { const l = pool.get(e.html); if (l) l.push(e); else pool.set(e.html, [e]); }
+    const next = parts.map((p) => {
+      const old = pool.get(p.html)?.shift();
+      return old ? { html: p.html, nodes: old.nodes, kept: true, line: p.line } : { html: p.html, nodes: null, kept: false, line: p.line };
+    });
+    const keep = new Set(next.filter((e) => e.kept).flatMap((e) => e.nodes));
+    for (const n of [...host.childNodes]) if (!keep.has(n)) n.remove();
+    const fresh = [];
+    let ref = host.firstChild;
+    for (const e of next) {
+      if (!e.kept) { e.nodes = build(e.html); for (const n of e.nodes) if (n.nodeType === 1) fresh.push(n); }
+      const first = e.nodes.find((n) => n.nodeType === 1);
+      if (first && e.line) first.dataset.line = String(e.line);
+      for (const n of e.nodes) {
+        if (n === ref) ref = ref.nextSibling;
+        else host.insertBefore(n, ref);
+      }
+    }
+    shown = next.map(({ html, nodes }) => ({ html, nodes }));
+    return fresh;
+  }
+
+  /** querySelectorAll over the new elements only (themselves included). */
+  const within = (els, sel) => els.flatMap((el) => [...(el.matches(sel) ? [el] : []), ...el.querySelectorAll(sel)]);
+
+  function render(md, full) {
     const mine = ++token;
     const { body, defs } = extractFootnotes(stripFront(md));
     const ctx = beginParse(defs);
-    let html = marked.parse(body);
-    html += renderFootnotesHtml(ctx, (s) => marked.parseInline(s));
-    endParse();
-    host.innerHTML = html;
-    tagLines(host, body, md);
+    let parsed;
+    try { parsed = parseParts(md, body, () => renderFootnotesHtml(ctx, (s) => marked.parseInline(s))); }
+    finally { endParse(); }
+    let fresh;
+    if (parsed.rawHtml) {
+      // raw HTML may open in one block and close in another: let the browser parse the document as a whole
+      host.innerHTML = parsed.parts.map((p) => p.html).join("");
+      shown = [];
+      fresh = [...host.children];
+      const kids = [...host.children];
+      if (kids.length === parsed.parts.length) parsed.parts.forEach((p, i) => { if (p.line) kids[i].dataset.line = String(p.line); });
+    } else {
+      fresh = reconcile(parsed.parts, full);
+    }
     const pending = hydrateImages(host, md, staticView);
-    for (const h of host.querySelectorAll("h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
-    for (const a of host.querySelectorAll("a")) a.title ||= a.dataset.wiki || a.dataset.url || "";
-    for (const a of host.querySelectorAll("a.wikilink")) if (hasNote && !hasNote(a.dataset.wiki)) a.classList.add("missing");
-    for (const li of host.querySelectorAll("li > input[type=checkbox]")) li.parentElement.classList.add("task");
-    for (const c of host.querySelectorAll("pre.pv-code code")) {
+    for (const h of within(fresh, "h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
+    for (const a of within(fresh, "a")) a.title ||= a.dataset.wiki || a.dataset.url || "";
+    for (const a of host.querySelectorAll("a.wikilink")) a.classList.toggle("missing", !!hasNote && !hasNote(a.dataset.wiki));
+    for (const li of within(fresh, "li > input[type=checkbox]")) li.parentElement.classList.add("task");
+    for (const c of within(fresh, "pre.pv-code code")) {
       const text = c.textContent;
       pending.push(highlightInto(c, text, c.dataset.lang).catch(() => {}));
     }
@@ -92,10 +151,11 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
 
   return {
     /** Debounced while typing; immediate with `now`. */
+    /** Typing keeps unchanged blocks; `now` (note switch, settings, mode change) rebuilds everything. */
     set(md, now = false) {
       clearTimeout(timer);
-      if (now) return render(md);
-      timer = setTimeout(() => render(md), 120);
+      if (now) return render(md, true);
+      timer = setTimeout(() => render(md, false), 120);
       return undefined;
     },
     find: power.find,

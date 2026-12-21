@@ -148,7 +148,8 @@ export function activate(api) {
       const items = s.math?.items;
       if (!items?.length) return;
       const cfg = mathConfig();
-      const els = [...host.querySelectorAll("[data-math-idx]")];
+      const els = [...host.querySelectorAll("[data-math-idx]:not([data-rendered])")];   // kept blocks are done
+      if (!els.length) return;
       try {
         await (cfg.mode === "typst" ? typstPass : latexPass)(els, items, cfg, isCurrent);
       } catch (e) {
