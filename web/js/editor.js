@@ -2,13 +2,14 @@ import { revealRect } from "./smooth-scroll.js";
 import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
+import { multiCursors } from "./editor-cursors.js";
 import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
-import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
@@ -221,7 +222,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     return open;
   };
   const fenceInput = EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== "`" || from !== to) return false;
+    if (text !== "`" || from !== to || view.state.selection.ranges.length > 1) return false;
     const { state } = view, line = state.doc.lineAt(from);
     if (state.doc.sliceString(line.from, from).trim() !== "``" || state.doc.sliceString(from, line.to).trim() !== "" || insideFence(state, line)) return false;
     const indent = /^\s*/.exec(line.text)[0];
@@ -234,7 +235,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   });
   const fenceEnter = keymap.of([{ key: "Enter", run: (view) => {
     const { state } = view, sel = state.selection.main;
-    if (!sel.empty) return false;
+    if (!sel.empty || state.selection.ranges.length > 1) return false;
     const line = state.doc.lineAt(sel.head);
     if (sel.head !== line.to || !/^\s*`{3}[\w+#.-]*$/.test(line.text) || line.number + 2 > state.doc.lines) return false;
     const mid = state.doc.line(line.number + 1), close = state.doc.line(line.number + 2);
@@ -250,7 +251,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     return (state.doc.sliceString(line.from, pos).match(/`/g) || []).length % 2 === 1;   // inside inline code
   };
   const mathInput = EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== "$") return false;
+    if (text !== "$" || view.state.selection.ranges.length > 1) return false;
     const { state } = view;
     if (mathSkip(state, from)) return false;
     const at = (i) => (i < 0 || i >= state.doc.length ? "" : state.doc.sliceString(i, i + 1));
@@ -279,7 +280,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const mathKeys = keymap.of([
     { key: "Backspace", run: (view) => {
       const { state } = view, sel = state.selection.main;
-      if (!sel.empty || sel.head < 1 || mathSkip(state, sel.head)) return false;
+      if (!sel.empty || state.selection.ranges.length > 1 || sel.head < 1 || mathSkip(state, sel.head)) return false;
       const h = sel.head, s = (a, b) => state.doc.sliceString(a, b);
       if (s(h - 1, h) !== "$" || s(h, h + 1) !== "$") return false;
       view.dispatch({ changes: { from: h - 1, to: h + 1 }, selection: { anchor: h - 1 }, userEvent: "delete.backward" });
@@ -287,7 +288,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     } },
     { key: "Enter", run: (view) => {
       const { state } = view, sel = state.selection.main;
-      if (!sel.empty || mathSkip(state, sel.head)) return false;
+      if (!sel.empty || state.selection.ranges.length > 1 || mathSkip(state, sel.head)) return false;
       const h = sel.head, line = state.doc.lineAt(h);
       if (state.doc.sliceString(line.from, h).trim() !== "$$" || state.doc.sliceString(h, line.to).trim() !== "$$") return false;
       const indent = /^\s*/.exec(line.text)[0];
@@ -311,6 +312,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     history(),
     EditorState.allowMultipleSelections.of(true),
     drawSelection(),
+    multiCursors,
+    rectangularSelection({ eventFilter: (e) => e.altKey && e.shiftKey && e.button === 0 }),
     EditorView.scrollHandler.of((v, range, options) => {
       if (options.y !== "center" && options.y !== "nearest") return false;
       // Runs inside CodeMirror's measure phase, where reading layout (coordsAtPos) is forbidden: use the cached line blocks.
