@@ -1,8 +1,8 @@
 // What the user can do with tabs. Every change of the shown note goes through main.js `openNote`,
 // which saves the current one first; only background tabs (never edited) change without it.
-import { createTabs, TEXT } from "./tabs.js";
+import { createTabs, connectPanes, TEXT } from "./tabs.js";
 
-/** `app`: openNote(id, opts), current(), byId, notes(), pane, host (for tabs.js), pickNote(placeholder, exclude, run), toast(text). */
+/** `app`: openNote(id, opts), editor(), current(), byId, notes(), pane, host (for tabs.js), pickNote(placeholder, exclude, run), toast(text). */
 export function createTabActions(app) {
   let M, ui;
   const alive = (t) => { const n = app.byId(t.id); return !!n && (!n.trashed || t.trashed); };
@@ -77,6 +77,15 @@ export function createTabActions(app) {
 
   ui = createTabs({ pane: app.pane, host: app.host, actions });
   M = ui.model;
+
+  connectPanes({
+    open: (id, { fragment = "" } = {}) => app.openNote(id, { fragment }),
+    openInNewTab: (id) => actions.open(id),
+    openToSide: (id = app.current()) => (app.current() == null ? app.openNote(id) : actions.openSide(id)),
+    next: () => actions.step(1), previous: () => actions.step(-1),
+    close: () => actions.close(), reopen: actions.reopen, pick: actions.pick,
+    editor: app.editor, noteId: app.current,
+  });
 
   return {
     ...actions,

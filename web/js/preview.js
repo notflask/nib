@@ -6,6 +6,7 @@ import {
   attachPreviewPower, beginParse, endParse, extractFootnotes,
   previewPowerExtensions, previewPowerRenderer, renderFootnotesHtml,
 } from "./preview-power.js";
+import { demoteHeadings, hydrateEmbeds, markBlocks } from "./embeds.js";
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -26,12 +27,19 @@ const marked = new Marked({
   extensions: [{
     name: "wikilink",
     level: "inline",
-    start: (src) => src.indexOf("[["),
-    tokenizer(src) {
-      const m = /^\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/.exec(src);
-      return m ? { type: "wikilink", raw: m[0], target: m[1].trim(), label: (m[2] || m[1]).trim() } : undefined;
+    start(src) {
+      const i = src.indexOf("[[");
+      return i > 0 && src[i - 1] === "!" ? i - 1 : i;
     },
-    renderer: (t) => `<a href="#" class="wikilink${t.missing ? " missing" : ""}" data-wiki="${esc(t.target)}">${esc(t.label)}</a>`,
+    tokenizer(src) {
+      const m = /^(!?)\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/.exec(src);
+      return m ? { type: "wikilink", raw: m[0], embed: !!m[1], target: m[2].trim(), label: (m[3] || m[2]).trim() } : undefined;
+    },
+    renderer(t) {
+      const a = `<a href="#" class="wikilink" data-wiki="${esc(t.target)}">${esc(t.label)}</a>`;
+      // `![[…]]`: a link until embeds.js fills it (where there is no way to load notes it stays one)
+      return t.embed ? `<span class="embed" data-embed="${esc(t.target)}">${a}</span>` : a;
+    },
   }, ...previewPowerExtensions],
 });
 
@@ -66,12 +74,17 @@ function parseParts(md, body, footnotes) {
   return { parts, rawHtml };
 }
 
-export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false }) {
+export function createPreview(host, options) {
+  const { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false } = options;
+  // embeds: `loadNote` finds the note, `self` is the note being shown (null: the open one), `nested` marks a child
+  const { loadNote, exists = () => false, self = null, nested = false, chain, budget } = options;
   let timer = 0;
   let token = 0;
-  const power = attachPreviewPower(host, { fetchGithubSnippet });
+  let rendered = Promise.resolve();
+  const power = attachPreviewPower(host, { fetchGithubSnippet, nested });
 
-  host.addEventListener("click", (e) => {
+  // a nested preview's clicks reach the outer one
+  if (!nested) host.addEventListener("click", (e) => {
     const a = e.target.closest("a");
     if (!a || a.dataset.fnJump) return;
     e.preventDefault();
@@ -144,19 +157,37 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
     } else {
       fresh = reconcile(parsed.parts, full);
     }
+    if (nested) {
+      demoteHeadings(fresh);
+      fresh = [...host.children];
+    }
+    if (md.includes("^")) markBlocks(host, fresh);
     const pending = hydrateImages(host, md, staticView);
     for (const h of within(fresh, "h1,h2,h3,h4,h5,h6")) h.tabIndex = 0;
-    for (const a of within(fresh, "a")) a.title ||= a.dataset.wiki || a.dataset.url || "";
+    // wiki links have the popup instead of a native tooltip
+    for (const a of within(fresh, "a")) a.title ||= (loadNote ? "" : a.dataset.wiki) || a.dataset.url || "";
+    if (nested) for (const a of within(fresh, "a.wikilink")) if (/^[#^]/.test(a.dataset.wiki)) a.dataset.wiki = self.title + a.dataset.wiki;
     for (const a of host.querySelectorAll("a.wikilink")) a.classList.toggle("missing", !!hasNote && !hasNote(a.dataset.wiki));
     for (const li of within(fresh, "li > input[type=checkbox]")) li.parentElement.classList.add("task");
     for (const c of within(fresh, "pre.pv-code code")) {
       const text = c.textContent;
       pending.push(highlightInto(c, text, c.dataset.lang).catch(() => {}));
     }
-    return Promise.all([...pending, power.enhance(ctx, mine)]);
+    if (loadNote) pending.push(refreshEmbeds(budget));
+    return (rendered = Promise.all([...pending, power.enhance(ctx, mine)]));
+  }
+
+  function refreshEmbeds(budget) {
+    const own = self ?? options.current?.() ?? null;
+    return hydrateEmbeds(host, {
+      create: createPreview, loadNote, exists, self: own, budget,
+      chain: chain ?? (own ? [own.id + ":"] : []), options: { exists, hasNote, onOpenWiki, onOpenUrl, fetchGithubSnippet },
+    });
   }
 
   return {
+    /** Fills embeds again after other notes changed; untouched ones keep their nodes. */
+    refreshEmbeds: (budget) => (loadNote ? refreshEmbeds(budget) : Promise.resolve()),
     /** Debounced while typing; immediate with `now`. */
     /** Typing keeps unchanged blocks; `now` (note switch, settings, mode change) rebuilds everything. */
     set(md, now = false) {
@@ -165,6 +196,8 @@ export function createPreview(host, { onOpenWiki, onOpenUrl, hasNote, fetchGithu
       timer = setTimeout(() => render(md, false), 120);
       return undefined;
     },
+    /** Resolves when the last render (images, diagrams, embeds) is in place. */
+    settled: () => rendered.catch(() => {}),
     find: power.find,
     closeLightbox: power.closeLightbox,
   };

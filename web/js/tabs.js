@@ -20,6 +20,45 @@ export const TEXT = i18nObject("tabs", {
   needTwo: "Open a second note first",
 });
 
+// ── The door for other modules (Vim :e :vs :tabnew gt, a home page, hover previews) ──
+// import { panes } from "./tabs.js";  Ready once the app has booted; before that the calls do nothing.
+// Every call that changes the shown note saves the current one first and returns a promise (or nothing).
+//
+//   panes.open(id, { fragment })      show note `id` in the active tab (in its own tab if it is open already)
+//   panes.openInNewTab(id)            show it in a new tab
+//   panes.openToSide(id?)             show it in the right pane and edit it there; without `id`, the shown note
+//                                     moves to the right. Does nothing in narrow windows.
+//   panes.next() / panes.previous()   switch tabs, wrapping around
+//   panes.close()                     close the active tab (the last one stays)
+//   panes.reopen()                    bring back the last closed tab
+//   panes.pick()                      ask for a note to open in a new tab
+//   panes.editor()                    the focused editor (createEditor's object, `.view` is the CodeMirror view).
+//                                     Only the focused pane is editable, so there is exactly one.
+//   panes.noteId()                    the note in it, or null
+//   panes.onChange(fn)                fn({ editor, id, side }) whenever the focused editor shows another note or
+//                                     moves to the other side (`side`: "left" | "right" | null when not split).
+//                                     Returns a function that unsubscribes.
+let impl = null, last = "null";
+const listeners = new Set();
+const call = (name) => (...args) => impl?.[name](...args);
+export const panes = {
+  open: call("open"), openInNewTab: call("openInNewTab"), openToSide: call("openToSide"),
+  next: call("next"), previous: call("previous"), close: call("close"), reopen: call("reopen"), pick: call("pick"),
+  editor: () => impl?.editor() ?? null,
+  noteId: () => impl?.noteId() ?? null,
+  onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+};
+export const connectPanes = (next) => { impl = next; };
+function announce(id, side) {
+  const now = JSON.stringify([id, side]);
+  if (now === last) return;
+  last = now;
+  queueMicrotask(() => {   // after the switch has finished
+    const editor = panes.editor();
+    for (const fn of listeners) try { fn({ editor, id, side }); } catch (e) { console.error(e); }
+  });
+}
+
 const STORE = "tabs.v1";
 const narrow = matchMedia("(max-width: 700px)");
 const read = () => { try { return JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch { return {}; } };
@@ -116,7 +155,7 @@ export function createTabs({ pane, host, actions }) {
     const at = same ? peerScroll.scrollTop : tab.scroll?.top || 0;
     shown = key;
     column.dataset.mode = mode;
-    if (mode === "preview") { previewer ??= host.preview(peerPreview); previewer.set(text); }
+    if (mode === "preview") { previewer ??= host.preview(peerPreview, () => (M.peer ? { id: M.peer.id, title: title(M.peer) } : null)); previewer.set(text); }
     else { view ??= createPeerView(peerEditorHost); view.set(text, cfg); }
     peerScroll.scrollTop = at;
     requestAnimationFrame(() => { if (shown === key) peerScroll.scrollTop = at; });
@@ -270,6 +309,7 @@ export function createTabs({ pane, host, actions }) {
     divider.setAttribute("aria-label", TEXT.resize);
     void renderPeer();
     save();
+    announce(M.active?.id ?? null, split ? M.side : null);
   }
 
   return {

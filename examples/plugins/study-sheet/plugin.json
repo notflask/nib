@@ -1,0 +1,48 @@
+{
+  "id": "study-sheet",
+  "name": "Study Sheet",
+  "version": "1.0.0",
+  "description": "Collects definitions, theorems and formulas from your notes into one revision note (DE/EN).",
+  "author": "note-app",
+  "apiVersion": 1,
+  "main": "main.js",
+  "permissions": [
+    "notes.read",
+    "notes.write",
+    "ui"
+  ],
+  "settings": [
+    {
+      "key": "language",
+      "type": "select",
+      "label": "Language / Sprache",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ]
+      ]
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "all",
+        "title": "Study sheet: From all notes"
+      },
+      {
+        "id": "folder",
+        "title": "Study sheet: From the open note's notebook"
+      }
+    ]
+  }
+}

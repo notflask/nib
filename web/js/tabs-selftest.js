@@ -1,17 +1,26 @@
 // Desktop selftest of the tabs: the real editor, saving and switching. Leaves one tab behind, as it found it.
+import { panes } from "./tabs.js";
+
 export async function tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ }) {
   const M = tabs.model;
   const type = (text) => editor.view.dispatch({ changes: { from: editor.view.state.doc.length, insert: text }, userEvent: "input.type" });
   const bar = () => document.querySelector(".tabbar");
+  tabs.unsplit();
+  if (M.list.length > 1) await tabs.closeOthers(M.active);
   await newNote(); const a = S.current;
   type("alpha");
   check("tabs: one tab, no strip", M.list.length === 1 && bar().hidden);
   await newNote(); const b = S.current;
+  const seen = [];
+  const off = panes.onChange((e) => seen.push(e));
   await openNote(a);
+  await sleep(0);
+  check("tabs: the focused editor announces its note", panes.noteId() === a && panes.editor() === editor && seen.at(-1)?.id === a);
+  off();
   await openNote(b, { newTab: true });
   check("tabs: a second tab shows the strip", M.list.length === 2 && !bar().hidden && S.current === b);
   type("beta");
-  await tabs.step(1);
+  await panes.next();
   check("tabs: switching saves and restores", S.current === a && editor.getDoc() === "alpha" && (await api.read(b)).body.trim() === "beta");
   await openNote(b);
   check("tabs: an open note is shown in its own tab", M.list.length === 2 && S.current === b);

@@ -196,6 +196,8 @@ function makeApi(def, bag) {
       body: () => host.getBody?.() ?? "",
       /** Replace [from,to) through the normal editor transaction: autosave and undo just work. */
       replaceRange: (from, to, text) => host.replaceRange?.(from, to, text),
+      /** Caret offset in the editor, or null when only the preview is showing. */
+      cursor: () => host.cursor?.() ?? null,
       setBody: (text) => host.setBody?.(text),
       insertAtCursor: (text, cursor) => host.insertAtCursor?.(text, cursor),
       /** Replace the source of the n-th fenced block of `lang` in the current note. */

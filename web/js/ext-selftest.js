@@ -9,6 +9,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   await selftestExtensions(check);
   (await import("./ext/kanban-model.js")).selftestBoard(check);
   (await import("./ext/draw-model.js")).selftestDraw(check);
+  (await import("./ext/ink-model.js")).selftestInk(check);
   (await import("./ext/present.js")).selftestPresent(check);
 
   const host = $("preview");
@@ -80,11 +81,41 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
     check("whiteboard undo removes the last element", cv.querySelectorAll("g[data-id]").length === 2);
     ov.querySelector('[data-act="redo"]').click();
     ov.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true }));
-    ov.querySelector(".btn.primary").click(); await sleep(500);
+    await sleep(1200); // autosave: the scene reaches the note while the whiteboard is still open
+    check("whiteboard autosaves into the note without a save button", !!document.querySelector(".nd-overlay") && !ov.querySelector(".btn.primary") && /```nib-draw\n\[/.test(editor.getDoc()));
+    ov.querySelector(".nd-btn.close-btn").click(); await sleep(500);
     const doc = editor.getDoc();
     const m = /```nib-draw\n([\s\S]*?)\n```/.exec(doc);
     let parsed = null; try { parsed = JSON.parse(m?.[1] || "x"); } catch { /* checked below */ }
     check("saving writes the scene into the note through the editor", !document.querySelector(".nd-overlay") && Array.isArray(parsed) && parsed.length === 3 && parsed.some((e) => e.k === "a" && e.start && e.end) && doc.endsWith("after\n"));
+  }
+
+  // Handwriting: a pen writes a new page into the note, fingers do not draw
+  {
+    setMode("source");
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "# Ink\n\nbefore\n" }, selection: { anchor: 13 } });
+    await sleep(300);
+    check("toolbar offers a handwriting page", !!document.querySelector('[data-ext-btn="ink"]'));
+    ext.commands().find((c) => c.id === "draw:ink").run(); await sleep(800);
+    const stage = document.querySelector(".nd-ink-stage");
+    check("handwriting opens full screen", !!stage);
+    if (stage) {
+      const r = stage.getBoundingClientRect();
+      const fire = (type, x, y, pointerType, id, pressure = 0.5) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, button: 0, buttons: 1, pointerId: id, pointerType, pressure, isPrimary: true }));
+      const line = (y, pointerType, id) => { fire("pointerdown", 60, y, pointerType, id); for (let i = 1; i <= 20; i++) fire("pointermove", 60 + i * 8, y + (i % 4) * 4, pointerType, id, i / 20); fire("pointerup", 220, y, pointerType, id); };
+      line(60, "pen", 11); line(120, "pen", 12);
+      await sleep(2000);
+      const saved = () => /```nib-draw\n(\{"ink":1[\s\S]*?\]\})\n```/.exec(editor.getDoc())?.[1];
+      const count = () => { try { return JSON.parse(saved()).s.length; } catch { return -1; } };
+      check("pen strokes are saved into the note while writing", count() === 2);
+      const fingerOn = stage.closest(".ext-overlay").querySelector('[data-act="finger"]');
+      if (fingerOn.getAttribute("aria-pressed") === "true") fingerOn.click();
+      await sleep(400); line(200, "touch", 13);
+      document.querySelector('.nd-ink-overlay [data-act="undo"]').click();
+      document.querySelector(".nd-ink-done").click(); await sleep(500);
+      check("a finger does not draw, undo takes back the last stroke", count() === 1);
+      check("the editor shows the handwriting instead of its data", !!document.querySelector(".cm-ext-widget .nd-ink-svg") && !document.querySelector(".cm-content").textContent.includes('"ink"'));
+    }
   }
 
   // Kanban: board view, card operations, and the file stays Markdown
@@ -126,6 +157,17 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("arrow key moves to the next slide", pr.querySelector(".pr-count").textContent === "2 / 3" && !!pr.querySelector(".pr-slide h2"));
   press("End"); press("1"); press("Enter"); await sleep(400);
   check("End, then number + Enter jumps", pr.querySelector(".pr-count").textContent === "1 / 3");
+  {
+    // a tall window gets a tall slide: resize the overlay body as a narrow window would
+    const root = pr.querySelector(".pr-root"), slides = pr.querySelector(".pr-slides");
+    root.style.cssText += ";flex:none;width:400px;height:700px"; await sleep(500);
+    const tall = slides.offsetWidth === 720 && slides.offsetHeight > 1200 && root.classList.contains("narrow");
+    const s = slides.getBoundingClientRect(), r = root.getBoundingClientRect();
+    check("present adapts its slide to a tall window and fills it", tall && s.width > r.width - 2 && s.height > r.height - 8);
+    root.style.width = "960px"; root.style.height = "543px"; await sleep(500);
+    check("present returns to a wide slide", slides.offsetWidth === 1280 && slides.offsetHeight === 720 && !root.classList.contains("narrow"));
+    root.style.flex = root.style.width = root.style.height = ""; await sleep(300);
+  }
   press("o"); await sleep(400);
   check("O opens the overview grid with a thumbnail per slide", !pr.querySelector(".pr-grid").hidden && pr.querySelectorAll(".pr-thumb").length === 3);
   press("Escape"); await sleep(200);

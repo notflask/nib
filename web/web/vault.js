@@ -10,6 +10,14 @@ const baseOf = (p) => p.slice(p.lastIndexOf("/") + 1);
 const hidden = (p) => p.split("/").some((c) => c.startsWith("."));
 const isNote = (p) => p.toLowerCase().endsWith(".md");
 
+// note -> { body, targets }: backlinks look at every note, parsing each one only when its text changed
+const linkCache = new WeakMap();
+function linkTargets(n) {
+  let c = linkCache.get(n);
+  if (c?.body !== n.body) linkCache.set(n, (c = { body: n.body, targets: new Set(core.wikilinks(n.body).map((t) => t.toLowerCase())) }));
+  return c.targets;
+}
+
 export class VaultError extends Error {}
 const fail = (m) => { throw new VaultError(m); };
 
@@ -35,6 +43,7 @@ export class Vault {
     this.generation = 1 + Math.floor(Math.random() * 1e6);
     this.stale = false;   // files changed underneath (by sync): the next rescan has work to do
     this.queue = Promise.resolve();
+    this.unsaved = new Set();   // paths whose last store write has not succeeded
   }
 
   static async open(name, store) {
@@ -47,9 +56,27 @@ export class Vault {
     return v;
   }
 
-  /** Waits for pending writes to reach the store. */
-  flush() { return this.queue; }
-  persist(fn) { this.queue = this.queue.then(fn).catch((e) => console.error("[store]", e)); }
+  /** Waits for pending writes to reach the store, retries the failed ones and throws if some still cannot be saved. */
+  async flush() {
+    await this.queue;
+    if (!this.unsaved.size) return;
+    // writes before deletes: a moved note must be stored at its new path before the old one goes
+    await this.persist(...[...this.unsaved].sort((a, b) => this.files.has(b) - this.files.has(a)));
+    if (this.unsaved.size) fail("Could not save to this device. Its storage may be full.");
+  }
+  /** Makes the store match memory for `paths`, in order. A failure stops there, so a later delete cannot lose data. */
+  persist(...paths) {
+    for (const p of paths) this.unsaved.add(p);
+    this.queue = this.queue.then(async () => {
+      for (const p of paths) {
+        const rec = this.files.get(p);
+        if (rec) await this.store.put(p, rec);
+        else if (!this.bins.has(p)) await this.store.del(p);
+        this.unsaved.delete(p);
+      }
+    }).catch((e) => console.error("[store]", e));
+    return this.queue;
+  }
 
   // ───────────── files ─────────────
 
@@ -59,22 +86,22 @@ export class Vault {
     const old = this.files.get(path);
     const rec = { text, mtime: Date.now(), created: old?.created ?? Date.now() };
     this.files.set(path, rec);
-    this.persist(() => this.store.put(path, rec));
+    this.persist(path);
     return rec;
   }
   remove(path) {
     this.files.delete(path);
     this.bins.delete(path);
-    this.persist(() => this.store.del(path));
+    this.persist(path);
   }
   relocate(from, to) {
     const rec = this.files.get(from);
     if (!rec) fail("missing file");
     this.files.delete(from);
     this.files.set(to, rec);
-    this.persist(async () => { await this.store.del(from); await this.store.put(to, rec); });
+    this.persist(to, from);
   }
-  saveDirs() { const d = [...this.dirs]; this.persist(() => this.store.setDirs(d)); }
+  saveDirs() { const d = [...this.dirs]; this.queue = this.queue.then(() => this.store.setDirs(d)).catch((e) => console.error("[store]", e)); }
 
   // ───────────── notes from files ─────────────
 
@@ -103,18 +130,23 @@ export class Vault {
     this.stale = false;
     const changed = [];
     const seen = new Set();
+    const at = new Map();   // path -> index of the live note
+    this.notes.forEach((n, i) => { if (!n.trashed && !at.has(n.path)) at.set(n.path, i); });
     for (const d of this.scan()) {
       seen.add(d.path);
-      const i = this.notes.findIndex((n) => !n.trashed && n.path === d.path);
+      const i = at.get(d.path) ?? -1;
       if (i < 0) { this.notes.push(d); changed.push(this.notes.length - 1); continue; }
       const n = this.notes[i];
-      if (i !== protect && (n.revision !== d.revision)) {
+      if (i === protect) { if (n.revision !== d.revision) this.stale = true; continue; }   // picked up by a later rescan
+      if (n.revision !== d.revision) {
         Object.assign(n, { body: d.body, front: d.front, modified: d.modified, created: d.created, revision: d.revision });
         changed.push(i);
       }
     }
     this.notes.forEach((n, i) => {
-      if (!n.trashed && !seen.has(n.path) && i !== protect) { n.trashed = true; changed.push(i); }
+      if (n.trashed || seen.has(n.path)) return;
+      if (i === protect) this.stale = true;
+      else { n.trashed = true; changed.push(i); }
     });
     return changed;
   }
@@ -135,9 +167,15 @@ export class Vault {
 
   // ───────────── operations ─────────────
 
+  /** A file other than `own` has this path. Case is ignored: the desktop disks this vault syncs with ignore it too. */
+  taken(path, own = null) {
+    const p = path.toLowerCase();
+    return [...this.files.keys()].some((k) => k !== own && k.toLowerCase() === p);
+  }
+
   uniqueTitle(folder, base) {
     let title = base, n = 1;
-    const taken = (t) => this.files.has(folder ? `${folder}/${t}.md` : `${t}.md`);
+    const taken = (t) => this.taken(folder ? `${folder}/${t}.md` : `${t}.md`);
     while (taken(title)) { n++; title = `${base} ${n}`; }
     return title;
   }
@@ -160,6 +198,8 @@ export class Vault {
     const n = this.notes[i];
     if (n.trashed) fail("note is in the trash");
     this.checkFolder(n.folder);
+    // like the desktop app: never write over a version this note was not loaded from (main.js recovers from "conflict")
+    if (this.readText(n.path) !== n.revision) fail("save conflict: the note changed underneath");
     const data = core.serialize(n.front, n.body);
     const rec = this.writeText(n.path, data);
     n.modified = rec.mtime;
@@ -177,10 +217,23 @@ export class Vault {
     return this.notes.findIndex((n) => !n.trashed && n.title.toLowerCase() === t);
   }
 
+  /** Every [[link]] between two notes outside the Trash, as [from, to]: the graph view's edges. */
+  linkEdges() {
+    const titles = new Map();
+    this.notes.forEach((n, i) => { const t = n.title.toLowerCase(); if (!n.trashed && !titles.has(t)) titles.set(t, i); });
+    const out = [];
+    this.notes.forEach((n, i) => {
+      if (n.trashed) return;
+      for (const link of core.wikilinks(n.body)) { const j = titles.get(link.toLowerCase()); if (j !== undefined && j !== i) out.push([i, j]); }
+    });
+    return out;
+  }
+
   backlinks(i) {
     const title = this.notes[i].title.toLowerCase();
     const out = [];
-    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => t.toLowerCase() === title)) out.push(j); });
+    const isTitle = (t) => this.findTitle(t) >= 0;
+    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => core.pointsTo(t, title, isTitle))) out.push(j); });
     return out;
   }
 
@@ -190,18 +243,24 @@ export class Vault {
     const n = this.notes[i];
     if (n.trashed || !title || title === n.title) return false;
     const target = n.folder ? `${n.folder}/${title}.md` : `${title}.md`;
-    if (this.files.has(target) && target.toLowerCase() !== n.path.toLowerCase()) return false;
+    if (this.taken(target, n.path)) return false;
     this.relocate(n.path, target);
     n.path = target;
     const old = n.title;
     n.title = title;
     if (this.findTitle(old) >= 0 && this.findTitle(old) !== i) return true;   // another note still answers to the old title
     const failed = [];
+    const titles = new Set(this.notes.filter((x) => !x.trashed).map((x) => x.title.toLowerCase()));
+    const isTitle = (t) => titles.has(t.toLowerCase());
     this.notes.forEach((m, j) => {
       if (m.trashed) return;
-      if (!core.wikilinks(m.body).some((t) => t.toLowerCase() === old.toLowerCase())) return;
+      const text = this.readText(m.path);   // the current file, which sync may have changed
+      if (text == null) return;
+      const [front, body] = core.splitFront(text);
+      if (!core.wikilinks(body).some((t) => core.pointsTo(t, old.toLowerCase(), isTitle))) return;
+      Object.assign(m, { front, body, revision: text });
       try {
-        const rewritten = core.rewriteLinks(m.body, old, title);
+        const rewritten = core.rewriteLinks(m.body, old, title, isTitle);
         if (rewritten == null) fail("too large");
         this.writeBody(j, rewritten);
       } catch (e) { failed.push(`${m.path} (${e.message})`); }
@@ -309,8 +368,8 @@ export class Vault {
   async saveBin(name, bytes) {
     const path = `.attachments/${name}`;
     const mtime = Date.now();
-    this.bins.set(path, { mtime });
     await this.store.putBin(path, bytes, mtime);
+    this.bins.set(path, { mtime });
   }
   loadBin(name) { return this.store.getBin(`.attachments/${name}`); }
 }
