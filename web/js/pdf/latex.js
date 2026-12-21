@@ -287,18 +287,5 @@ export function latexToTypst(source, macros = {}) {
   return out.join(" ") || '""';
 }
 
-/**
- * Typst math from a note, checked before it goes into the document: a formula must not be able to run code.
- * In math, code starts with `#`; `$` would end the formula; `std.` and `image(` reach the standard library.
- * Returns the reason it is refused, or null.
- */
-export function typstMathProblem(expr) {
-  if (expr.length > MAX_LENGTH) return "too long";
-  // the two harmless uses of # that notes have: a length (#h(1em)) and a symbol (#sym.arrow)
-  const rest = expr.replace(/#[hv]\(\s*-?[\d.]+(?:em|pt|mm|cm)\s*\)|#sym(?:\.[a-z]+)+/g, " ");
-  for (const m of rest.matchAll(/(\\*)([#$])/g)) if (m[1].length % 2 === 0) return m[2];
-  const call = /(?<!\p{L})std\s*\.|(?<!\p{L})image\s*\(/u.exec(rest);
-  if (call) return call[0];
-  if (/(?<!\\)(?:\\\\)*\\$/.test(expr)) return "\\";
-  return null;
-}
+// Typst math from a note is checked before it goes into the document (the same check as in the preview).
+export { typstMathProblem } from "../typst/check.js";

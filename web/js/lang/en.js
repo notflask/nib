@@ -854,6 +854,7 @@ export default {
   "ui.add_a_tag_6qnaoh": "Add a tag…",
   "ui.on_this_note_129srua": "On this note",
   "ui.in_your_vault_aylpc9": "In your vault",
+  "math.blocked": "Blocked: code in a formula ({0})",
   "note-drag.missing": "Note unavailable in this vault",
   "onboarding.appName": "Nib",
   "onboarding.tagline": "Plain Markdown notes. Local-first. Agent-ready.",

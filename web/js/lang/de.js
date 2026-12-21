@@ -1402,4 +1402,5 @@ export default {
   "tabbar.moving": "Wird hierher geholt…",
   "tabbar.failed": "Der andere Tab konnte die letzten Änderungen nicht speichern. Schaffe dort Speicherplatz und versuche es erneut.",
   "tabbar.kept": "Ungespeicherter Text aus einem anderen Tab wurde als Notiz behalten.",
+  "math.blocked": "Blockiert: Code in einer Formel ({0})",
 };
