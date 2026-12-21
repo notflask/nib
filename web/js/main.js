@@ -2533,6 +2533,8 @@ function wire() {
       if (P.open) { closePalette(); e.preventDefault(); return; }
       if ($("app").classList.contains("focus")) { toggleFocus(); return; }
     }
+    // In the palette's search field Ctrl-N/J/P/K move the selection, even where Ctrl is the shortcut key (Ctrl-K/Ctrl-P open the palette)
+    if (P.open && e.target === $("palette-q") && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[njpk]$/i.test(e.key)) return;
     const combo = comboOf(e);
     if (combo) {
       const act = ACTIONS.find((x) => (!x.editorOnly || editor?.view.hasFocus) && keysOf(x).toLowerCase() === combo.toLowerCase());
