@@ -242,7 +242,60 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     view.dispatch({ selection: { anchor: mid.to }, scrollIntoView: true, userEvent: "select" });
     return true;
   } }]);
-  const pairExt = (on) => (on ? [Prec.high(fenceInput), Prec.high(fenceEnter), closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
+  // `$` pairs like a bracket: `$` gives $|$ (inline math), a second `$` inside the empty pair turns it into $$|$$ (display math),
+  // a `$` typed in front of the closing one steps over it, Backspace in an empty pair removes both, Enter in $$|$$ opens a block.
+  const mathSkip = (state, pos) => {
+    const line = state.doc.lineAt(pos);
+    if (insideFence(state, line)) return true;
+    return (state.doc.sliceString(line.from, pos).match(/`/g) || []).length % 2 === 1;   // inside inline code
+  };
+  const mathInput = EditorView.inputHandler.of((view, from, to, text) => {
+    if (text !== "$") return false;
+    const { state } = view;
+    if (mathSkip(state, from)) return false;
+    const at = (i) => (i < 0 || i >= state.doc.length ? "" : state.doc.sliceString(i, i + 1));
+    const prev = at(from - 1), next = at(to);
+    if (from !== to) {   // a selection is wrapped
+      view.dispatch({ changes: [{ from, insert: "$" }, { from: to, insert: "$" }], selection: { anchor: from + 1, head: to + 1 }, userEvent: "input.type" });
+      return true;
+    }
+    if (prev === "\\") return false;
+    if (prev === "$" && next === "$") {
+      if (/[$\p{L}\p{N}]/u.test(at(from - 2))) {   // $$|$$, or a formula that ends here ($$a$|$): step over the closing sign
+        view.dispatch({ selection: { anchor: from + 1 }, userEvent: "input.type" });
+        return true;
+      }
+      view.dispatch({ changes: { from, insert: "$$" }, selection: { anchor: from + 1 }, userEvent: "input.type" });   // $|$ -> $$|$$
+      return true;
+    }
+    if (next === "$") {   // closing sign of the formula being typed
+      view.dispatch({ selection: { anchor: from + 1 }, userEvent: "input.type" });
+      return true;
+    }
+    if (/[\p{L}\p{N}]/u.test(prev) || (next && !/[\s)\].,;:!?}]/.test(next))) return false;   // 5$ , or in front of a word: a plain sign
+    view.dispatch({ changes: { from, insert: "$$" }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+    return true;
+  });
+  const mathKeys = keymap.of([
+    { key: "Backspace", run: (view) => {
+      const { state } = view, sel = state.selection.main;
+      if (!sel.empty || sel.head < 1 || mathSkip(state, sel.head)) return false;
+      const h = sel.head, s = (a, b) => state.doc.sliceString(a, b);
+      if (s(h - 1, h) !== "$" || s(h, h + 1) !== "$") return false;
+      view.dispatch({ changes: { from: h - 1, to: h + 1 }, selection: { anchor: h - 1 }, userEvent: "delete.backward" });
+      return true;
+    } },
+    { key: "Enter", run: (view) => {
+      const { state } = view, sel = state.selection.main;
+      if (!sel.empty || mathSkip(state, sel.head)) return false;
+      const h = sel.head, line = state.doc.lineAt(h);
+      if (state.doc.sliceString(line.from, h).trim() !== "$$" || state.doc.sliceString(h, line.to).trim() !== "$$") return false;
+      const indent = /^\s*/.exec(line.text)[0];
+      view.dispatch({ changes: { from: line.from, to: line.to, insert: `${indent}$$\n${indent}\n${indent}$$` }, selection: { anchor: line.from + indent.length + 3 + indent.length }, userEvent: "input", scrollIntoView: true });
+      return true;
+    } },
+  ]);
+  const pairExt = (on) => (on ? [Prec.high(fenceInput), Prec.high(fenceEnter), Prec.high(mathInput), Prec.highest(mathKeys), closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
   const listExt = (on) => (on ? Prec.high(keymap.of(markdownKeymap)) : []);
   const pasteExt = (on) => (on ? pasteURLAsLink : []);
   const hint = () => {

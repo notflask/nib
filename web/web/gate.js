@@ -27,7 +27,7 @@ const T = i18nObject("gate", {
 });
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const MARK = '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M11.35 3.1V11.35A1.75 1.75 0 1 0 12.65 11.35V3.1C14.45 6.05 17.4 9.55 18.65 12.45C18.98 13.2 18.85 14.02 18.32 14.74L15.62 18.55C15.35 18.92 14.95 19.15 14.48 19.15H9.52C9.05 19.15 8.65 18.92 8.38 18.55L5.68 14.74C5.15 14.02 5.02 13.2 5.35 12.45C6.6 9.55 9.55 6.05 11.35 3.1Z"/><rect x="8.4" y="20.3" width="7.2" height="1.8" rx="0.9"/></svg>';
+const MARK = '<img src="icon-192.png" alt="" width="64" height="64" decoding="async">';
 
 function card(html) {
   let host = document.getElementById("gate");

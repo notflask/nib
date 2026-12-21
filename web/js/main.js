@@ -3585,6 +3585,35 @@ async function selftest() {
       v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
     }
     {
+      const v = editor.view;
+      const type = (ch) => {   // like typing: the editor's input handlers first, the plain insert otherwise
+        const { from, to } = v.state.selection.main;
+        if (!v.state.facet(EditorView.inputHandler).some((h) => h(v, from, to, ch, () => v.state.update({})))) v.dispatch({ changes: { from, to, insert: ch }, selection: { anchor: from + ch.length } });
+      };
+      const set = (doc, at) => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: doc }, selection: { anchor: at } });
+      const head = () => v.state.selection.main.head;
+      const key = (k) => v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+      set("", 0); type("$");
+      check("$ closes itself", editor.getDoc() === "$$" && head() === 1);
+      type("x"); type("$");
+      check("$ steps over its closing sign", editor.getDoc() === "$x$" && head() === 3);
+      set("", 0); type("$"); type("$");
+      check("second $ makes a $$ pair", editor.getDoc() === "$$$$" && head() === 2);
+      type("a"); type("$"); type("$");
+      check("$$ steps over both closing signs", editor.getDoc() === "$$a$$" && head() === 5);
+      set("", 0); type("$"); type("$"); key("Enter");
+      check("Enter in $$|$$ opens a display block", editor.getDoc() === "$$\n\n$$" && head() === 3);
+      set("", 0); type("$"); key("Backspace");
+      check("Backspace in an empty $ pair removes both", editor.getDoc() === "");
+      set("cost 5", 6); type("$");
+      check("$ after a digit stays a plain sign", editor.getDoc() === "cost 5$");
+      set("word", 0); v.dispatch({ selection: { anchor: 0, head: 4 } }); type("$");
+      check("$ wraps a selection", editor.getDoc() === "$word$");
+      set("`a ", 3); type("$");
+      check("$ in inline code stays plain", editor.getDoc() === "`a $");
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length } });
+    }
+    {
       const v = editor.view, before = S.mode;
       const long = Array.from({ length: 70 }, (_, i) => `## Part ${i}\n\nText of part ${i}, long enough to be a paragraph of its own.\n`).join("\n");
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: long } });

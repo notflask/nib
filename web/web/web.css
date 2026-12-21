@@ -17,9 +17,9 @@ html.web .win-controls, html.web #update-btn, html.web .agents-wrap { display: n
   -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
   box-shadow: 0 0 0 1px var(--hairline-strong, var(--hairline)), 0 24px 60px -18px rgba(0, 0, 0, .45); animation: gate-in .5s var(--ease, ease) both; }
 @keyframes gate-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
-.gate-mark { width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 16px; display: grid; place-items: center; color: #F2693F;
-  background: linear-gradient(180deg, #2E2925, #13110F); box-shadow: 0 0 0 1px rgba(255, 255, 255, .07), 0 8px 20px -6px rgba(0, 0, 0, .5); }
-.gate-mark svg { width: 30px; height: 30px; }
+/* the app icon, as on the desktop */
+.gate-mark { width: 72px; height: 72px; margin: 0 auto 18px; display: grid; place-items: center; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .28)); }
+.gate-mark img { width: 72px; height: 72px; display: block; }
 .gate-card h1 { margin: 0 0 8px; font-size: 22px; font-weight: var(--fw-semibold, 600); text-align: center; letter-spacing: -.01em; }
 .gate-lead { margin: 0 0 22px; color: var(--ink-soft); font-size: 14px; line-height: 1.5; text-align: center; }
 .gate-form { display: grid; gap: 14px; }
