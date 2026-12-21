@@ -1,0 +1,38 @@
+/* Graph view (web/js/graph/view.js): a glass sheet over the app, the canvas fills it. */
+.scrim.ext-scrim.graph-scrim { align-items: stretch; padding: calc(var(--s10) + env(safe-area-inset-top, 0px)) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.graph { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-xl); background: color-mix(in srgb, var(--paper-c) 96%, transparent); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient); animation: pop-in var(--t-base) var(--ease); }
+.graph:focus { outline: none; }
+.graph-scrim.out .graph { animation: pop-out var(--t-fast) var(--ease) forwards; }
+.graph-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--hairline); }
+.graph-space { flex: 1; align-self: stretch; }
+.graph-scope { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--sunken); }
+.graph-scope button { height: var(--control-h); padding: 0 var(--s3); border-radius: var(--r-sm); font-size: var(--fs-caption); color: var(--ink-soft); }
+.graph-scope button:hover:enabled { color: var(--ink); }
+.graph-scope button:disabled { opacity: 0.45; }
+.graph-scope button[aria-pressed="true"] { background: var(--raised); color: var(--ink); font-weight: var(--fw-medium); box-shadow: 0 1px 3px var(--shadow-ambient), 0 0 0 1px var(--hairline); }
+.graph-bar :is(select, input) { height: var(--control-h); min-width: 0; max-width: 200px; padding: 0 var(--s2); border: 0; border-radius: var(--r-md); background: var(--sunken); color: var(--ink); font: inherit; font-size: var(--fs-caption); }
+.graph-bar select[hidden] { display: none; }
+.graph-bar input { width: 180px; }
+.graph :is(button, select, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.graph-stage { flex: 1; min-height: 0; position: relative; }
+.graph-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.graph-stage canvas:focus { outline: none; }
+.graph-stage canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.graph-note { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; color: var(--ink-faint); font-size: var(--fs-body); }
+.graph-note[hidden] { display: none; }
+.graph-foot { flex: none; display: flex; justify-content: space-between; gap: var(--s4); padding: var(--s2) var(--s4); border-top: 1px solid var(--hairline); color: var(--ink-faint); font-size: var(--fs-micro); white-space: nowrap; }
+.graph-hint { overflow: hidden; text-overflow: ellipsis; }
+.graph-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-glass="off"] .graph { background: var(--paper-c); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-glass="off"] .scrim.ext-scrim.graph-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (max-width: 700px) {
+  .scrim.ext-scrim.graph-scrim { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+  .graph { border-radius: 0; }
+  .graph-space { display: none; }
+  /* first row: scope and the two buttons; the filters wrap below */
+  .graph-fit { order: 1; margin-left: auto; }
+  .graph-close { order: 1; }
+  .graph-bar :is(select, input) { order: 2; flex: 1 1 90px; max-width: none; }
+  .graph-bar input { flex-basis: 100%; width: auto; font-size: 16px; }
+  .graph-hint { display: none; }
+}

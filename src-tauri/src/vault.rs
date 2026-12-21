@@ -435,6 +435,19 @@ impl Vault {
             .collect()
     }
 
+    /// Every `[[link]]` between two notes outside the Trash, as (from, to): the graph view's edges.
+    pub fn link_edges(&self) -> Vec<(usize, usize)> {
+        let mut titles = std::collections::HashMap::new();
+        for (i, n) in self.notes.iter().enumerate().filter(|(_, n)| !n.trashed) {
+            titles.entry(n.title.to_lowercase()).or_insert(i);
+        }
+        let mut out = Vec::new();
+        for (i, n) in self.notes.iter().enumerate().filter(|(_, n)| !n.trashed) {
+            out.extend(wikilinks(&n.body).iter().filter_map(|t| titles.get(&t.to_lowercase()).copied()).filter(|&j| j != i).map(|j| (i, j)));
+        }
+        out
+    }
+
     /// Move the file into `<vault>/.trash`. Reversible with `restore`.
     pub fn trash(&mut self, idx: usize) -> io::Result<()> {
         let dir = self.root.join(".trash");
@@ -925,6 +938,25 @@ mod tests {
         let text = fs::read_to_string(root.join("A/B/n.md")).unwrap();
         assert!(text.contains("status: done") && text.ends_with("Body\n"));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn link_edges_resolve_titles() {
+        let root = tmp("edges");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("A.md"), "[[b]] [[B|again]] [[A]] [[Nowhere]]\n```\n[[C]]\n```\n").unwrap();
+        fs::write(root.join("B.md"), "[[A#part]] [[C]]\n").unwrap();
+        fs::write(root.join("C.md"), "[[A]]\n").unwrap();
+        let mut v = Vault::load(&root).unwrap();
+        let id = |v: &Vault, t: &str| v.find_title(t).unwrap();
+        let (a, b, c) = (id(&v, "A"), id(&v, "B"), id(&v, "C"));
+        let mut edges = v.link_edges();
+        edges.sort();
+        let mut want = vec![(a, b), (b, a), (b, c), (c, a)];
+        want.sort();
+        assert_eq!(edges, want);
+        v.trash(c).unwrap();
+        assert!(v.link_edges().iter().all(|&(f, t)| f != c && t != c));
     }
 
     #[test]
