@@ -8,7 +8,8 @@ import { autocompletion } from "@codemirror/autocomplete";
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
+import { agentEdit, agentWriter } from "./agent-writer.js";
+import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -335,8 +336,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   ])) : []);
   const pasteExt = (on) => (on ? pasteURLAsLink : []);
   // Read-only (web: another tab has the vault): typing, widgets and extensions change nothing; reloads still come in.
-  const external = Annotation.define();
-  const roExt = () => (readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.transactionFilter.of((tr) => (tr.docChanged && !tr.annotation(external) ? [] : tr))] : []);
+  const roExt = () => (readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.transactionFilter.of((tr) => (tr.docChanged && !tr.annotation(agentEdit) ? [] : tr))] : []);
   const hint = () => {
     const el = document.createElement("span");
     el.className = "cm-empty-hint";
@@ -478,13 +478,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       if (prev.vim !== next.vim) { vimCm = null; attachVim(); }
       view.requestMeasure();
     },
-    /** Replace text without losing caret or undo history (external change). */
-    patchDoc(text) {
-      const cur = view.state.doc.toString();
-      if (cur === text) return;
-      const sel = view.state.selection.main;
-      view.dispatch({ changes: { from: 0, to: cur.length, insert: text }, selection: { anchor: Math.min(sel.anchor, text.length) }, annotations: external.of(true) });
-    },
+    /** Replace text without losing caret or undo history (external change). With the note's id, an agent's edit is played back. */
+    patchDoc(text, noteId) { agentWriter.patch(view, noteId, text); },
     setReadOnly(on) { readOnly = on; view.dispatch({ effects: roSlot.reconfigure(roExt()) }); },
     /** Run a Vim ex command (tests, palette). */
     ex(cmd) { const cm = getCM(view); if (cm) Vim.handleEx(cm, cmd); },
