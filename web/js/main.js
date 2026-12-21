@@ -16,6 +16,7 @@ import { syncPage, TEXT as SYNC } from "./sync-ui.js";
 import { updatesPage, silentCheck, initUpdateButton, checkOnFocus } from "./updater-ui.js";
 import { vaultsPage, TEXT as VAULTS } from "./vaults-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
+import { initConflicts, openConflicts, rememberBase, update as updateConflicts, touch as touchPending, conflictsTest, TEXT as CONFLICTS } from "./conflicts-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
 import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js";
@@ -28,6 +29,9 @@ import { appearanceDefaults, appearanceRows, sorts, directions } from "./appeara
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
+import { multiCursorSelftest } from "./editor-cursors.js";
+import { setSlashHost } from "./slash.js";
+import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
 import { selftestTray } from "./tray-view.js";
@@ -442,6 +446,7 @@ function sortMenu() {
 }
 
 function renderList() {
+  updateConflicts();
   const c = settings.get();
   $("sort-chip").textContent = `${tx(sorts.find(([key]) => key === c.sortBy)[1])} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
 
@@ -455,6 +460,7 @@ function renderList() {
 
 function renderChrome() {
   const m = S.current != null ? byId(S.current) : null;
+  updateConflicts();
   if ($("add-tag")) $("add-tag").disabled = !m || m.trashed;
   $("btn-pin").classList.toggle("on", !!m?.pinned);
   $("btn-pin").innerHTML = icon("pin");
@@ -758,6 +764,7 @@ async function recoverConflict(id) {
   for (let i = 0; i < 4; i++) {
     const text = editor.getDoc();
     await api.write(copy, text); // always the newest text
+    await rememberBase(byId(copy), S.base, text);
     if (S.current !== id) return; // the user moved on; their text is in the copy
     if (editor.getDoc() !== text) continue; // typed during the write: copy again
     S.dirty = false;
@@ -788,6 +795,7 @@ function flush() {
       upsert(await api.write(id, body));
       if (S.current === id) S.base = body;
       setState("Saved");
+      touchPending();
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
@@ -1120,6 +1128,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
     { id: "vaults", title: VAULTS.title + "…", icon: "folder", run: () => { PREF.cat = "vaults"; localStorage.setItem("pref.cat", "vaults"); openSettings(); } },
+    { id: "conflicts", title: CONFLICTS.command, icon: "restore", run: () => openConflicts() },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
@@ -1567,7 +1576,7 @@ const actionKeys = id => {
   return action ? keysOf(action) : "";
 };
 const hotHint = id => prettyKeys(actionKeys(id)).join(isMac ? "" : "+");
-const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"]];
+const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"], [N("Add cursor at click"), "Alt+click"], [N("Column selection"), "Alt+Shift+drag"], [N("Back to one cursor"), "Esc"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, N(f.group)]).concat([["custom", N("Other…"), "", N("Custom")]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -1672,7 +1681,7 @@ function controlFor(r, cur) {
     return `<span class="hk">${custom ? `<button class="icon-btn hk-reset" data-hk-reset="${r.id}" aria-label="${esc(tx("Reset {name} to default", { name: tx(a.label) }))}" title="${tx("Reset")}">${icon("restore", 15)}</button>` : ""}<button class="hk-btn${rec ? " rec" : ""}" data-hk="${r.id}" aria-label="${esc(tx("Change shortcut for {name}", { name: tx(a.label) }))}">${rec ? tx("Press keys…") : keysHtml(keysOf(a))}</button></span>`;
   }
   if (r.type === "hkreset") return `<button class="btn quiet" id="hk-reset-all">${tx("Restore…")}</button>`;
-  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
+  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p === "drag" ? tx("Drag") : p === "Alt" || p === "Shift" ? prettyKeys(p)[0] : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
   if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
   return "";
 }
@@ -1723,7 +1732,8 @@ function renderCats() {
   }).join("");
   const tabs = $("pref-tabs"), g = !searching && cur;
   tabs.hidden = !g;
-  tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
+  // the web build drops some pages of a group, so only the ones that exist get a tab
+  tabs.innerHTML = g ? g.cats.filter((id) => catOf(id)).map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
   reveal($("pref-cats").querySelector('[aria-selected="true"]'));
 }
 
@@ -2011,7 +2021,7 @@ function toggleTask() {
   if (S.current == null || byId(S.current)?.trashed) return;
   const view = editor.view;
   const line = view.state.doc.lineAt(view.state.selection.main.head);
-  const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
+  const match = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
   if (!match) return;
   const from = line.from + match[1].length + 1;
   view.dispatch({ changes: { from, to: from + 1, insert: match[2] === " " ? "x" : " " } });
@@ -2541,7 +2551,8 @@ function wire() {
         closeSettings(); e.preventDefault(); e.stopPropagation(); return;
       }
       if (P.open) { closePalette(); e.preventDefault(); return; }
-      if ($("app").classList.contains("focus")) { toggleFocus(); return; }
+      // with several cursors, Escape belongs to the editor first: it collapses them
+      if ($("app").classList.contains("focus") && !(editor?.view.hasFocus && editor.view.state.selection.ranges.length > 1)) { toggleFocus(); return; }
     }
     // In the palette's search field Ctrl-N/J/P/K move the selection, even where Ctrl is the shortcut key (Ctrl-K/Ctrl-P open the palette)
     if (P.open && e.target === $("palette-q") && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[njpk]$/i.test(e.key)) return;
@@ -2801,6 +2812,7 @@ async function boot() {
   installLinks({editor, S, byId, showMenu, setState});
   installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
   initExtensions();
+  setSlashHost({ openTemplates });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -2880,6 +2892,10 @@ async function boot() {
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
+  initConflicts({
+    notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
+    refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
+  });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -2937,6 +2953,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
@@ -3463,6 +3480,7 @@ async function selftest() {
   glide?.finish();
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
+  await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3725,6 +3743,7 @@ async function selftest() {
   selftestTray(check);
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
+  await conflictsTest(check, api);
   await log("DONE");
 }
 
