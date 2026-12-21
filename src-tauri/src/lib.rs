@@ -187,12 +187,16 @@ fn read(app: State<App>, id: usize, opened: Option<bool>) -> Result<Opened, Stri
     })
 }
 
-/// Save a note body. Does nothing (and keeps the mtime) when the text is unchanged.
+const STALE: &str = "save conflict: the note changed since it was opened";
+
+/// Save a note body. `base` is the text the edit started from: an agent may have written in between.
+/// Does nothing (and keeps the mtime) when the text is unchanged.
 #[tauri::command]
-async fn write(app: State<'_, App>, id: usize, body: String) -> Result<NoteMeta, String> {
+async fn write(app: State<'_, App>, id: usize, body: String, base: Option<String>) -> Result<NoteMeta, String> {
     with(&app, |v| {
         check(v, id)?;
         if v.notes[id].body != body {
+            if base.is_some_and(|b| b != v.notes[id].body) { return Err(STALE.into()); }
             v.write_body(id, body).map_err(err)?;
         }
         Ok(meta(id, &v.notes[id]))
