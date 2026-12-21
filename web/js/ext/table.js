@@ -119,7 +119,7 @@ function io(api, at) {
       const content = b.indent ? next.split("\n").map((l) => (l ? b.indent + l : l)).join("\n") : next;
       const c = diffChange(old, content);
       api.note.replaceRange(b.f.from + c.from, b.f.from + c.to, c.insert);
-      return true;
+      return api.note.body() !== body; // a read-only editor (another tab has the vault) drops the change
     },
     /** Replace the whole block, fences included, with other Markdown. */
     replaceAll(expected, markdown) {
