@@ -1,0 +1,70 @@
+{
+  "id": "flashcards",
+  "name": "Flashcards",
+  "version": "1.0.0",
+  "description": "Spaced repetition from “Question:: Answer” lines in your notes (DE/EN).",
+  "author": "note-app",
+  "apiVersion": 1,
+  "main": "main.js",
+  "permissions": [
+    "notes.read",
+    "ui",
+    "storage"
+  ],
+  "settings": [
+    {
+      "key": "language",
+      "type": "select",
+      "label": "Language / Sprache",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ]
+      ]
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "review",
+        "title": "Flashcards: Review due cards"
+      },
+      {
+        "id": "practise",
+        "title": "Flashcards: Practise the open note"
+      },
+      {
+        "id": "answer",
+        "title": "Flashcards: Show answer"
+      },
+      {
+        "id": "good",
+        "title": "Flashcards: I knew it"
+      },
+      {
+        "id": "again",
+        "title": "Flashcards: Again"
+      },
+      {
+        "id": "stop",
+        "title": "Flashcards: Stop review"
+      }
+    ],
+    "sidebarSections": [
+      {
+        "id": "flashcards-panel",
+        "title": "Flashcards"
+      }
+    ]
+  }
+}
