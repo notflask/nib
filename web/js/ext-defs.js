@@ -2,6 +2,8 @@
 import { T as plotText } from "./ext/plot/strings.js";
 import { defineExtension, applyExtConfig } from "./extensions.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
+import { T as langText } from "./ext/lang-check-strings.js";
+import { parseServer } from "./ext/lang-check-core.js";
 
 export const EXT_TEXT = i18nObject("ext-defs", {
   mermaidName: "Mermaid diagrams", mermaidDescription: "Draw flowcharts, sequence and other diagrams from ```mermaid blocks.",
@@ -25,10 +27,11 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   presentTransition: "Slide transition", trNone: "None", trFade: "Fade", trSlide: "Slide", trZoom: "Zoom",
   presentCenter: "Center slide content", presentProgress: "Show progress bar", presentCount: "Show slide counter",
 });
+const OWN = { plot: plotText, langcheck: langText };   // extensions that keep their strings in their own file
 // name/description stay getters so they follow the language.
 const text = (id) => ({
-  get name() { return id === "plot" ? plotText.name : EXT_TEXT[id + "Name"]; },
-  get description() { return id === "plot" ? plotText.description : EXT_TEXT[id + "Description"]; },
+  get name() { return OWN[id]?.name ?? EXT_TEXT[id + "Name"]; },
+  get description() { return OWN[id]?.description ?? EXT_TEXT[id + "Description"]; },
 });
 
 const def = (id, rest) => defineExtension(Object.defineProperties({ id, ...rest }, Object.getOwnPropertyDescriptors(text(id))));
@@ -68,6 +71,14 @@ const TYPST_STARTER = `// Shorthands. Use them as #ul[text] or inside formulas: 
 #let limn = $lim_(n -> oo)$
 #let rank = math.op("rank")
 #let tr = math.op("tr")`;
+
+/** What the typed address means, shown below the field. */
+function serverNote(value) {
+  const s = parseServer(value);
+  if (!s) return "";
+  if (s.error) return s.error === "insecure" ? langText.serverInsecure : langText.serverInvalid;
+  return s.public ? langText.serverPublic : s.local ? "" : langText.serverRemote;
+}
 
 export function defineBuiltinExtensions() {
   def("plot", { icon: "chart", size: "≈ 580 KB", lazy: true, langs: ["plot"], load: () => import("./ext/plot.js"), settings: [
@@ -119,6 +130,15 @@ export function defineBuiltinExtensions() {
     { key: "center", type: "switch", get label() { return EXT_TEXT.presentCenter; }, default: false },
     { key: "progress", type: "switch", get label() { return EXT_TEXT.presentProgress; }, default: true },
     { key: "count", type: "switch", get label() { return EXT_TEXT.presentCount; }, default: true },
+  ] });
+  // Off until the user wants it: nothing about a note is sent anywhere unless a server is entered and switched on.
+  def("langcheck", { icon: "spell", size: "≈ 20 KB", defaultEnabled: false, load: () => import("./ext/lang-check.js"), settings: [
+    { key: "server", type: "input", local: true, default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
+    { key: "useServer", type: "switch", local: true, default: false, get label() { return langText.useServer; }, get hint() { return langText.useServerHint; } },
+    { key: "language", type: "seg", default: "auto", get label() { return langText.language; },
+      get options() { return [["auto", langText.auto], ["de-DE", "Deutsch"], ["de-AT", "Österreich"], ["de-CH", "Schweiz"], ["en-US", "English US"], ["en-GB", "English UK"], ["uk-UA", "Українська"], ["ru-RU", "Русский"]]; } },
+    { key: "dictionary", type: "list", get label() { return langText.dictionary; }, get hint() { return langText.dictionaryEmpty; } },
+    { key: "rulesOff", type: "list", get label() { return langText.rulesOff; }, get hint() { return langText.rulesOffEmpty; } },
   ] });
   applyExtConfig();
 }

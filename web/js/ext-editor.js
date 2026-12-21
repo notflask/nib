@@ -1,8 +1,8 @@
 // Editor side of the extensions: block widgets below fenced blocks whose language an extension renders,
 // and the extra slash-menu items. All of it is data-driven from the registry, so nothing is left behind when an extension is off.
-import { EditorView, Decoration, WidgetType } from "@codemirror/view";
-import { StateEffect, StateField } from "@codemirror/state";
-import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems } from "./extensions.js";
+import { EditorView, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
+import { Compartment, StateEffect, StateField } from "@codemirror/state";
+import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems, editorExtensions, onChange } from "./extensions.js";
 
 export const refreshExtWidgets = StateEffect.define();
 
@@ -63,7 +63,23 @@ const field = StateField.define({
   provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
 });
 
-export const extWidgets = () => field;
+// CodeMirror extensions registered by extensions. Every editor follows the registry by itself.
+const slot = new Compartment();
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const follow = (initial) => ViewPlugin.define((view) => {
+  let have = initial, gone = false;
+  const sync = () => queueMicrotask(() => {
+    const next = editorExtensions();
+    if (gone || same(have, next)) return;
+    have = next;
+    view.dispatch({ effects: slot.reconfigure(next) });
+  });
+  const off = onChange(sync);
+  sync();
+  return { destroy() { gone = true; off(); } };
+});
+
+export const extWidgets = () => { const now = editorExtensions(); return [field, slot.of(now), follow(now)]; };
 export const refreshWidgets = (view) => view.dispatch({ effects: refreshExtWidgets.of(null) });
 
 /** Slash-menu completions contributed by extensions. `insert` may contain ¦ for the caret; or `run(view, from, to)`. */

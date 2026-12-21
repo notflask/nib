@@ -25,6 +25,16 @@ function settingRows(x, cls = "s-row sub") {
   const cfg = extConfig(x.id);
   return x.settings.filter((st) => !st.when || st.when(cfg)).map((st) => {
     const v = cfg[st.key];
+    const hint = st.type !== "text" && st.hint ? `<span class="s-hint">${esc(st.hint)}</span>` : "";
+    if (st.type === "input") {
+      return `<div class="s-block ext-input"><div class="s-label">${esc(st.label)}${hint}</div>
+        <input class="s-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" data-ext-input="${esc(x.id)}" data-key="${esc(st.key)}" value="${esc(v)}" placeholder="${esc(st.placeholder || "")}" aria-label="${esc(st.label)}">
+        <p class="ext-note" aria-live="polite">${esc(st.note?.(v) || "")}</p></div>`;
+    }
+    if (st.type === "list") {
+      const chips = v.map((item, i) => { const name = item.split("|").pop(); return `<span class="ext-chip"><span>${esc(name)}</span><button type="button" data-ext-drop="${esc(x.id)}" data-key="${esc(st.key)}" data-i="${i}" aria-label="${esc(TEXT.removeItem(name))}">${icon("close", 12)}</button></span>`; }).join("");
+      return `<div class="s-block ext-list"><div class="s-label">${esc(st.label)}${v.length ? "" : hint}</div>${v.length ? `<div class="ext-chips">${chips}</div>` : ""}</div>`;
+    }
     if (st.type === "text") {
       return `<div class="s-block ext-text"><div class="ext-text-head"><span class="s-label">${esc(st.label)}</span>
         ${st.starter ? `<button class="btn quiet" data-ext-starter="${esc(x.id)}" data-key="${esc(st.key)}">${esc(TEXT.insertExamples)}</button>` : ""}</div>
@@ -34,7 +44,7 @@ function settingRows(x, cls = "s-row sub") {
     const ctl = st.type === "switch"
       ? `<button class="switch" role="switch" data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${!v}" aria-checked="${v}" aria-label="${esc(st.label)}"></button>`
       : `<div class="segmented text">${st.options.map(([k, l]) => `<button data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${esc(k)}" aria-selected="${v === k}">${esc(l)}</button>`).join("")}</div>`;
-    return `<div class="${cls}"><div class="s-label">${esc(st.label)}</div>${ctl}</div>`;
+    return `<div class="${cls}${st.options?.length > 4 ? " wide" : ""}"><div class="s-label">${esc(st.label)}${hint}</div>${ctl}</div>`;
   }).join("");
 }
 
@@ -76,7 +86,25 @@ export async function mountExtEditors(root) {
 }
 
 export function wireExtensionsPage(root, rerender) {
+  // A typed address is saved when the field is left or Enter is pressed, so half an address is never used.
+  root.addEventListener("input", (e) => {
+    const field = e.target.closest("[data-ext-input]");
+    if (!field) return;
+    const def = extensionList().find((d) => d.id === field.dataset.extInput)?.settings.find((s) => s.key === field.dataset.key);
+    field.nextElementSibling.textContent = def?.note?.(field.value) || "";
+  });
+  root.addEventListener("change", (e) => {
+    const field = e.target.closest("[data-ext-input]");
+    if (field) setExtConfig(field.dataset.extInput, field.dataset.key, field.value.trim());
+  });
   root.addEventListener("click", async (e) => {
+    const drop = e.target.closest("[data-ext-drop]");
+    if (drop) {
+      const { extDrop: id, key, i } = drop.dataset;
+      setExtConfig(id, key, extConfig(id)[key].filter((_, n) => n !== Number(i)));
+      rerender();
+      return;
+    }
     const st = e.target.closest("[data-ext-starter]");
     if (st) {
       const x = extensionList().find((d) => d.id === st.dataset.extStarter);
