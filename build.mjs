@@ -32,8 +32,8 @@ const opts = {
   define: { __APP_VERSION__: JSON.stringify(appVersion), __WEB__: String(web) },   // version shown on the About page; true in the browser build
   plugins: [noEval],
   entryPoints: web
-    ? { app: "web/web/main.js", style: "web/web/index.css" }
-    : { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css" },
+    ? { app: "web/web/main.js", style: "web/web/index.css", "typst-worker": "web/js/typst/worker.js" }
+    : { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css", "typst-worker": "web/js/typst/worker.js" },   // the worker owns the Typst compiler (web/js/typst/engine.js)
   alias: web ? {
     "@tauri-apps/api/core": "./web/web/tauri-core.js",
     "@tauri-apps/api/event": "./web/web/tauri-event.js",

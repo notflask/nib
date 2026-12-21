@@ -6,6 +6,7 @@ Local-first Markdown notes and an MCP server for AI agents. Your vault is a fold
 - Run a debug build: `npx tauri build --debug --no-bundle` then `src-tauri/target/debug/notes`
 - Release app: `npx tauri build`
 - Tests: `cd src-tauri && cargo test`; UI self-test: `NOTES_SELFTEST=1 NOTES_VAULT=<copy of vault> src-tauri/target/debug/notes`
+- Typst formulas: `web/js/typst/` (the compiler runs in a worker, a note's formulas are compiled as one batched document and split into small SVG images). Test: `node scripts/typst-test.mjs`.
 - Design system: `DESIGN.md`. Plugins: `docs/plugins.md`. Agents connect through Settings → Agents (MCP).
 
 ## Web version

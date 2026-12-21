@@ -46,8 +46,13 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
       setMode("preview"); await sleep(900);
       return [host.querySelectorAll(".pv-math-inline").length, host.querySelectorAll(".pv-math-block").length];
     };
-    const typst = await count("typst"), tex = await count("latex");
+    const typst = await count("typst");
     check("typst mode: `$ x $` is inline math and a lone `$ x $` line is a display formula", typst[0] === 2 && typst[1] === 1);
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "$\n  a &= b \\\n    &= c\n$\n\nText $ x $ and $ y_1 $.\n" } });
+    await sleep(3000);
+    check("typst mode: a `$ … $` over several lines is one display formula; formulas are images on the baseline",
+      host.querySelectorAll(".pv-math-block").length === 1 && host.querySelectorAll("img.pv-typst").length === 3 && !host.querySelector("#preview style, .preview style"));
+    const tex = await count("latex");
     check("latex mode: spaced `$ x $` stays text", tex[0] === 0 && tex[1] === 0);
     setMode("source");
     const sc = document.createElement("div"); sc.className = "ext-editor"; sc.innerHTML = '<div class="cm-editor"><div class="cm-scroller"></div></div>'; document.body.append(sc);

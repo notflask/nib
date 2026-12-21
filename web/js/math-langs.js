@@ -21,7 +21,7 @@ export const latexMath = StreamLanguage.define({
   languageData: { commentTokens: { line: "%" } },
 });
 
-const TYPST_FUNCS = /^(?:frac|sqrt|root|vec|mat|cases|binom|abs|norm|floor|ceil|round|lr|accent|hat|tilde|dot|bar|arrow|overline|underline|overbrace|underbrace|cancel|upright|bold|italic|sans|serif|frak|bb|cal|mono|text|display|inline|script|sscript|op|limits|scripts|attach|sum|product|integral|lim|log|ln|sin|cos|tan|exp|max|min|det|dim|gcd|mod)\b/;
+const TYPST_FUNCS = /^(?:frac|sqrt|root|vec|mat|cases|binom|abs|norm|floor|ceil|round|lr|mid|accent|hat|tilde|dot|bar|arrow|overline|underline|overbrace|underbrace|overbracket|underbracket|overparen|underparen|overshell|undershell|cancel|stretch|class|primes|upright|bold|italic|sans|serif|frak|bb|cal|scr|mono|text|display|inline|script|sscript|op|limits|scripts|attach|sum|product|integral|lim|log|ln|sin|cos|tan|exp|max|min|det|dim|gcd|lcm|mod)\b/;
 
 /** Typst math: functions, symbol names, "strings", #code, ^ _ / operators. */
 export const typstMath = StreamLanguage.define({

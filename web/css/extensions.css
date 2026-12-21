@@ -43,10 +43,11 @@ html[data-x-draw-height="s"] .nd-svg { max-height: 260px; } html[data-x-draw-hei
 .plg-perms { margin: 0; padding-left: var(--s5); color: var(--ink-soft); line-height: 1.6; }
 @media (prefers-reduced-motion: reduce) { .plg-gear svg { transition: none; } }
 
-/* Math: Typst formulas are SVG; inline ones are lifted onto the text baseline by --ty-drop (set after layout). */
-.preview .pv-math-inline[data-engine="typst"] svg.pv-typst { display: inline-block; vertical-align: calc(var(--ty-drop, 0px) * -1); }
-.preview .pv-math-inner svg.pv-typst { display: block; margin: 0 auto; max-width: 100%; height: auto; }
-html[data-x-math-align="left"] .preview .pv-math-inner svg.pv-typst { margin-left: 0; }
+/* Math: a Typst formula is one <img> of an SVG with a little room around the ink (--ty-pad), cancelled by negative margins.
+   Inline ones sit on the text baseline: --ty-drop is how far the formula reaches below it (measured by the engine). */
+.preview img.pv-typst, img.pv-typst { max-width: none; border-radius: 0; box-shadow: none; margin: calc(var(--ty-pad, 0px) * -1); vertical-align: calc(var(--ty-drop, 0px) * -1); user-select: none; -webkit-user-drag: none; }
+.preview .pv-math-inner img.pv-typst { display: block; margin: calc(var(--ty-pad, 0px) * -1) auto; max-width: 100%; height: auto; }
+html[data-x-math-align="left"] .preview .pv-math-inner img.pv-typst { margin-left: calc(var(--ty-pad, 0px) * -1); }
 
 /* Code-like text settings (Math definitions) */
 .ext-text { display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s3); }

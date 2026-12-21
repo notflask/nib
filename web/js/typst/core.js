@@ -1,0 +1,70 @@
+// The Typst compiler (typst.ts, a WebAssembly build of the real compiler) and the batch compile on top of it.
+// Normally loaded inside the worker (worker.js); engine.js falls back to loading it on the main thread if workers fail.
+//
+// A batch is any number of formulas sharing one text size, colour and preamble. They become the pages of one
+// document, so the compiler runs once for all of them; splitPages() cuts the result back into one SVG per formula.
+// If the document does not compile, the batch is halved until the formulas that fail are found, so one typo
+// costs a few extra compiles instead of hiding every formula of the note.
+import { MARK, splitPages, typstMessage } from "./svg.js";
+
+let typstP = null;
+function typst() {
+  return (typstP ||= (async () => {
+    const [ts, comp, rend] = await Promise.all([
+      import("@myriaddreamin/typst.ts"),
+      import("@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm"),
+      import("@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer_bg.wasm"),
+    ]);
+    const $t = ts.$typst;
+    // Fonts ship with the app: no download from a CDN (the app is offline-first and its CSP forbids it).
+    const fonts = await Promise.all([
+      import("../../fonts/typst/NewCMMath-Regular.otf"), import("../../fonts/typst/NewCM10-Regular.otf"), import("../../fonts/typst/NewCM10-Italic.otf"),
+      import("../../fonts/typst/NewCM10-Bold.otf"), import("../../fonts/typst/NewCM10-BoldItalic.otf"), import("../../fonts/typst/DejaVuSansMono.ttf"),
+    ].map(async (m) => new Uint8Array(await (await fetch(new URL((await m).default, import.meta.url))).arrayBuffer())));
+    $t.setCompilerInitOptions({ beforeBuild: [ts.loadFonts(fonts, { assets: false })], getModule: () => new URL(comp.default, import.meta.url).href });
+    $t.setRendererInitOptions({ getModule: () => new URL(rend.default, import.meta.url).href });
+    await $t.svg({ mainContent: "$x$" });   // instantiate both WebAssembly modules now
+    return $t;
+  })().catch((e) => { typstP = null; throw e; }));
+}
+
+export const warmUp = () => typst().then(() => true);
+
+const head = ({ px, color }) =>
+  `#set page(width: auto, height: auto, margin: 0pt, fill: none)\n#set text(size: ${px}pt, fill: rgb("${color}"))\n#set par(leading: 0pt, spacing: 0pt)\n`;
+
+// Inline formulas start with a tiny box sitting on the baseline: the splitter finds it and measures the descent.
+const body = ({ expr, display }) => display
+  ? `$ ${expr} $`
+  : `#box(width: 0.2pt, height: 0.2pt, fill: rgb("${MARK}"), baseline: 0pt)#h(-0.2pt)$${expr}$`;
+
+/** Compiles one document holding `items` as pages. Resolves to page results, or throws the compiler's message. */
+async function compile(group, items) {
+  const $t = await typst();
+  const src = head(group) + (group.preamble || "") + "\n" + items.map(body).join("\n#pagebreak()\n");
+  let svg;
+  try { svg = await $t.svg({ mainContent: src }); } catch (e) { throw new Error(typstMessage(e)); }
+  const pages = splitPages(svg, { pad: Math.max(2, group.px * 0.3) });
+  // A formula that opens a page of its own (#pagebreak, #set page) would shift every result after it.
+  if (pages.length !== items.length) throw new Error(`Typst made ${pages.length} pages for ${items.length} formulas`);
+  return pages;
+}
+
+/**
+ * group: { px, color, preamble }, items: [{ expr, display }]
+ * -> [{ svg, width, height, drop, pad } | { error }] in the same order.
+ */
+export async function compileBatch(group, items) {
+  const pad = Math.max(2, group.px * 0.3);
+  const run = async (list) => {
+    if (!list.length) return [];
+    try {
+      return (await compile(group, list)).map((p) => ({ ...p, pad }));
+    } catch (e) {
+      if (list.length === 1) return [{ error: e?.message || String(e) }];
+      const mid = list.length >> 1;
+      return [...await run(list.slice(0, mid)), ...await run(list.slice(mid))];
+    }
+  };
+  return run(items);
+}

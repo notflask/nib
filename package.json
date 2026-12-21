@@ -26,9 +26,9 @@
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/language-data": "^6.5.2",
-    "@myriaddreamin/typst-ts-renderer": "^0.7.0",
-    "@myriaddreamin/typst-ts-web-compiler": "^0.7.0",
-    "@myriaddreamin/typst.ts": "^0.7.0",
+    "@myriaddreamin/typst-ts-renderer": "^0.8.0-rc4",
+    "@myriaddreamin/typst-ts-web-compiler": "^0.8.0-rc4",
+    "@myriaddreamin/typst.ts": "^0.8.0-rc4",
     "@noble/ciphers": "^2.5.0",
     "@replit/codemirror-vim": "^6.4.0",
     "@tauri-apps/plugin-process": "^2.4.0",
