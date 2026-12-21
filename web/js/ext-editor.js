@@ -40,28 +40,32 @@ const inside = (sel, a, b) => sel.ranges.some((r) => r.to > a && r.from < b);
 
 function build(state) {
   const langs = new Set(editorWidgetLangs());
-  const none = { deco: Decoration.none, spans: [], replaced: [], hidden: [] };
+  const none = { deco: Decoration.none, atomic: Decoration.none, spans: [], reveal: [], guarded: [] };
   if (!langs.size) return none;
   const text = state.doc.toString();
-  const ranges = [], spans = [], replaced = [], hidden = [];
+  const ranges = [], spans = [], hidden = [], reveal = [], guarded = [];
   const seen = new Map();
   for (const f of findFences(text, "")) {
     if (!langs.has(f.lang)) continue;
     const idx = seen.get(f.lang) ?? 0; seen.set(f.lang, idx + 1);
     spans.push([f.fenceFrom, f.fenceTo]);
-    const source = text.slice(f.from, f.to);
-    const widget = new BlockWidget(f.lang, source, idx);
-    // `editorReplace`: the widget stands in for the whole fence (only a closed, readable one).
-    const to = Math.min(state.doc.length, f.fenceTo);
-    const closed = f.to < text.length && /(```|~~~)[ \t]*$/.test(text.slice(f.fenceFrom, to));
-    if (closed && blockRenderer(f.lang)?.editorReplace?.(source)) {
-      const open = inside(state.selection, f.fenceFrom, to);
-      replaced.push([f.fenceFrom, to, open]);
-      if (!open) { hidden.push([f.fenceFrom, to]); ranges.push(Decoration.replace({ widget, block: true }).range(f.fenceFrom, to)); continue; }
+    const source = text.slice(f.from, f.to), widget = new BlockWidget(f.lang, source, idx);
+    const r = blockRenderer(f.lang), to = Math.min(state.doc.length, f.fenceTo);
+    // `replaces`: the widget stands in for the whole block and the caret steps over it. Backspace removes it in one go,
+    // unless the renderer is `guarded`: then the first press only selects it, and a selection inside shows the source.
+    if (r?.replaces?.(source) && (!r.guarded || /\n[ \t]*(```|~~~)/.test(text.slice(f.fenceFrom, to)))) {
+      const open = r.guarded && inside(state.selection, f.fenceFrom, to);
+      if (r.guarded) reveal.push([f.fenceFrom, to, open]);
+      if (!open) {
+        const range = Decoration.replace({ widget, block: true }).range(f.fenceFrom, to);
+        ranges.push(range); hidden.push(range);
+        if (r.guarded) guarded.push([f.fenceFrom, to]);
+        continue;
+      }
     }
     ranges.push(Decoration.widget({ widget, block: true, side: 1 }).range(to));
   }
-  return { deco: Decoration.set(ranges, true), spans, replaced, hidden };
+  return { deco: Decoration.set(ranges, true), atomic: Decoration.set(hidden, true), spans, reveal, guarded };
 }
 
 const touches = (tr, spans, hasLangs) => {
@@ -80,23 +84,19 @@ const field = StateField.define({
   update(v, tr) {
     const forced = tr.effects.some((e) => e.is(refreshExtWidgets));
     if (forced || touches(tr, v.spans, editorWidgetLangs().length > 0 || v.spans.length > 0)) return build(tr.state);
-    if (tr.selection && v.replaced.some(([a, b, open]) => inside(tr.state.selection, tr.changes.mapPos(a), tr.changes.mapPos(b)) !== open)) return build(tr.state);
+    if (tr.selection && v.reveal.some(([a, b, open]) => inside(tr.state.selection, tr.changes.mapPos(a), tr.changes.mapPos(b)) !== open)) return build(tr.state);
     if (!tr.docChanged) return v;
     const map = ([a, b, ...rest]) => [tr.changes.mapPos(a), tr.changes.mapPos(b), ...rest];
-    return { deco: v.deco.map(tr.changes), spans: v.spans.map(map), replaced: v.replaced.map(map), hidden: v.hidden.map(map) };
+    return { deco: v.deco.map(tr.changes), atomic: v.atomic.map(tr.changes), spans: v.spans.map(map), reveal: v.reveal.map(map), guarded: v.guarded.map(map) };
   },
-  provide: (f) => [
-    EditorView.decorations.from(f, (v) => v.deco),
-    // the caret steps over a replaced block instead of into its hidden text
-    EditorView.atomicRanges.of((view) => Decoration.set((view.state.field(f, false)?.hidden || []).map(([a, b]) => Decoration.mark({}).range(a, b)), true)),
-  ],
+  provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
 
-/** Backspace or Delete next to a replaced block selects it first, so one key press never removes a whole table. */
+/** Backspace or Delete next to a guarded block selects it first, so one key press never removes a whole table. */
 const guard = (forward) => (view) => {
   const { main } = view.state.selection, doc = view.state.doc;
   if (!main.empty) return false;
-  for (const [a, b] of view.state.field(field, false)?.hidden || []) {
+  for (const [a, b] of view.state.field(field, false)?.guarded || []) {
     const line = doc.lineAt(main.head);
     const next = forward ? main.head + 1 === a : main.head === b + 1;
     const at = forward ? main.head === a : main.head === b;

@@ -1,17 +1,17 @@
 /// First readable line of the body, markers stripped.
 pub fn excerpt(body: &str) -> String {
-    let mut table = false; // the raw lines of a database table are not prose
+    let mut data = false; // drawings, handwriting and database tables are data, not text
     for line in body.lines() {
-        let mark = line.trim_start();
-        if table {
-            table = !mark.starts_with("```");
+        let fence = line.trim();
+        if data {
+            data = !(fence.starts_with("```") && fence.trim_start_matches('`').is_empty());
             continue;
         }
-        if mark.starts_with("```") && mark.trim_start_matches('`').split_whitespace().next() == Some("nib-table") {
-            table = true;
+        if fence.starts_with("```") && matches!(fence.trim_start_matches('`').split_whitespace().next(), Some("nib-draw" | "nib-table")) {
+            data = true;
             continue;
         }
-        if mark.starts_with('#') {
+        if line.trim_start().starts_with('#') {
             continue;
         }
         let t = line.trim().trim_start_matches(['#', '>', '-', '*', ' ']).trim();
@@ -84,6 +84,7 @@ mod tests {
 
     #[test]
     fn excerpt_skips_headings() {
+        assert_eq!(excerpt("```nib-draw\n{\"ink\":1}\n```\nAfter\n"), "After");
         assert_eq!(excerpt(&"é".repeat(200)), "é".repeat(160));
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
         assert_eq!(excerpt("```nib-table\n{\"table\":1}\n```\nAfter"), "After");

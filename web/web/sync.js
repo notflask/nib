@@ -2,6 +2,7 @@
 // handling, same deletion brake, same Drive layout `Nib/<vault name>`), so web and desktop stay interchangeable.
 import { md5 } from "./vault-core.js";
 import { component } from "./vault-core.js";
+import { keepAncestor, settle } from "./conflicts.js";
 
 const DEFAULTS = { api: "https://www.googleapis.com/drive/v3", upload: "https://www.googleapis.com/upload/drive/v3", token: "https://oauth2.googleapis.com/token" };
 const FOLDER = "application/vnd.google-apps.folder";
@@ -68,6 +69,9 @@ export function conflictName(rel, ms, taken) {
 
 // ───────────────────────────── local side ─────────────────────────────
 
+// file record -> md5. A record is replaced on every write, so hashing happens once per version, not every sync cycle.
+const textHashes = new WeakMap();
+
 /** The vault as the sync engine sees it: paths, md5 of the bytes, read and write. */
 export class LocalFiles {
   constructor(vault) { this.v = vault; this.cache = new Map(); }
@@ -76,9 +80,8 @@ export class LocalFiles {
     const out = {};
     for (const [path, rec] of this.v.files) {
       if (!wanted(path)) continue;
-      const key = path + "\0" + rec.mtime + "\0" + rec.text.length;
-      let h = this.cache.get(key);
-      if (!h) { h = md5(rec.text); this.cache.set(key, h); }
+      let h = textHashes.get(rec);
+      if (!h) textHashes.set(rec, (h = md5(rec.text)));
       out[path] = h;
     }
     for (const [path, rec] of this.v.bins) {
@@ -95,6 +98,13 @@ export class LocalFiles {
     }
     if (this.cache.size > 5000) this.cache.clear();
     return out;
+  }
+
+  /** md5 of the file as it is now, undefined when there is none. */
+  async hash(path) {
+    if (path.startsWith(".attachments/")) { const b = await this.v.store.getBin(path); return b ? md5(b) : undefined; }
+    const t = this.v.readText(path);
+    return t == null ? undefined : md5(t);
   }
 
   async read(path) {
@@ -137,6 +147,9 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
   const brake = deletions > DELETE_FLOOR && deletions * 3 > tracked;
   if (brake) rep.warning = `${deletions} deletions were not applied because they would remove most of your notes. Check both sides, then sync again.`;
 
+  // conflict view: keep the common ancestor of every conflict, and afterwards the text of everything in step
+  for (const a of actions) if (a.kind === "conflict" && base[a.path]) keepAncestor(local.v, base[a.path].md5, a.file.md5);
+
   const taken = new Set(Object.keys(here));
   for (const a of actions) {
     try {
@@ -159,6 +172,11 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
         case "download": {
           const data = await remote.download(a.file.id);
           if (md5(data) !== a.file.md5) throw new Error("download was corrupted");
+          // edited while we were busy: leave it, the next pass sees both sides changed and keeps both
+          if ((await local.hash(a.path)) !== here[a.path]) {
+            if (here[a.path] === undefined) throw new Error("a file appeared here while syncing; it was not overwritten");
+            break;
+          }
           await local.write(a.path, data);
           base[a.path] = { md5: a.file.md5, id: a.file.id };
           rep.downloaded++;
@@ -187,6 +205,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
         }
         case "deleteLocal":
           if (brake) break;
+          if ((await local.hash(a.path)) !== here[a.path]) break;   // edited meanwhile: the next pass uploads it
           await local.discard(a.path, nowMs);
           delete base[a.path];
           rep.deleted++;
@@ -203,6 +222,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
       rep.errors.push(`${a.path}: ${e.message || e}`);
     }
   }
+  settle(local.v, base);
   return rep;
 }
 

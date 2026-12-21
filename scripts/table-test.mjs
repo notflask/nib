@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as T from "../web/js/ext/table-model.js";
 import { excerpt, rewriteLinks, wikilinks } from "../web/web/vault-core.js";
 import { page } from "../web/web/export.js";
+import { convert } from "../web/js/pdf/markdown.js";
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -152,5 +153,17 @@ test("web HTML export shows a static table", () => {
   const html = page("T", "```nib-table\n" + SOURCE + "```\n\n```nib-table\nbroken\n```\n", new Map());
   assert.ok(html.includes('<table class="nt-static">') && !html.includes('"col":"t"'));
   assert.ok(html.includes("broken") && html.includes("language-nib-table"));
+});
+test("tableData gives typed rows after filter and sort", () => {
+  const data = T.tableData('{"table":1,"name":"x"}\n{"col":"n","name":"N","type":"number"}\n{"col":"c","name":"C","type":"checkbox"}\n{"col":"m","name":"M","type":"multi"}\n{"col":"d","name":"D","type":"date"}\n{"view":{"sort":[{"col":"n","dir":"desc"}],"filter":{"rules":[{"col":"n","op":"not_empty"}]}}}\n{"n":1,"c":true,"m":["a"],"d":"2026-01-02"}\n{"m":"x"}\n{"n":5,"d":"soon"}');
+  assert.deepEqual(data.rows.map((r) => r.index), [2, 0]);
+  assert.deepEqual(data.rows[0].values, { n: 5, c: false, m: [], d: null });
+  assert.deepEqual(data.rows[1].values, { n: 1, c: true, m: ["a"], d: "2026-01-02" });
+  assert.equal(T.tableData("nope"), null);
+  assert.equal(T.tableData(model(), { view: false }).rows.length, 3);
+});
+test("PDF export typesets the table", () => {
+  const { body } = convert([{ title: "N", body: "```nib-table\n" + SOURCE + "```\n" }]);
+  assert.ok(body.includes("#nib-table((left, right,") && !body.includes('"col"') && !body.includes("#raw"), body.slice(0, 300));
 });
 console.log(`${n} table tests passed`);

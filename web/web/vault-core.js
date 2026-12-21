@@ -180,7 +180,19 @@ function fenceSkipper() {
   };
 }
 
-/** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code. */
+/** `Title^block` without the block id, for a link target that ends in one (`^` is also legal in a title). */
+export function blockBase(target) {
+  const m = /^(.*[^\s^])\s*\^[A-Za-z0-9-]+$/.exec(target) || /^(.*\^.*?)\s*\^[A-Za-z0-9-]+$/.exec(target);
+  return m ? m[1] : null;
+}
+
+/** Whether a link target means `title` (lowercase). A note carrying the whole target wins over a block id in it. */
+export function pointsTo(target, title, isTitle = () => false) {
+  target = target.trim();
+  return target.toLowerCase() === title || (blockBase(target)?.toLowerCase() === title && !isTitle(target));
+}
+
+/** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`, `[[Target^block]]` (returned with its `^block`). Skips fenced code. */
 export function wikilinks(body) {
   const out = [], seen = new Set();
   const code = fenceSkipper();
@@ -202,7 +214,7 @@ export function wikilinks(body) {
 }
 
 /** Rewrites links to `old` so they point to `neu`. null when nothing changed. */
-export function rewriteLinks(body, old, neu) {
+export function rewriteLinks(body, old, neu, isTitle) {
   let out = "", changed = false;
   const code = fenceSkipper();
   old = old.toLowerCase();
@@ -219,7 +231,10 @@ export function rewriteLinks(body, old, neu) {
       const inner = after.slice(0, b);
       const m = inner.search(/[|#]/);
       const [target, tail] = m >= 0 ? [inner.slice(0, m), inner.slice(m)] : [inner, ""];
-      if (target.trim().toLowerCase() === old) { out += neu + tail; changed = true; } else out += inner;
+      if (pointsTo(target, old, isTitle)) {
+        const t = target.trim(), block = t.toLowerCase() === old ? "" : target.slice(target.length - target.trimStart().length + blockBase(t).length);
+        out += neu + block + tail; changed = true;
+      } else out += inner;
       out += "]]";
       rest = after.slice(b + 2);
     }
@@ -239,7 +254,7 @@ export function snippet(body, title) {
       const i = line.indexOf("[[", from);
       if (i < 0) break;
       const name = line.slice(i + 2).split(/[|#\]]/)[0].trim().toLowerCase();
-      if (name === target) {
+      if (name === target || blockBase(name) === target) {
         const before = chars(line.slice(0, i));
         const start = Math.max(0, before.length - 40);
         return chars(line).slice(start).slice(0, 140).join("");
@@ -258,7 +273,9 @@ export function mentions(notes, id) {
   const title = notes[id].title;
   const cs = chars(title);
   const re = new RegExp((wordy(cs[0]) ? "\\b" : "") + escapeRe(title) + (wordy(cs[cs.length - 1]) ? "\\b" : ""), "giu");
+  const probe = new RegExp(re.source, "iu");   // most notes never mention the title: skip them without splitting into lines
   const count = (body) => {
+    if (!probe.test(body)) return 0;
     let fenced = false, total = 0;
     for (const line of lines(body)) {
       if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
@@ -283,12 +300,11 @@ export function mentions(notes, id) {
 // ───────────────────────────── excerpt, tasks ─────────────────────────────
 
 export function excerpt(body) {
-  let table = false; // the raw lines of a database table are not prose
+  let data = false; // drawings, handwriting and database tables are data, not text
   for (const line of lines(body)) {
-    const mark = line.trimStart();
-    if (table) { table = !mark.startsWith("```"); continue; }
-    if (/^```+[ \t]*nib-table(\s|$)/i.test(mark)) { table = true; continue; }
-    if (mark.startsWith("#")) continue;
+    if (data) { if (/^\s*```+\s*$/.test(line)) data = false; continue; }
+    if (/^\s*```+\s*(nib-draw|nib-table)\s*$/.test(line)) { data = true; continue; }
+    if (line.trimStart().startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
     if (!t || t.startsWith("```")) continue;
@@ -385,9 +401,10 @@ export function parseQuery(q) {
 /** Ranges are UTF-16 offsets (what the editor and the result list use). */
 function ranges(hay, needle) {
   // case-insensitive find of the first occurrence; lowercase may change the length, so search in the original
-  const i = hay.toLowerCase().indexOf(needle);
+  const lower = hay.toLowerCase();
+  const i = lower.indexOf(needle);
   if (i < 0) return null;
-  if (hay.length === hay.toLowerCase().length) return [i, i + needle.length];
+  if (hay.length === lower.length) return [i, i + needle.length];
   const re = new RegExp(escapeRe(needle), "iu");
   const m = re.exec(hay);
   return m ? [m.index, m.index + m[0].length] : [i, i + needle.length];

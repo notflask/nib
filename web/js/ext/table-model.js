@@ -453,6 +453,48 @@ export function calculate(m, col, kind, indices) {
   return null;
 }
 
+// ── Data for other extensions (charts, …) ────────────────────────────────────
+/** A stored value in its column's type; anything that does not fit is null (false for checkboxes, [] for multi). */
+function typed(type, v) {
+  if (type === "number") return typeof v === "number" ? v : null;
+  if (type === "checkbox") return v === true;
+  if (type === "multi") return [].concat(v ?? []).filter((x) => typeof x === "string" && x);
+  if (type === "date") return parseDate(v) || null;
+  if (type === "link") return linkTitle(v) || null;
+  return v === undefined || v === null || v === "" || Array.isArray(v) ? null : String(v);
+}
+
+/**
+ * The columns and typed rows of a table, after its view's filters and sorting (no DOM involved).
+ *   tableData(input, { view = true, search = "", decimal = "." })
+ * `input` is the block's text or a parsed model. Returns null for an unreadable block, else
+ *   { name, group,                       // table name ("" if none), id of the view's group column or null
+ *     columns: [{ id, name, type, hidden, format, decimals, options: [{ name, color }] }],
+ *     rows: [{ index, values: { [columnId]: value } }] }   // index = position among the stored rows
+ * Values: number -> number|null, checkbox -> boolean, multi -> string[], date -> "YYYY-MM-DD"|null,
+ * link -> note title|null, everything else -> string|null. `view: false` keeps every row in stored order.
+ */
+export function tableData(input, { view = true, search = "", decimal = "." } = {}) {
+  let m = input;
+  if (typeof input === "string") {
+    const r = parseTable(input);
+    if (r.error) return null;
+    m = r.model;
+  }
+  if (!m) return null;
+  const list = view ? viewRows(m, search, decimal) : m.rows.map((_, i) => i);
+  return {
+    name: m.head.name || "",
+    group: m.view?.group && colById(m, m.view.group) ? m.view.group : null,
+    columns: m.cols.map((c) => ({
+      id: c.col, name: c.name, type: TYPES.includes(c.type) ? c.type : "text", hidden: !!c.hidden,
+      format: c.type === "number" ? c.fmt || "plain" : null, decimals: c.type === "number" && Number.isInteger(c.dec) ? c.dec : null,
+      options: isPicker(c.type) ? (c.options || []).map((o) => ({ name: o.n, color: optionColor(c, o.n) })) : [],
+    })),
+    rows: list.map((i) => ({ index: i, values: Object.fromEntries(m.cols.map((c) => [c.col, typed(c.type, value(m.rows[i], c.col))])) })),
+  };
+}
+
 // ── TSV and CSV ──────────────────────────────────────────────────────────────
 /** RFC 4180 style, any single-character delimiter. Quotes only count at the start of a field. */
 export function parseDelimited(text, delim = "\t") {

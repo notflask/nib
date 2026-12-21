@@ -8,6 +8,8 @@ import { LocalFiles, Drive, GoogleAuth, runCycle, CONFIG } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
+import { readConflict, applyConflict, pendingChanges } from "./conflicts.js";
+import * as replace from "./replace-web.js";
 
 const SESSION = "nib.session.v1";
 export const session = {
@@ -56,10 +58,13 @@ export async function driveVaults() {
 export async function openVault(name) {
   if (!B.names.includes(name)) { B.names.push(name); await meta.set("vaults", B.names); }
   await meta.set("active", name);
-  B.vault = await Vault.open(name, new IdbStore(name));
   const email = B.google?.email || "";
-  B.base = (await meta.get(`base\0${name}\0${email}`)) || {};
-  return B.vault;
+  // read the sync state before the files, so it is never newer than they are; then swap both at once
+  const base = (await meta.get(`base\0${name}\0${email}`)) || {};
+  const vault = await Vault.open(name, new IdbStore(name));
+  B.vault = vault;
+  B.base = base;
+  return vault;
 }
 
 export const currentVault = () => B.vault;
@@ -85,12 +90,13 @@ export async function syncNow() {
   if (B.syncing) { B.again = true; return; }
   B.syncing = true;
   B.status = { ...B.status, state: "syncing", lastError: "" };
-  const name = B.vault.name;
+  // the user may switch vaults or accounts while this pass runs: it stays with what it started with
+  const vault = B.vault, base = B.base, auth = B.auth, email = B.google.email || "";
   try {
-    const drive = await new Drive(B.auth).open(name);
-    const rep = await runCycle(new LocalFiles(B.vault), drive, B.base);
-    await B.vault.flush();
-    await meta.set(`base\0${name}\0${B.google.email || ""}`, B.base);
+    const drive = await new Drive(auth).open(vault.name);
+    const rep = await runCycle(new LocalFiles(vault), drive, base);
+    await vault.flush();   // throws when the device cannot store the files: then the state is not saved either
+    await meta.set(`base\0${vault.name}\0${email}`, base);
     B.status = { state: rep.errors.length ? "error" : "idle", lastSync: Date.now(), lastError: rep.errors[0] || "", uploaded: rep.uploaded, downloaded: rep.downloaded, conflicts: rep.conflicts, deleted: rep.deleted, warning: rep.warning };
     if (rep.downloaded || rep.conflicts || rep.deleted) emit("vault-changed", null);
   } catch (e) {
@@ -123,14 +129,28 @@ export function startSync() {
 const V = () => B.vault || fail("No vault is open");
 const note = (id) => V().notes[id] || fail("unknown note");
 
+// What is read out of a note's text, kept until the text changes (the list asks for every note at once).
+const derived = new WeakMap();
+function derive(n) {
+  let d = derived.get(n);
+  if (d && d.body === n.body && d.front === n.front) return d;
+  const [done, total] = core.tasks(n.body);
+  d = {
+    body: n.body, front: n.front, excerpt: core.excerpt(n.body), status: core.status(n.front), pinned: core.pinned(n.front),
+    kanban: (core.frontGet(n.front, "kanban") || "").toLowerCase() === "true", tags: core.tags(n.front), done, total,
+  };
+  derived.set(n, d);
+  return d;
+}
+
 function metaOf(id) {
   const n = V().notes[id];
-  const [done, total] = core.tasks(n.body);
+  const d = derive(n);
   return {
-    unread: false, linkId: n.path, id, title: n.title, folder: n.folder, excerpt: core.excerpt(n.body),
-    created: n.created, modified: n.modified, status: core.status(n.front), pinned: core.pinned(n.front),
-    kanban: (core.frontGet(n.front, "kanban") || "").toLowerCase() === "true",
-    tags: core.tags(n.front), trashed: n.trashed, tasksDone: done, tasksTotal: total,
+    unread: false, linkId: n.path, id, title: n.title, folder: n.folder, excerpt: d.excerpt,
+    created: n.created, modified: n.modified, status: d.status, pinned: d.pinned,
+    kanban: d.kanban,
+    tags: d.tags.slice(), trashed: n.trashed, tasksDone: d.done, tasksTotal: d.total,
   };
 }
 
@@ -156,6 +176,7 @@ const handlers = {
     const q = (query || "").trim().toLowerCase();
     return V().notes.map((n, i) => [n, i]).filter(([n]) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)).map(([, i]) => metaOf(i));
   },
+  note_graph: () => V().linkEdges(),
   read: ({ id }) => {
     const n = note(id);
     return {
@@ -164,7 +185,15 @@ const handlers = {
       mentions: core.mentions(V().notes, id),
     };
   },
-  write: ({ id, body }) => { note(id); if (V().notes[id].body !== body) V().writeBody(id, body); syncSoon(); return metaOf(id); },
+  write: async ({ id, body }) => {
+    const v = V();
+    note(id);
+    if (v.notes[id].body !== body) v.writeBody(id, body);
+    const saved = metaOf(id);
+    syncSoon();
+    await v.flush();   // "Saved" only once it is on the device
+    return saved;
+  },
   create: ({ folder, title }) => { const i = title != null ? V().create(folder, title) : V().create(folder); syncSoon(1500); return i; },
   rename: ({ id, title }) => { note(id); if (!V().rename(id, title)) fail("name unavailable"); syncSoon(1500); return metaOf(id); },
   set_status: ({ id, status }) => { note(id); V().setStatus(id, status); syncSoon(1500); return metaOf(id); },
@@ -183,6 +212,10 @@ const handlers = {
     return V().createWithContent(folder, title, "", null);
   },
   search: ({ query }) => core.search(V().notes, query),
+  replace_find: ({ options }) => replace.find(V(), options),
+  replace_apply: async (args) => { const r = await replace.apply(V(), args); await V().flush(); syncSoon(1500); return r; },
+  replace_undo: async () => { const r = replace.undo(V()); await V().flush(); syncSoon(1500); return r; },
+  note_body: ({ id }) => note(id).body,
   link_preview: ({ id }) => Array.from(note(id).body).slice(0, 1200).join(""),
   template_body: ({ body }) => core.templateBody(body),
   organization: ({ generation, update }) => {
@@ -196,6 +229,11 @@ const handlers = {
   },
   config_read: () => V().readText(CONFIG),
   config_write: ({ json }) => { V().writeText(CONFIG, json); syncSoon(1500); },
+
+  // — conflict view
+  conflict_read: (a) => readConflict(V(), a),
+  conflict_apply: (a) => { applyConflict(V(), a); syncSoon(500); },
+  sync_pending: async () => (syncOn() ? pendingChanges(await (B.scanner?.v === V() ? B.scanner : (B.scanner = new LocalFiles(V()))).scan(), B.base) : []),
 
   // — images
   save_image: async (bytes) => {
@@ -229,6 +267,10 @@ const handlers = {
     if (!files.length) fail("There is nothing to export.");
     const label = id != null ? v.notes[id].title : folder || v.name;
     return exporter.deliver(files, label);
+  },
+  save_pdf: (data, options) => {
+    const title = new TextDecoder().decode(Uint8Array.from(atob(options?.headers?.name || ""), (c) => c.charCodeAt(0)));
+    return exporter.deliver([{ name: (title.replace(/[\\/:*?"<>|]+/g, "-").trim() || "Nib") + ".pdf", data }], title);
   },
   open_draft: () => fail(NOT_ON_WEB),
   publish_draft: () => fail(NOT_ON_WEB),
@@ -293,10 +335,10 @@ const handlers = {
   account_delete: () => fail("Delete your account in the desktop app."),
 };
 
-export async function invoke(cmd, args) {
+export async function invoke(cmd, args, options) {
   const h = handlers[cmd];
   if (!h) { console.warn("[web] command not available:", cmd); throw new Error(NOT_ON_WEB); }
-  return h(args === undefined ? {} : args);
+  return h(args === undefined ? {} : args, options);
 }
 
 export const internals = B;

@@ -327,6 +327,8 @@
 .fs-prev { font-family: var(--preview-font); font-weight: var(--preview-weight, 400); font-size: var(--preview-size); line-height: var(--preview-lh, 1.55); color: var(--ink); overflow: hidden; }
 .fs-prev h3 { margin: 0 0 6px; font-family: var(--preview-head-font); font-size: 1.27em; font-weight: var(--fw-semibold); line-height: 1.25; }
 .fs-prev p { margin: 0; }
+/* The specimen's two halves sit on top of each other when the window is too narrow for both. */
+@media (max-width: 600px) { .font-sample { grid-template-columns: minmax(0, 1fr); } .fs-edit { border-right: 0; border-bottom: 1px solid var(--hairline); } }
 .fs-prev code { font-family: var(--font-mono); font-size: 0.85em; background: var(--sunken); color: var(--syntax-code); padding: 1px 5px; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--hairline); }
 .s-row.stack { flex-direction: column; align-items: stretch; gap: var(--s3); }
 .s-input { width: 220px; height: 32px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--sunken); box-shadow: 0 0 0 1px var(--hairline); font-size: var(--fs-body); color: var(--ink); caret-color: var(--accent); transition: box-shadow var(--t-fast) var(--ease); }
@@ -483,6 +485,8 @@
 #sort-chip { align-self: flex-start; margin: 0 var(--s4) var(--s3); padding: var(--s1) var(--s2); background: var(--sunken); color: var(--ink-soft); font-size: var(--fs-caption); border-radius: var(--r-pill); }
 #sort-chip:hover, .tree-fold:hover, .row-title .status:hover { background: var(--hover); color: var(--ink); }
 .appearance-preview { flex: none; background: var(--list); border: thin solid var(--hairline); border-radius: var(--r-md); width: min(100%, var(--list-w)); margin: var(--s2) auto; }
+/* At the smallest window height the sample row drops its excerpt, so the settings below keep room to scroll. */
+@media (max-height: 640px) { .appearance-preview { margin-block: 0 var(--s1); } .appearance-preview .row { padding-block: var(--s2); } .appearance-preview .row-excerpt { display: none; } }
 .row-title .t { -webkit-line-clamp: var(--title-lines); overflow-wrap: anywhere; }
 .row-excerpt { -webkit-line-clamp: var(--excerpt-lines); overflow-wrap: anywhere; }
 .row-title .status { border-radius: var(--r-pill); cursor: pointer; }

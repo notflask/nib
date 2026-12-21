@@ -214,6 +214,8 @@ export function activate(api) {
       const live = old?.wrap.firstElementChild;
       if (live?._nt && old.noteId === api.note.id()) { live._nt.update(source); return old.wrap; }
       const wrap = staticView(source, { index: ctx.index });
+      // an embedded note is another file: its table is read here, not edited
+      if (ctx.el?.closest(".embed-body")) wrap.querySelector(".nt-editbtn")?.remove();
       list[ctx.index] = { wrap, noteId: api.note.id() };
       if (ctx.host) kept.set(ctx.host, list);
       return wrap;
@@ -235,14 +237,15 @@ export function activate(api) {
       return true;
     },
     /** A readable block is replaced by the grid; anything else stays visible as source. */
-    editorReplace: (source) => !parseTable(source).error,
+    replaces: (source) => !parseTable(source).error,
+    guarded: true, // one Backspace only selects it; a caret inside shows the source
   });
 
   /** Put a new block at `pos`, on its own lines and outside other fences. */
   function insert(model, pos) {
     api.note.reveal();
     const body = api.note.body();
-    let at = Math.min(pos ?? api.note.cursor(), body.length);
+    let at = Math.min(pos ?? api.note.cursor() ?? body.length, body.length);
     for (const f of findFences(body, "")) if (at > f.fenceFrom && at < f.fenceTo) at = f.fenceTo;
     if (at > 0 && body[at - 1] !== "\n" && body.slice(body.lastIndexOf("\n", at - 1) + 1, at).trim()) { const n = body.indexOf("\n", at); at = n < 0 ? body.length : n; }
     const before = at === 0 || body.slice(0, at).endsWith("\n\n") ? "" : body[at - 1] === "\n" ? "\n" : "\n\n";
@@ -253,7 +256,7 @@ export function activate(api) {
   api.registerCommand({ id: "insert", title: TEXT.insert, icon: "table", run: () => insert(newTable()) });
   api.registerSlash({ id: "table", label: TEXT.slash, detail: TEXT.slashHint, run: (_view, pos) => insert(newTable(), pos) });
   api.registerCommand({ id: "import", title: TEXT.importCsv, icon: "table", when: () => api.note.id() != null, run: () => pickCsv(api, (m) => insert(m)) });
-  const mdTable = () => markdownTableAt(api.note.body(), api.note.cursor());
+  const mdTable = () => { const at = api.note.cursor(); return at === null ? null : markdownTableAt(api.note.body(), at); };
   api.registerCommand({
     id: "from-markdown", title: TEXT.fromMarkdown, icon: "table",
     when: () => api.note.id() != null && !!mdTable(),

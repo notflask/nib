@@ -2,6 +2,7 @@
 // a zip, and hands the result to the system share sheet. Where the browser cannot share files it downloads instead.
 import { Marked } from "marked";
 import { EXPORT_CSS, parseTable, staticTable } from "../js/ext/table-model.js";
+import { degrade } from "../js/refs.js";
 
 // ── zip (stored, no compression: notes are small and images are already compressed) ──
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -57,7 +58,7 @@ export function page(title, body, assets) {
       link({ href, tokens }) { const ok = /^(https?:\/\/|mailto:|#)/.test(href); return `<a href="${ok ? esc(href) : "#"}">${this.parser.parseInline(tokens)}</a>`; },
     },
   });
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}${EXPORT_CSS}</style><h1>${esc(title)}</h1>${m.parse(body)}`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}${EXPORT_CSS}</style><h1>${esc(title)}</h1>${m.parse(degrade(body))}`;
 }
 
 /** The files of an export: [{ name, data: Uint8Array }]. `vault` is the web Vault. */
@@ -85,7 +86,7 @@ export async function build(vault, { id = null, folder = null, html = false }) {
 export async function deliver(files, label) {
   const stamp = new Date().toISOString().slice(0, 10);
   const single = files.length === 1;
-  const type = (n) => (n.endsWith(".html") ? "text/html" : n.endsWith(".md") ? "text/markdown" : "application/octet-stream");
+  const type = (n) => (n.endsWith(".html") ? "text/html" : n.endsWith(".md") ? "text/markdown" : n.endsWith(".pdf") ? "application/pdf" : "application/octet-stream");
   let file;
   if (single) file = new File([files[0].data], files[0].name.split("/").pop(), { type: type(files[0].name) });
   else file = new File([zip(files)], `${(label || "Nib").replace(/[\\/:*?"<>|]+/g, "-")} ${stamp}.zip`, { type: "application/zip" });

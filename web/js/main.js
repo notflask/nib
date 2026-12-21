@@ -16,16 +16,23 @@ import { syncPage, TEXT as SYNC } from "./sync-ui.js";
 import { updatesPage, silentCheck, initUpdateButton, checkOnFocus } from "./updater-ui.js";
 import { vaultsPage, TEXT as VAULTS } from "./vaults-ui.js";
 import { initHistory, noteItems, bookItem, archiveCommands, backupPage, historyTest, TEXT as ARCHIVE } from "./history-ui.js";
+import { initConflicts, openConflicts, rememberBase, update as updateConflicts, touch as touchPending, conflictsTest, TEXT as CONFLICTS } from "./conflicts-ui.js";
 import { statsPage, statsTest, TEXT as STATS } from "./stats-ui.js";
 import { TEXT as IMPORT_TEXT, openImport, importSelftest } from "./import-ui.js";
 import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js";
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
+import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
+import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
+import { multiCursorSelftest } from "./editor-cursors.js";
+import { setSlashHost } from "./slash.js";
+import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
 import { selftestTray } from "./tray-view.js";
@@ -440,6 +447,7 @@ function sortMenu() {
 }
 
 function renderList() {
+  updateConflicts();
   const c = settings.get();
   $("sort-chip").textContent = `${tx(sorts.find(([key]) => key === c.sortBy)[1])} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
 
@@ -453,6 +461,7 @@ function renderList() {
 
 function renderChrome() {
   const m = S.current != null ? byId(S.current) : null;
+  updateConflicts();
   if ($("add-tag")) $("add-tag").disabled = !m || m.trashed;
   $("btn-pin").classList.toggle("on", !!m?.pinned);
   $("btn-pin").innerHTML = icon("pin");
@@ -682,6 +691,7 @@ async function refreshAll() {
   }
   renderNav();
   renderChrome();
+  if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -736,7 +746,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   plg.emit("note-opened", { id });
   reveal(document.querySelector(`.row[data-id="${id}"]`));
   $("scroller").scrollTop = 0;
-  jump(editor, S, setMode, fragment);
+  jump(editor, S, setMode, fragment, preview.settled);
   extHost?.refresh();
 }
 
@@ -755,6 +765,7 @@ async function recoverConflict(id) {
   for (let i = 0; i < 4; i++) {
     const text = editor.getDoc();
     await api.write(copy, text); // always the newest text
+    await rememberBase(byId(copy), S.base, text);
     if (S.current !== id) return; // the user moved on; their text is in the copy
     if (editor.getDoc() !== text) continue; // typed during the write: copy again
     S.dirty = false;
@@ -785,6 +796,7 @@ function flush() {
       upsert(await api.write(id, body));
       if (S.current === id) S.base = body;
       setState("Saved");
+      touchPending();
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
@@ -803,7 +815,7 @@ function onEdit() {
   telescope.onDocChanged();
   extHost?.bodyChanged();
   if (S.patching) return;
-  if (S.mode === "split") preview.set(editor.getDoc());
+  if (S.mode !== "source") preview.set(editor.getDoc()); // also in preview: extensions edit the note from there
   S.dirty = true;
   setState("Editing");
   clearTimeout(S.timer);
@@ -829,6 +841,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  closeVaultSearch();
   await flush();
   S.nav = key;
   renderNav();
@@ -893,10 +906,17 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+const loadNote = createNoteLoader(S, () => editor.getDoc());
+const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
+// what previews need to resolve links and fill embeds
+const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
+const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
+
 async function openWiki(target) {
-  const [title, fragment] = target.split("#");
+  const ref = parseRef(target, noteExists(S));
+  const fragment = ref.block ? "^" + ref.block : ref.heading;
   await flush();
-  const id = await api.resolveLink(title.trim() || byId(S.current).title, S.current);
+  const id = await api.resolveLink(ref.name || byId(S.current).title, S.current);
   S.query = ""; $("filter").value = "";
   await refreshAll();
   const m = byId(id);
@@ -933,6 +953,7 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
   PREF.vault = p;
@@ -972,6 +993,20 @@ function toggleSidebar() {
   document.querySelector(".sidebar").inert = off || app.classList.contains("focus");
   $("btn-sidebar").innerHTML = icon("sidebar");
   localStorage.setItem("sidebar", off ? "off" : "on");
+}
+
+// ── Graph view (web/js/graph, loaded on first use) ────────
+async function showGraph(local = false) {
+  await flush(); // links typed just now count
+  const { openGraph } = await import("./graph/view.js");
+  await openGraph({
+    notes: () => S.notes.filter((n) => inNav(n, "all")),
+    current: () => (byId(S.current) && inNav(byId(S.current), "all") ? S.current : null),
+    open: openNote,
+    edges: api.graph,
+    search: api.list,
+    color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : n.folder ? tagCss(n.folder.split("/")[0]) : ""),
+  }, { local });
 }
 
 // ── Command palette & pickers ─────────────────────────────
@@ -1101,6 +1136,8 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
+    canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
     { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? tx("Turn word wrap off") : tx("Turn word wrap on"), icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
@@ -1110,10 +1147,11 @@ function paletteItems(q, notesOnly = false) {
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
     { id: "vaults", title: VAULTS.title + "…", icon: "folder", run: () => { PREF.cat = "vaults"; localStorage.setItem("pref.cat", "vaults"); openSettings(); } },
+    { id: "conflicts", title: CONFLICTS.command, icon: "restore", run: () => openConflicts() },
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1511,7 +1549,7 @@ const HK = { custom: Object.fromEntries(Object.entries(readJson("hotkeys.v1")).f
 const ACTIONS = [
   { id: "paletteAlt", label: N("Command palette (alternate)"), keys: "Mod+P", always: true, run: () => P.open ? closePalette() : openPalette() },
   { id: "quick", label: N("Quick note switcher"), keys: "Mod+Shift+O", run: () => openPalette(q => paletteItems(q, true), "Switch note…") },
-  { id: "global", label: N("Search all notes"), keys: "Mod+Shift+F", run: () => { pickNav("all"); searchList(); } },
+  { id: "global", label: N("Search and replace in all notes"), keys: "Mod+Shift+F", run: () => openVaultSearch({ query: editor.view.hasFocus ? editor.view.state.sliceDoc(editor.view.state.selection.main.from, editor.view.state.selection.main.to).split("\n")[0] : "" }) },
   { id: "new-window", get label() { return org.TEXT.draft; }, keys: "Mod+Shift+N", run: org.draft },
   { id: "book", label: N("New notebook"), keys: "Mod+Alt+N", run: () => notebookPrompt($("add-nb")?.offsetWidth ? $("add-nb") : $("btn-more")) },
   { id: "list", label: N("Toggle note list"), keys: "Mod+Shift+L", run: toggleList },
@@ -1527,6 +1565,7 @@ const ACTIONS = [
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
+  { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -1557,7 +1596,7 @@ const actionKeys = id => {
   return action ? keysOf(action) : "";
 };
 const hotHint = id => prettyKeys(actionKeys(id)).join(isMac ? "" : "+");
-const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"]];
+const FIXED_KEYS = [[N("Open link under cursor"), "Mod+click"], [N("Add cursor at click"), "Alt+click"], [N("Column selection"), "Alt+Shift+drag"], [N("Back to one cursor"), "Esc"]];
 const FAMILY_OPTS = Object.entries(FAMILIES).map(([k, f]) => [k, f.label, f.css, N(f.group)]).concat([["custom", N("Other…"), "", N("Custom")]]);
 const font = (cat, key, label, hint, extra = {}) => [
   { cat, key, label, hint, type: "dd", options: FAMILY_OPTS, ...extra },
@@ -1662,7 +1701,7 @@ function controlFor(r, cur) {
     return `<span class="hk">${custom ? `<button class="icon-btn hk-reset" data-hk-reset="${r.id}" aria-label="${esc(tx("Reset {name} to default", { name: tx(a.label) }))}" title="${tx("Reset")}">${icon("restore", 15)}</button>` : ""}<button class="hk-btn${rec ? " rec" : ""}" data-hk="${r.id}" aria-label="${esc(tx("Change shortcut for {name}", { name: tx(a.label) }))}">${rec ? tx("Press keys…") : keysHtml(keysOf(a))}</button></span>`;
   }
   if (r.type === "hkreset") return `<button class="btn quiet" id="hk-reset-all">${tx("Restore…")}</button>`;
-  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
+  if (r.type === "keys") return `<span class="keys">${r.keys.split("+").map((p) => (p === "Mod" ? prettyKeys("Mod")[0] : p === "click" ? tx("Click") : p === "drag" ? tx("Drag") : p === "Alt" || p === "Shift" ? prettyKeys(p)[0] : p)).map((k) => `<kbd>${esc(k)}</kbd>`).join("")}</span>`;
   if (r.type === "text") return `<span class="s-value">${esc(r.text)}</span>`;
   return "";
 }
@@ -1713,7 +1752,8 @@ function renderCats() {
   }).join("");
   const tabs = $("pref-tabs"), g = !searching && cur;
   tabs.hidden = !g;
-  tabs.innerHTML = g ? g.cats.map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
+  // the web build drops some pages of a group, so only the ones that exist get a tab
+  tabs.innerHTML = g ? g.cats.filter((id) => catOf(id)).map((id) => `<button role="tab" data-cat="${id}" aria-selected="${id === PREF.cat}">${esc(tx(catOf(id).label))}</button>`).join("") : "";
   reveal($("pref-cats").querySelector('[aria-selected="true"]'));
 }
 
@@ -1978,6 +2018,7 @@ function toggleList() {
   document.querySelector(".list").inert = app.classList.toggle("no-list");
 }
 function searchList() {
+  closeVaultSearch();
   zoneFocus("list");
   $("filter").focus();
   $("filter").select();
@@ -2001,7 +2042,7 @@ function toggleTask() {
   if (S.current == null || byId(S.current)?.trashed) return;
   const view = editor.view;
   const line = view.state.doc.lineAt(view.state.selection.main.head);
-  const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
+  const match = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
   if (!match) return;
   const from = line.from + match[1].length + 1;
   view.dispatch({ changes: { from, to: from + 1, insert: match[2] === " " ? "x" : " " } });
@@ -2383,6 +2424,7 @@ function wire() {
   $("btn-sidebar-open").onclick = toggleSidebar;
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
+  $("btn-graph").onclick = () => showGraph();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2509,6 +2551,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
     if (dialog) {
@@ -2531,7 +2574,8 @@ function wire() {
         closeSettings(); e.preventDefault(); e.stopPropagation(); return;
       }
       if (P.open) { closePalette(); e.preventDefault(); return; }
-      if ($("app").classList.contains("focus")) { toggleFocus(); return; }
+      // with several cursors, Escape belongs to the editor first: it collapses them
+      if ($("app").classList.contains("focus") && !(editor?.view.hasFocus && editor.view.state.selection.ranges.length > 1)) { toggleFocus(); return; }
     }
     // In the palette's search field Ctrl-N/J/P/K move the selection, even where Ctrl is the shortcut key (Ctrl-K/Ctrl-P open the palette)
     if (P.open && e.target === $("palette-q") && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[njpk]$/i.test(e.key)) return;
@@ -2600,6 +2644,40 @@ async function syncExternal1(force) {
   }
 }
 
+// Search and replace across the vault (vault-search.js).
+const vaultSearchHost = {
+  folders: () => S.folders.filter(org.includesFolder),
+  tags: () => vaultTags().map((t) => t.tag).sort((a, b) => a.localeCompare(b)),
+  workspace: () => org.workspace,
+  flush,
+  // Runs inside the save chain, so no autosave can fall between the operation and reloading what it wrote.
+  exclusive: async (action) => {
+    await flush();
+    if (S.dirty) throw new Error(tx("Save failed. Staying on this note so nothing is lost"));
+    const step = S.saving.then(async () => {
+      try { await action(); } finally { await syncExternal1(true).catch((e) => console.error(e)); }
+    });
+    S.saving = step.catch((e) => console.error(e));
+    await step;
+  },
+  jump: async (id, match) => {
+    await openNote(id);
+    if (S.current !== id) return;
+    window.dispatchEvent(new Event("nib-open"));
+    if (!match) return;
+    if (S.mode === "preview") setMode("source");
+    selectMatch(editor.view, match);
+  },
+  // the panel lives in the note list: bring the list into view
+  reveal: () => {
+    closePalette();
+    if ($("app").classList.contains("focus")) toggleFocus();
+    if ($("app").classList.contains("no-list")) toggleList();
+    window.dispatchEvent(new Event("nib-closed"));
+  },
+  closed: () => editor.view.focus(),
+};
+
 // Small text prompt anchored to a button (menu with one input).
 function askText(anchor, placeholder) {
   return new Promise((resolve) => {
@@ -2647,9 +2725,9 @@ function initExtensions() {
     noteMeta: () => (S.current != null ? byId(S.current) : null),
     getBody: () => editor.getDoc(),
     replaceRange: (f, t, s) => editor.replaceRange(f, t, s),
+    cursor: () => (S.mode === "preview" ? null : editor.view.state.selection.main.head),
     setBody: (text) => { const c = diffChange(editor.getDoc(), text); editor.replaceRange(c.from, c.to, c.insert); },
     insertAtCursor: (text, cursor) => { if (S.mode === "preview") setMode("source"); editor.insert(text, cursor); },
-    cursor: () => editor.view.state.selection.main.head,
     reveal: (pos) => {
       if (S.mode === "preview") setMode("source");
       if (pos != null) { editor.view.dispatch({ selection: { anchor: pos }, scrollIntoView: true }); editor.focus(); }
@@ -2684,7 +2762,7 @@ function initExtensions() {
 
 /** Markdown -> a host element with the app's renderer (code, math, diagrams, images). Used by Presentations. */
 function renderMarkdownInto(el, md, opts = {}) {
-  const p = createPreview(el, { onOpenWiki: () => {}, onOpenUrl: () => {}, hasNote: () => true, staticView: true, ...opts });
+  const p = createPreview(el, { onOpenWiki: () => {}, onOpenUrl: () => {}, staticView: true, ...previewRefs, hasNote: () => true, ...opts });
   return { set: (text) => p.set(text, true), find: p.find };
 }
 
@@ -2767,6 +2845,7 @@ async function boot() {
   $("btn-sidebar").innerHTML = icon("sidebar");
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
+  $("btn-graph").innerHTML = icon("graph");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -2786,20 +2865,22 @@ async function boot() {
   preview = createPreview($("preview"), {
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    hasNote: (t) => S.titleLower.has(t.split("#")[0].trim().toLowerCase()),
+    ...previewRefs,
     fetchGithubSnippet: api.fetchGithubSnippet,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
+  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
   initExtensions();
+  setSlashHost({ openTemplates });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -2876,13 +2957,19 @@ async function boot() {
   shortcutTitles();
   wireNavigation();
   wireSettings();
+  initVaultSearch(vaultSearchHost);
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
   initHistory(flush, () => S.dirty, () => syncExternal(true));
+  initConflicts({
+    notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
+    refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
+  });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
-  const trackPane = () => document.documentElement.style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
+  // Set on the editor, its only user: on <html> every frame of the sidebar animation restyled the whole page.
+  const trackPane = () => $("editor").style.setProperty("--pane-left", paneBox.getBoundingClientRect().left + "px");
   new ResizeObserver(trackPane).observe(paneBox);
   trackPane();
   setMode(flags.mode || settings.get().defaultMode);
@@ -2936,9 +3023,11 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
+  await (await import("./pdf/ui.js")).pdfSelftest(check);
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
   $("title").value = "Self test";
   await commitTitle();
@@ -3462,6 +3551,7 @@ async function selftest() {
   glide?.finish();
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
+  await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3722,8 +3812,17 @@ async function selftest() {
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await org.selftest(check);
   selftestTray(check);
+  await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
+  await conflictsTest(check, api);
+  await vaultSearchSelftest({ check, sleep,
+    create: async (title, body) => { const id = await api.create("", title); await api.write(id, body); await refreshAll(); return id; },
+    read: async (id) => (await api.read(id)).body,
+    remove: async (id) => { await api.trash(id); await syncExternal(true); },
+    currentId: () => S.current,
+    getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
+  });
   await log("DONE");
 }
 

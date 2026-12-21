@@ -55,7 +55,7 @@ function getWorker() {
 let coreP = null;
 async function local(msg) {
   const core = await (coreP ||= import("./core.js"));
-  return msg.type === "warm" ? core.warmUp() : core.compileBatch(msg.group, msg.items);
+  return msg.type === "warm" ? core.warmUp() : msg.type === "pdf" ? core.compilePdf(msg.source, msg.files) : core.compileBatch(msg.group, msg.items);
 }
 function call(msg) {
   const w = getWorker();
@@ -72,6 +72,9 @@ let warmed = null;
 export function warmUpTypst() {
   return (warmed ||= call({ type: "warm" }).catch(() => { warmed = null; }));
 }
+
+/** A whole document as PDF: see compilePdf in core.js. */
+export const typstPdf = (source, files) => call({ type: "pdf", source, files });
 
 // ── queue ──
 function remember(key, r) {

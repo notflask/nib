@@ -8,13 +8,9 @@ pub(super) fn snippet(body: &str, title: &str) -> String {
     for line in body.lines() {
         if !fence.skips(line) {
             for (i, _) in line.match_indices("[[") {
-                if line[i + 2..]
-                    .split(['|', '#', ']'])
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_lowercase()
-                    == target
+                let name = line[i + 2..].split(['|', '#', ']']).next().unwrap_or_default().trim();
+                if name.to_lowercase() == target
+                    || crate::vault::block_base(name).is_some_and(|base| base.to_lowercase() == target)
                 {
                     let start = line[..i].char_indices().rev().nth(39).map_or(0, |p| p.0);
                     return line[start..].chars().take(140).collect();
@@ -70,6 +66,15 @@ pub(super) fn mentions(notes: &[Note], id: usize) -> usize {
         .filter(|(i, n)| *i != id && !n.trashed)
         .map(|(_, n)| count(&n.body, &pattern))
         .sum()
+}
+
+/// The whole body, for section embeds and previews (`read` also scans the vault for backlinks).
+#[tauri::command]
+pub(super) fn note_body(app: tauri::State<App>, id: usize) -> Result<String, String> {
+    with(&app, |v| {
+        check(v, id)?;
+        Ok(v.notes[id].body.clone())
+    })
 }
 
 #[tauri::command]
