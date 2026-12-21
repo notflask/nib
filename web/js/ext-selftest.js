@@ -126,6 +126,17 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("arrow key moves to the next slide", pr.querySelector(".pr-count").textContent === "2 / 3" && !!pr.querySelector(".pr-slide h2"));
   press("End"); press("1"); press("Enter"); await sleep(400);
   check("End, then number + Enter jumps", pr.querySelector(".pr-count").textContent === "1 / 3");
+  {
+    // a tall window gets a tall slide: resize the overlay body as a narrow window would
+    const root = pr.querySelector(".pr-root"), slides = pr.querySelector(".pr-slides");
+    root.style.cssText += ";flex:none;width:400px;height:700px"; await sleep(500);
+    const tall = slides.offsetWidth === 720 && slides.offsetHeight > 1200 && root.classList.contains("narrow");
+    const s = slides.getBoundingClientRect(), r = root.getBoundingClientRect();
+    check("present adapts its slide to a tall window and fills it", tall && s.width > r.width - 2 && s.height > r.height - 8);
+    root.style.width = "960px"; root.style.height = "543px"; await sleep(500);
+    check("present returns to a wide slide", slides.offsetWidth === 1280 && slides.offsetHeight === 720 && !root.classList.contains("narrow"));
+    root.style.flex = root.style.width = root.style.height = ""; await sleep(300);
+  }
   press("o"); await sleep(400);
   check("O opens the overview grid with a thumbnail per slide", !pr.querySelector(".pr-grid").hidden && pr.querySelectorAll(".pr-thumb").length === 3);
   press("Escape"); await sleep(200);
