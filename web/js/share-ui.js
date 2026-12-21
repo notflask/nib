@@ -35,12 +35,12 @@ export const TEXT = i18nObject("share-ui", {
   privacyPassword: "Encrypted on this device. Readers need the link and the password.",
   notIncluded: "Not included",
   frontMatter: "Front matter and tags",
-  localFiles: f("Local files: {0}"),
-  remoteImages: f("Images from the web: {0}"),
-  privateLinks: f("Private links: {0}"),
-  embeds: f("Embeds: {0}"),
-  figures: f("Diagrams that could not be drawn: {0}"),
-  wikiLinks: f("Links to other notes become plain text: {0}"),
+  localFiles: "Local files",
+  remoteImages: "Images from the web",
+  privateLinks: "Private links",
+  embeds: "Embeds",
+  figures: "Diagrams that could not be drawn",
+  wikiLinks: "Links to other notes become plain text",
   noAccount: "Sharing needs a Nib account: the page is stored there, encrypted.",
   openAccount: "Open account settings",
   failedRender: "This note could not be prepared.",
@@ -67,6 +67,11 @@ function button(parent, text, cls, run, glyph) {
   b.setLabel = (s) => { label.textContent = s; };
   b.onclick = () => run(b);
   return b;
+}
+function labelled(parent, glyph, text) {
+  const l = el(parent, "span", "", "share-label");
+  l.innerHTML = icon(glyph, 16);
+  el(l, "span", text);
 }
 /** Runs once at a time; the failure lands in `error`. */
 function guard(error, run) {
@@ -111,7 +116,8 @@ export async function openShare({ note, vault, openAccount, exists }) {
   d.onkeydown = (e) => e.stopPropagation();
   d.onclose = () => { d.remove(); if (open === d) open = null; };
   d.addEventListener("mousedown", (e) => { if (e.target === d) d.close(); });
-  const head = el(d, "header", "", "sheet-head");
+  const head = el(d, "header", "", "share-head");
+  head.insertAdjacentHTML("beforeend", `<span class="share-badge">${icon("share", 18)}</span>`);
   el(head, "strong", T.title);
   const x = el(head, "button", "", "icon-btn");
   x.innerHTML = icon("close");
@@ -155,24 +161,26 @@ export async function openShare({ note, vault, openAccount, exists }) {
 
   function draw() {
     side.textContent = "";
+    const group = (cls = "") => el(side, "div", "", "share-group " + cls);
     const known = current && share.keys.get(current.id);
     const error = document.createElement("p");
     error.className = "share-error";
     error.setAttribute("role", "alert");
 
     if (current) {
-      const row = el(side, "div", "", "share-link");
+      const row = el(group(), "div", "", "share-link");
       const input = el(row, "input", "", "s-input");
       input.readOnly = true;
       input.value = share.linkOf(account.server, current.id, known.key);
       input.setAttribute("aria-label", T.link);
       input.onfocus = () => input.select();
       button(row, T.copy, "primary", guard(error, () => copy(input.value)), "copy");
-      el(side, "p", current.expires ? T.until(dateOf(current.expires)) : T.forever, "share-fine");
+      el(row, "p", current.expires ? T.until(dateOf(current.expires)) : T.forever, "share-fine");
     }
 
-    const exp = el(side, "div", "", "share-field");
-    el(exp, "span", T.expires, "share-label");
+    const access = group();
+    const exp = el(access, "div", "", "share-field");
+    labelled(exp, "clock", T.expires);
     const seg = el(exp, "div", "", "segmented text");
     seg.setAttribute("role", "radiogroup");
     seg.setAttribute("aria-label", T.expires);
@@ -191,15 +199,15 @@ export async function openShare({ note, vault, openAccount, exists }) {
       });
     }
 
-    const pw = el(side, "div", "", "share-field inline");
-    el(pw, "span", T.password, "share-label");
+    const pw = el(access, "div", "", "share-field inline");
+    labelled(pw, "lock", T.password);
     const sw = el(pw, "button", "", "switch");
     sw.type = "button";
     sw.setAttribute("role", "switch");
     sw.setAttribute("aria-label", T.password);
     let wanted = !!known?.password;
     sw.setAttribute("aria-checked", String(wanted));
-    const input = el(side, "input", "", "s-input share-password");
+    const input = el(access, "input", "", "s-input share-password");
     input.type = "password";
     input.autocomplete = "new-password";
     input.placeholder = known?.password ? T.passwordKeep : T.passwordPlaceholder;
@@ -215,12 +223,19 @@ export async function openShare({ note, vault, openAccount, exists }) {
     };
 
     const out = omitted(render.skipped);
-    const box = el(side, "div", "", "share-out");
+    const box = group("share-out");
     el(box, "h3", T.notIncluded);
     const ul = el(box, "ul");
-    for (const line of out) el(ul, "li", line);
+    for (const [glyph, text, n] of out) {
+      const li = el(ul, "li");
+      li.innerHTML = icon(glyph, 16);
+      el(li, "span", text);
+      if (n) el(li, "b", String(n));
+    }
 
-    const note_ = el(side, "p", "", "share-fine");
+    const fine = el(side, "p", "", "share-fine share-safe");
+    fine.innerHTML = icon("shield", 16);
+    const note_ = el(fine, "span");
     privacy();
     const actions = el(side, "div", "", "share-actions");
     const send = async (b) => {
@@ -239,7 +254,7 @@ export async function openShare({ note, vault, openAccount, exists }) {
         current = { id: r.id, expires: r.expires };
         days = null;
         draw();
-        if (fresh) { await copy(share.linkOf(account.server, r.id, r.key)).catch(() => {}); side.querySelector(".share-link .btn")?.focus(); }
+        if (fresh) { await copy(share.linkOf(account.server, r.id, r.key)).catch(() => {}); side.querySelector(".share-link .btn")?.focus({ preventScroll: true }); }
         else toast(T.updated);
       } catch (e) {
         b.setLabel(label);
@@ -247,23 +262,24 @@ export async function openShare({ note, vault, openAccount, exists }) {
       }
     };
     if (current) {
-      button(actions, T.update, "quiet", guard(error, send));
+      button(actions, T.update, "quiet", guard(error, send), "restore");
       confirmButton(actions, T.stop, T.stopConfirm, error, async () => {
         await share.revoke(current.id);
         current = null;
         days = 30;
         draw();
         toast(T.stopped, { kind: "info" });
-      });
+      }, "close");
     } else button(actions, T.create, "primary wide", guard(error, send), "link");
     side.append(error);
+    side.scrollTop = 0;
   }
   draw();
 }
 
 function omitted(s) {
-  const out = [T.frontMatter];
-  for (const [key, n] of [["localFiles", s.localFiles], ["remoteImages", s.remoteImages], ["privateLinks", s.privateLinks], ["embeds", s.embeds], ["figures", s.figures], ["wikiLinks", s.wikiLinks]]) if (n) out.push(T[key](n));
+  const out = [["hash", T.frontMatter, 0]];
+  for (const [key, glyph] of [["localFiles", "folder"], ["remoteImages", "image"], ["privateLinks", "lock"], ["embeds", "notes"], ["figures", "chart"], ["wikiLinks", "link"]]) if (s[key]) out.push([glyph, T[key], s[key]]);
   return out;
 }
 
@@ -298,7 +314,9 @@ export async function sharesPage(host, { openAccount }) {
     const known = all[s.id];
     const row = el(root, "div", "", "s-row share-row");
     const label = el(row, "div", "", "s-label");
-    const name = el(label, "span", known?.title || T.elsewhere, "share-name");
+    const name = el(label, "span", "", "share-name");
+    name.innerHTML = icon("globe", 16);
+    el(name, "span", known?.title || T.elsewhere);
     if (known?.password) name.insertAdjacentHTML("beforeend", icon("lock", 14));
     el(label, "span", s.expires ? T.expiresOn(dateOf(s.expires)) : T.noExpiry, "s-hint");
     const actions = el(row, "div", "", "share-row-actions");

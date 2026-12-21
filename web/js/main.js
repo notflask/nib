@@ -2378,7 +2378,7 @@ function wire() {
     const f = b.dataset.nav.slice(3);
     showMenu(b, [
       ...manageItems(b, f),
-      { label: tx("Change icon…"), icon: icon("sparkles", 16), run: () => openIconPicker(b, f) },
+      { label: tx("Change icon…"), icon: icon("sparkle", 16), run: () => openIconPicker(b, f) },
       { label: tx("Change color…"), icon: icon("palette", 16), run: () => openColorPicker(b, "nb", f) },
       notebookIcon(f) && { label: tx("Default icon"), icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); renderList(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
     ].filter(Boolean));
@@ -2462,7 +2462,7 @@ function wire() {
       shareItem(m),
       m && !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
       m && !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
-      m && m.folder && { label: tx("Change notebook icon…"), icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
+      m && m.folder && { label: tx("Change notebook icon…"), icon: icon("sparkle", 15), run: () => openIconPicker($("btn-more"), m.folder) },
       m && !m.trashed && { shortcut: "template", label: tx("Insert template…"), icon: icon("notes", 15), run: openTemplates },
       { sep: true },
       { shortcut: "settings", label: tx("Settings…"), icon: icon("gear", 15), run: openSettings },
