@@ -191,7 +191,7 @@ export async function openShare({ note, vault, openAccount }) {
       });
     }
 
-    const pw = el(side, "div", "", "share-field row");
+    const pw = el(side, "div", "", "share-field inline");
     el(pw, "span", T.password, "share-label");
     const sw = el(pw, "button", "", "switch");
     sw.type = "button";

@@ -113,6 +113,7 @@ async function tidy(host, made, skipped, origin) {
     p.append(a);
     card.replaceWith(p);
   }
+  for (const n of host.querySelectorAll(".pv-fn-back")) n.remove();
   for (const a of host.querySelectorAll("a")) {
     const href = safeHref(a.dataset.url || a.getAttribute("href"), origin);
     if (href) a.setAttribute("href", href); else a.replaceWith(...a.childNodes);
