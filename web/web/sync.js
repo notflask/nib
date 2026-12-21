@@ -255,11 +255,13 @@ export class GoogleAuth {
 }
 
 export class Drive {
-  constructor(auth) { this.auth = auth; this.root = ""; this.dirs = new Map(); }
+  // `guard` runs before every request and throws when this tab must not touch Drive any more.
+  constructor(auth, guard = null) { this.auth = auth; this.guard = guard; this.root = ""; this.dirs = new Map(); }
 
   async send(url, init = {}) {
     let wait = 500;
     for (let attempt = 0; attempt < 4; attempt++) {
+      await this.guard?.();
       let r;
       try {
         r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await this.auth.access()}` } });
