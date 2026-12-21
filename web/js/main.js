@@ -26,6 +26,9 @@ import { appearanceDefaults, appearanceRows, sorts, directions } from "./appeara
 import { api } from "./api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
+import { createTabActions } from "./tabs-actions.js";
+import { TEXT as TABS } from "./tabs.js";
+import { tabsSelftest } from "./tabs-selftest.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
 import { selftestTray } from "./tray-view.js";
@@ -682,12 +685,14 @@ async function refreshAll() {
   }
   renderNav();
   renderChrome();
+  tabs.reconcile();
 }
 
 // ── Open / save ───────────────────────────────────────────
 let editor;
 let preview;
 let extHost;
+let tabs;
 const previewNow = () => preview.set(editor.getDoc(), true);
 
 // Only web and mail links leave the app.
@@ -701,13 +706,35 @@ function revealNote(id) {
 const openSafeUrl = (u) => u.startsWith("nib:") ? routeLink(u, S, revealNote, setState) : (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState(tx("Link not opened")));
 
 let openSeq = 0;
-async function openNote(id, { push = true, fragment = "" } = {}) {
+const unsaved = () => S.dirty && S.current != null;
+const scrollNow = () => ({ top: $("scroller").scrollTop, editor: editor.view.scrollDOM.scrollTop });
+// `tab`: show it in that tab, `newTab`: in one of its own, `split`: on the right beside the current one,
+// `point`: where the user clicked in the second pane. A note that is open already is shown where it is.
+async function openNote(id, { push = true, fragment = "", tab = null, newTab = false, split = false, point = null } = {}) {
   const seq = ++openSeq;
-  await flush();
-  if (seq !== openSeq) return;
-  if (S.dirty) { setState("Save failed. Staying on this note so nothing is lost"); return; }
-  const o = await api.read(id, true);
-  if (seq !== openSeq) return; // a newer open won
+  let o;
+  for (;;) {
+    await flush();
+    if (seq !== openSeq) return;
+    if (unsaved()) {
+      if (S.saveFailed) return setState("Save failed. Staying on this note so nothing is lost");
+      continue;
+    }
+    o = await api.read(id, true);
+    if (seq !== openSeq) return; // a newer open won
+    if (!unsaved()) break; // keys typed while reading belong to the note on screen: save them, then read again
+  }
+  // Nothing is awaited from here on, so no key can fall between the two notes.
+  const out = tabs.model.active;
+  if (out && out.id != null && out.id === S.current) {
+    out.history = S.history; out.fragments = S.fragments; out.hpos = S.hpos;
+    out.state = editor.snapshot(); out.scroll = scrollNow();
+  }
+  const swapped = tab != null && tab === tabs.model.peer;
+  const { tab: t, switched } = tabs.model.enter(id, { tab, fresh: newTab, split });
+  if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
+  t.key = [o.meta.folder, o.meta.title];
+  t.trashed = !!o.meta.trashed;
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -715,14 +742,17 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   const unread = byId(id)?.unread;
   upsert(o.meta);
   if (unread) renderNav();
-  editor.setDoc(o.body);
+  const back = switched ? t.state : null;
+  const at = switched && !fragment ? t.scroll : null;
+  t.state = null;
+  if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
   telescope.onNoteOpened(id);
-  { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
+  if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
   renderMeta(o.meta);
   renderBacklinks(o);
   showEmpty(false);
-  if (push) {
+  if (push && !(switched && !fragment && S.history[S.hpos] === id)) {
     S.history = S.history.slice(0, S.hpos + 1);
     S.fragments.length = S.history.length;
     if (S.history.at(-1) !== id || S.fragments.at(-1) !== fragment) {
@@ -733,9 +763,20 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   }
   renderList();
   renderChrome();
+  tabs.render();
   plg.emit("note-opened", { id });
   reveal(document.querySelector(`.row[data-id="${id}"]`));
-  $("scroller").scrollTop = 0;
+  const place = () => { $("scroller").scrollTop = at?.top || 0; if (at) editor.view.scrollDOM.scrollTop = at.editor; };
+  place();
+  if (at) requestAnimationFrame(() => {
+    if (S.current !== id) return;
+    place();
+    if (!point || S.mode === "preview") return;
+    editor.focus();
+    const pos = editor.view.posAtCoords(point);
+    if (pos != null) editor.view.dispatch({ selection: { anchor: pos } });
+  });
+  else if (point && S.mode !== "preview") editor.focus();
   jump(editor, S, setMode, fragment);
   extHost?.refresh();
 }
@@ -781,6 +822,7 @@ function flush() {
     const id = S.current;
     const body = editor.getDoc();
     S.dirty = false;
+    S.saveFailed = false;
     try {
       upsert(await api.write(id, body));
       if (S.current === id) S.base = body;
@@ -793,6 +835,7 @@ function flush() {
         try { await recoverConflict(id); return; } catch (x) { console.error(x); }
       }
       S.dirty = true;
+      S.saveFailed = true;
       setState("Save failed");
     }
   });
@@ -812,15 +855,17 @@ function onEdit() {
 
 /** Opens the note at position `at` of the list (clamped), the first one by default. */
 async function showFirstOrEmpty(at = 0) {
+  const left = tabs.leaveGone(); // its own tab closes; a neighbouring tab takes over
+  if (left) return left;
   const list = visible();
   const first = list[Math.max(0, Math.min(at, list.length - 1))];
   if (first) await openNote(first.id, { push: false });
-  else { S.current = null; showEmpty(true); renderList(); renderChrome(); }
+  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); }
 }
 
 async function go(delta) {
   let p = S.hpos + delta;
-  const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed; };
+  const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
   if (p < 0 || p >= S.history.length) return;
   const prev = S.hpos; S.hpos = p;
@@ -872,15 +917,16 @@ async function commitTitle() {
   renderBacklinks(o);
 }
 
-async function toggleTrash() {
-  const m = S.current != null ? byId(S.current) : null;
+async function toggleTrash(noteId = S.current) {
+  const m = noteId != null ? byId(noteId) : null;
   if (!m) return;
   await flush();
   const wasTrashed = m.trashed;
+  const here = m.id === S.current;
   const at = visible().findIndex((n) => n.id === m.id);   // the neighbour takes its place, the list does not jump to the top
-  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; await offerCleanup(m.id); }
+  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; lastTrashTabbed = !!tabs.model.find(m.id) && tabs.model.list.length > 1; await offerCleanup(m.id); }
   await refreshAll();
-  await showFirstOrEmpty(at);
+  if (here) await showFirstOrEmpty(at);
   if (wasTrashed) toast(tx("Note restored"), { icon: "restore" });
   else toast(tx("Moved to Trash"), { icon: "trash", action: { label: tx("Undo"), run: undoTrash } });
 }
@@ -893,7 +939,7 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
-async function openWiki(target) {
+async function openWiki(target, { newTab = false } = {}) {
   const [title, fragment] = target.split("#");
   await flush();
   const id = await api.resolveLink(title.trim() || byId(S.current).title, S.current);
@@ -902,13 +948,14 @@ async function openWiki(target) {
   const m = byId(id);
   S.nav = m?.trashed ? "trash" : "all";
   renderNav();
-  await openNote(id, {fragment});
+  await openNote(id, {fragment, newTab});
 }
 
 function setMode(m) {
   S.mode = m;
   telescope.onModeChanged();
   $("column").dataset.mode = m;
+  tabs?.render();
   if (m !== "source") previewNow();
   else { preview?.find?.close(); editor.focus(); }
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
@@ -935,12 +982,22 @@ function syncWindowTitle() {
 async function afterVaultSwitch(p) {
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
+  tabs.ui.leaveVault();
   PREF.vault = p;
   await refreshAgents();
   await refreshAll();
-  await showFirstOrEmpty();
+  await openTabs(await api.vaultPath());
   syncWindowTitle();
 }
+
+/** The tabs this vault had last time, else the first note. */
+async function openTabs(vault) {
+  const t = tabs.load(vault);
+  if (t) await openNote(t.id, { tab: t });
+  if (S.current == null) await showFirstOrEmpty();
+}
+
+const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
 
 // While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
 // instead of re-wrapping text on every animation frame; the pane just clips the edge.
@@ -1096,7 +1153,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
     { id: "import", title: IMPORT_TEXT.command, icon: "folder", run: () => openImport(S.folders, S.nav.startsWith("nb:") ? S.nav.slice(3) : "", () => syncExternal(true)) },
     canEditCur && { id: "tpl", title: tx("Insert template…"), keys: actionKeys("template"), icon: "template", keepOpen: true, run: () => openTemplates() },
-    cur && { id: "trash", title: cur.trashed ? tx("Restore note from Trash") : tx("Move note to Trash"), icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
+    cur && { id: "trash", title: cur.trashed ? tx("Restore note from Trash") : tx("Move note to Trash"), icon: cur.trashed ? "restore" : "trash", run: () => toggleTrash() },
     canEditCur && { id: "pin", title: cur.pinned ? tx("Unpin note") : tx("Pin note"), icon: "pin", run: togglePin },
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
@@ -1134,6 +1191,7 @@ function paletteItems(q, notesOnly = false) {
       icon: "notes",
       hints: noteHints,
       run: () => openNote(n.id),
+      onModEnter: () => tabs.open(n.id),
     }));
 
   const tags = (_, limit) => telescope.tags()
@@ -1172,6 +1230,20 @@ function paletteItems(q, notesOnly = false) {
   return telescope.resolvePalette(q, {
     commands: () => cmds, notes, tags, notebooks, fuzzyMatch, folderLabel, statusMark, noteHints,
   }).items;
+}
+
+/** Notes to pick one from (new tab, side pane): every live note, the last changed first. */
+function noteChoices(q, exclude, run) {
+  return S.notes
+    .filter((n) => !n.trashed && n.id !== exclude && org.includesFolder(n.folder) && fuzzyMatch(n.title, q.trim()).ok)
+    .sort((a, b) => b.modified - a.modified)
+    .slice(0, 30)
+    .map((n) => ({
+      id: "n" + n.id, title: n.title, sub: folderLabel(n.folder), icon: "notes", iconHtml: n.status ? statusMark(n.status, 16) : undefined,
+      group: PALETTE_TEXT.groupNotes, type: PALETTE_TEXT.typeNote,
+      hints: [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
+      run: () => run(n.id),
+    }));
 }
 
 function openTagPicker({ fromPalette = false } = {}) {
@@ -1541,10 +1613,20 @@ const ACTIONS = [
   { id: "back", label: N("Go back"), keys: "Mod+[", run: () => go(-1) },
   { id: "forward", label: N("Go forward"), keys: "Mod+]", run: () => go(1) },
   { id: "trash", label: N("Move note to Trash"), keys: "Mod+Shift+Backspace", run: () => toggleTrash() },
+  { id: "tab-new", label: N("Open a note in a new tab"), keys: "Mod+Alt+O", run: () => tabs.pick() },
+  { id: "tab-close", label: N("Close tab"), keys: "Mod+Alt+W", run: () => tabs.close() },
+  { id: "tab-reopen", label: N("Reopen closed tab"), keys: "Mod+Alt+Shift+T", run: () => tabs.reopen() },
+  { id: "tab-next", label: N("Next tab"), keys: "Mod+Alt+]", run: () => tabs.step(1) },
+  { id: "tab-previous", label: N("Previous tab"), keys: "Mod+Alt+[", run: () => tabs.step(-1) },
+  { id: "side", label: N("Side by side: show or hide"), keys: "Mod+Alt+\\", run: () => tabs.toggleSide() },
+  { id: "side-note", label: N("Open a note to the side"), keys: "Mod+Alt+Shift+O", run: () => tabs.pickSide() },
+  { id: "side-focus", label: N("Focus the other pane"), keys: "Mod+Alt+Enter", run: () => tabs.otherPane() },
 ];
 const keysOf = (a) => HK.custom[a.id] ?? a.keys;
+const ALT_CODES = { BracketLeft: "[", BracketRight: "]", Backslash: "\\" };   // Option changes what these keys type
 const comboOf = (e) => {
-  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key;
+  if (e.getModifierState?.("AltGraph")) return null; // AltGr types characters on many Windows layouts
+  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : (e.altKey && ALT_CODES[e.code]) || e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod && !(e.ctrlKey && isMac)) return null; // plain and Option-only keys are for typing
@@ -1958,6 +2040,7 @@ const zones = {
 };
 const navKeys = { zone: "list", index: 0, pending: "", timer: null };
 let lastTrash = null;
+let lastTrashTabbed = false; // the trashed note had a tab of its own: undo brings it back in one
 const clampIndex = (i, length) => Math.max(0, Math.min(i, length - 1));
 const zoneRows = z => zones[z][2] ? [...document.querySelectorAll(zones[z][2])] : [];
 
@@ -2161,7 +2244,7 @@ async function undoTrash() {
   lastTrash = null;
   await refreshAll();
   if (!visible().some(n => n.id === id)) await pickNav("all");
-  await openNote(id);
+  await openNote(id, { newTab: lastTrashTabbed });
 }
 
 function changeZone(dir, wrap = false) {
@@ -2357,7 +2440,10 @@ function wire() {
     const status = e.target.closest(".status");
     const m = byId(Number(b.dataset.id));
     if (status && !m.trashed) statusMenu(status, m);
+    else if (mod(e)) tabs.open(m.id);
     else openNote(m.id); });
+  $("rows").addEventListener("mousedown", (e) => { if (e.button === 1 && e.target.closest(".row")) e.preventDefault(); });
+  $("rows").addEventListener("auxclick", (e) => { const b = e.target.closest(".row"); if (b && e.button === 1) { e.preventDefault(); tabs.open(Number(b.dataset.id)); } });
   $("rows").addEventListener("contextmenu", (e) => {
     const b = e.target.closest(".row");
     if (!b) return;
@@ -2366,16 +2452,19 @@ function wire() {
     const m = byId(id);
     if (!m) return;
     showMenu(b, [
+      { label: TABS.openNew, icon: icon("plus", 15), run: () => tabs.open(id) },
+      !tabs.ui.narrow() && { label: TABS.openSide, icon: icon("split", 15), run: () => tabs.openSide(id) },
+      { sep: true },
       ...noteItems(m),
       ...org.noteItems(id),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
       !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
       { sep: true },
-      { shortcut: "trash", label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (S.current !== id) await openNote(id); await toggleTrash(); } },
+      { shortcut: "trash", label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (tabs.model.list.length < 2 && S.current !== id) await openNote(id); await toggleTrash(id); } },
     ].filter(Boolean));
   });
-  $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
+  $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (!b) return; if (mod(e)) tabs.open(Number(b.dataset.open)); else openNote(Number(b.dataset.open)); });
 
   $("btn-new").onclick = newNote;
   $("btn-empty-new").onclick = newNote;
@@ -2399,7 +2488,7 @@ function wire() {
       { sep: true },
       { shortcut: "settings", label: tx("Settings…"), icon: icon("gear", 15), run: openSettings },
       m && { sep: true },
-      m && { shortcut: "trash", label: m.trashed ? tx("Restore from Trash") : tx("Move to Trash"), icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
+      m && { shortcut: "trash", label: m.trashed ? tx("Restore from Trash") : tx("Move to Trash"), icon: icon(m.trashed ? "restore" : "trash", 15), run: () => toggleTrash() },
     ].filter(Boolean), { align: "right" });
   };
   $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) { extHost?.leave(); setMode(b.dataset.mode); } });
@@ -2732,6 +2821,7 @@ function refreshLanguage() {
   if (P.open) { P.items = P.provider(P.q); renderPalette(); }
   if (settingsOpen()) renderSettings();
   if (S.mode !== "source") previewNow();
+  tabs.render();
   setState(S.dirty ? "Editing" : "Saved");
 }
 
@@ -2789,6 +2879,23 @@ async function boot() {
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
+  tabs = createTabActions({
+    openNote, byId, current: () => S.current, notes: () => S.notes, pane: document.querySelector(".pane"),
+    toast: (text) => toast(text, { kind: "info" }),
+    pickNote: (placeholder, exclude, run) => openPalette({
+      placeholder, ariaLabel: placeholder,
+      provider: (q) => noteChoices(q, exclude, run),
+    }),
+    host: {
+      byId, settings: () => settings.get(), mode: () => S.mode,
+      readBody: async (id) => (await api.read(id)).body,
+      preview: (el) => ({ set: renderMarkdownInto(el, "").set }),
+      meta: (m) => `<span class="meta-btn">${nbIcon(m.folder, 16)}<span>${esc(folderLabel(m.folder))}</span></span>`
+        + (m.status ? `<span class="meta-btn">${statusMark(m.status, 14)}<span>${STATUS_NAMES[m.status]}</span></span>` : "")
+        + m.tags.map((t) => `<span class="pill" style="--hue:${tagCss(t)}">${esc(t)}</span>`).join(""),
+      menu: (anchor, items) => showMenu(anchor, items),
+    },
+  });
   initExtensions();
   await ext.init();
   extHost.refresh();
@@ -2859,6 +2966,7 @@ async function boot() {
     if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
+    tabs.render();
     if (settingsOpen() && !PREF.sliding) renderSettings();
   });
   onLanguageChange(refreshLanguage);
@@ -2883,8 +2991,10 @@ async function boot() {
   document.activeElement?.blur?.();
 
   await refreshAll();
-  const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
-  if (pick) await openNote(pick.id); else showEmpty(true);
+  if (flags.select != null || flags.selftest) {
+    const pick = visible()[Number(flags.select ?? 0)];
+    if (pick) await openNote(pick.id); else showEmpty(true);
+  } else await openTabs(await api.vaultPath().catch(() => ""));
   if (flags.nav) await pickNav(flags.nav);
   await listenLinks(openSafeUrl);
   if (flags.palette) {
@@ -2927,6 +3037,7 @@ async function selftest() {
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
   await newNote();
+  await tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ });
   statsTest(check); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));
