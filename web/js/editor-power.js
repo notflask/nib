@@ -35,6 +35,8 @@ export const TEXT = i18nObject("editor-power", {
   upper: "Uppercase",
   lower: "Lowercase",
   title: "Title case",
+  above: "Add cursor above",
+  below: "Add cursor below",
   next: "Select next occurrence",
   all: "Select all occurrences",
   expand: "Expand selection",
@@ -301,8 +303,12 @@ const native = {
   up: commands.moveLineUp,
   down: commands.moveLineDown,
   remove: commands.deleteLine,
+  above: commands.addCursorAbove,
+  below: commands.addCursorBelow,
   next: selectNextOccurrence,
   all: (v) => {
+    // selectSelectionMatches only starts from a single selection
+    if (v.state.selection.ranges.length > 1) v.dispatch({ selection: v.state.selection.asSingle() });
     if (v.state.selection.main.empty) selectNextOccurrence(v);
     selectSelectionMatches(v);
   },
@@ -310,7 +316,7 @@ const native = {
   left: commands.cursorSubwordBackward,
   right: commands.cursorSubwordForward,
 };
-const defaults = { bold: "Mod+B", italic: "Mod+I", link: "Mod+K", quote: "Mod+'", next: "Mod+D", comment: "Mod+/" };
+const defaults = { bold: "Mod+B", italic: "Mod+I", link: "Mod+K", quote: "Mod+'", next: "Mod+D", all: "Mod+Shift+D", above: "Mod+Alt+Shift+ArrowUp", below: "Mod+Alt+Shift+ArrowDown", comment: "Mod+/" };
 const tables = ["format", "row", "dropRow", "col", "dropCol", "rise", "fall"];
 function run(view, id) {
   view.focus();
@@ -558,8 +564,9 @@ export const powerExtensions = [
     keymap.of([
       {
         key: "Tab",
-        run: (v) => (completionStatus(v.state) === "active" ? acceptCompletion(v) : editLines(v, "indent")),
-        shift: (v) => editLines(v, "outdent"),
+        // editLines works on the main selection: with several cursors CodeMirror's indent takes every line
+        run: (v) => (completionStatus(v.state) === "active" ? acceptCompletion(v) : v.state.selection.ranges.length === 1 && editLines(v, "indent")),
+        shift: (v) => v.state.selection.ranges.length === 1 && editLines(v, "outdent"),
       },
       { key: "Enter", run: acceptCompletion },
       {
