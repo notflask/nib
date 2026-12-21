@@ -16,6 +16,11 @@ pub fn excerpt(body: &str) -> String {
         }
         let t = line.trim().trim_start_matches(['#', '>', '-', '*', ' ']).trim();
         let t = t.trim_start_matches("[ ]").trim_start_matches("[x]").trim();
+        // a callout's `[!note]` marker is not text; its title is
+        let t = match t.strip_prefix("[!").and_then(|r| r.split_once(']')) {
+            Some((kind, rest)) if kind.chars().all(|c| c.is_ascii_alphabetic()) => rest.trim_start_matches(['+', '-']).trim(),
+            _ => t,
+        };
         if t.is_empty() || t.starts_with("```") {
             continue;
         }
@@ -87,5 +92,7 @@ mod tests {
         assert_eq!(excerpt("```nib-draw\n{\"ink\":1}\n```\nAfter\n"), "After");
         assert_eq!(excerpt(&"é".repeat(200)), "é".repeat(160));
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
+        assert_eq!(excerpt("> [!tip]- Read me\n> x"), "Read me");
+        assert_eq!(excerpt("> [!NOTE]\n> Body"), "Body");
     }
 }

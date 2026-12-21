@@ -74,6 +74,7 @@ export const DEFAULTS = Object.freeze({
   scrollPastEnd: true,     // extra space after the last line
   editorWidth: "full",     // full | readable
   previewWidth: 760,       // px, max width of rendered preview
+  previewProgress: true,   // task progress rings beside preview headings
   previewCodeNumbers: false, // line numbers in preview code blocks
   glass: 55,               // % see-through when transparency is on
   transparency: true,      // translucent window, macOS style
@@ -136,6 +137,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("editorWidth", (v) => ["full", "readable"].includes(v));
   if (Number.isFinite(input.previewWidth)) o.previewWidth = Math.round(clamp(input.previewWidth, RANGE.previewWidth) / 20) * 20;
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
+  pick("previewProgress", (v) => typeof v === "boolean");
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
   pick("seasonSnow", (v) => typeof v === "boolean");

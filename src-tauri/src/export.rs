@@ -51,11 +51,21 @@ fn degrade(body: &str) -> String {
         .collect();
     lines.join("\n")
 }
-fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
+/// `rendered`: the body as the webview renders it (web/js/md-html.js), with `nib-asset:NAME` where an image goes.
+/// Without it (nothing to render it) the body is converted here, plain Markdown only.
+fn page(title: &str, body: &str, assets: &BTreeMap<String, String>, rendered: Option<&str>) -> String {
     let title = escape(title);
     let mut out = format!(
         r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>{title}</title><style>body{{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}}img{{max-width:100%}}pre{{overflow:auto;background:#eee;padding:1em}}blockquote{{border-left:3px solid #ccc;padding-left:1em}}</style><h1>{title}</h1>"#
     );
+    if let Some(html) = rendered {
+        let mut html = html.to_owned();
+        for (name, data) in assets {
+            html = html.replace(&format!("nib-asset:{name}"), data);
+        }
+        out.push_str(&html);
+        return out;
+    }
     let body = degrade(body);
     let events = Parser::new_ext(
         &body,
@@ -93,7 +103,7 @@ pub fn copy_image(root: &Path, target: &Path, name: &str) -> io::Result<Vec<u8>>
     }
     Ok(bytes)
 }
-fn export_one(root: &Path, target: &Path, n: &Note, html: bool) -> io::Result<()> {
+fn export_one(root: &Path, target: &Path, n: &Note, html: bool, rendered: Option<&str>) -> io::Result<()> {
     let path = target.join(n.path.strip_prefix(root).map_err(io::Error::other)?);
     let mut assets = BTreeMap::new();
     for name in images::candidates(&n.body) {
@@ -119,7 +129,7 @@ fn export_one(root: &Path, target: &Path, n: &Note, html: bool) -> io::Result<()
         files::write(
             target,
             &path.with_extension("html"),
-            page(&n.title, &n.body, &assets).as_bytes(),
+            page(&n.title, &n.body, &assets, rendered).as_bytes(),
             true,
         )
     } else {
@@ -137,6 +147,7 @@ pub async fn export_notes(
     id: Option<usize>,
     folder: Option<String>,
     html: bool,
+    pages: Option<std::collections::HashMap<usize, String>>,
 ) -> Result<Option<String>, String> {
     let (root, notes) = crate::with(&app, |v| {
         Ok((
@@ -151,7 +162,7 @@ pub async fn export_notes(
                             .as_ref()
                             .is_none_or(|f| Path::new(&n.folder).starts_with(f))
                 })
-                .map(|(_, n)| n.clone())
+                .map(|(i, n)| (i, n.clone()))
                 .collect::<Vec<_>>(),
         ))
     })?;
@@ -168,8 +179,9 @@ pub async fn export_notes(
             .prefix("Nib-")
             .tempdir_in(&parent)?;
         let dst = destination(&root, temp.path())?;
-        for n in notes {
-            export_one(&root, &dst, &n, html)?
+        let pages = pages.unwrap_or_default();
+        for (i, n) in notes {
+            export_one(&root, &dst, &n, html, pages.get(&i).map(String::as_str))?
         }
         Ok(Some(temp.keep().display().to_string()))
     })
@@ -235,7 +247,7 @@ mod tests {
         let mut v = crate::Vault::load(&root).unwrap();
         let i = v.create_with_content("a/b", "Test", &body, None).unwrap();
         for html in [true, false] {
-            export_one(&root, dst.path(), &v.notes[i], html).unwrap();
+            export_one(&root, dst.path(), &v.notes[i], html, None).unwrap();
         }
         assert_eq!(images::load(dst.path(), &name).unwrap(), data);
         assert_eq!(
@@ -256,11 +268,18 @@ mod tests {
         assert_eq!(degrade("a ^x1\n^y\n![[N#H|z]] x^2\n```\nb ^no\n```"), "a\n\n↪ N#H x^2\n```\nb ^no\n```");
     }
     #[test]
+    fn rendered_pages_get_their_images() {
+        let assets = BTreeMap::from([("a.png".to_owned(), "data:image/png;base64,xx".to_owned())]);
+        let out = page("t", "ignored", &assets, Some("<img src=\"nib-asset:a.png\">"));
+        assert!(out.contains("<img src=\"data:image/png;base64,xx\">") && !out.contains("ignored"));
+    }
+    #[test]
     fn safe_html() {
         let out = page(
             "</title>&\"",
             "<script>alert(1)</script>\n\n[x](javascript:alert) ![x](https://evil)",
             &BTreeMap::new(),
+            None,
         );
         assert!(out.contains("&lt;/title&gt;&amp;&quot;"));
         assert!(
