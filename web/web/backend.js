@@ -291,6 +291,11 @@ const handlers = {
   account_set_enabled: () => null,
   account_change_password: () => fail("Change your password in the desktop app."),
   account_delete: () => fail("Delete your account in the desktop app."),
+  share_request: async ({ method, path, json, data }) => {
+    if (!/^\/v1\/shares(\/[A-Za-z0-9_-]{22}(\/expiry)?)?$/.test(path)) fail("unknown request");
+    const bytes = data ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) : null;
+    return acct.shareRequest(session.get()?.token, method, path, { json, bytes });
+  },
 };
 
 export async function invoke(cmd, args) {
