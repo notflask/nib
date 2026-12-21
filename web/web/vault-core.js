@@ -383,10 +383,23 @@ export function parseQuery(q) {
   return out;
 }
 
+// What search needs of a note, lowercased once and kept until the note changes: search runs on every keystroke.
+const folded = new WeakMap();
+function fold(n) {
+  let c = folded.get(n);
+  if (c?.body !== n.body || c.front !== n.front || c.title !== n.title || c.folder !== n.folder) {
+    folded.set(n, (c = {
+      body: n.body, front: n.front, title: n.title, folder: n.folder,
+      lbody: n.body.toLowerCase(), ltitle: n.title.toLowerCase(), book: n.folder.toLowerCase(),
+      status: status(n.front), tags: tags(n.front).map((t) => t.toLowerCase()),
+    }));
+  }
+  return c;
+}
+
 /** Ranges are UTF-16 offsets (what the editor and the result list use). */
-function ranges(hay, needle) {
+function ranges(hay, lower, needle) {
   // case-insensitive find of the first occurrence; lowercase may change the length, so search in the original
-  const lower = hay.toLowerCase();
   const i = lower.indexOf(needle);
   if (i < 0) return null;
   if (hay.length === lower.length) return [i, i + needle.length];
@@ -397,9 +410,7 @@ function ranges(hay, needle) {
 
 function evaluate(id, n, terms) {
   const h = { id, title: [], body: [], excerpt: null, score: 0 };
-  const book = n.folder.toLowerCase();
-  const st = status(n.front);
-  const ts = tags(n.front).map((t) => t.toLowerCase());
+  const { book, status: st, tags: ts, ltitle, lbody } = fold(n);
   for (const t of terms) {
     const v = t.value;
     let weight = 1, found;
@@ -407,8 +418,8 @@ function evaluate(id, n, terms) {
     else if (t.field === "status") found = STATUS_NAMES[st] === v || (st === 0 && v === "none") || (st === 2 && (v === "hold" || v === "on-hold")) || (st === 3 && v === "done") || String(parseInt(v, 10)) === String(st) && /^-?\d+$/.test(v);
     else if (t.field === "tag") found = ts.includes(v);
     else {
-      const title = t.field !== "body" ? ranges(n.title, v) : null;
-      const body = t.field !== "title" ? ranges(n.body, v) : null;
+      const title = t.field !== "body" ? ranges(n.title, ltitle, v) : null;
+      const body = t.field !== "title" ? ranges(n.body, lbody, v) : null;
       weight = title ? 9 : t.field === "any" && ts.some((x) => x.includes(v)) ? 3 : 1;
       if (!t.negative) {
         if (title) h.title.push(title);
