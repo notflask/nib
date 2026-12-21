@@ -52,4 +52,22 @@ export async function testLinks({editor, check, sleep, newNote, openWiki, S, go,
   document.querySelector("#menu")?.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true}));
   await openWiki(name + "#test-section");
   check("section link focuses heading", document.activeElement === document.querySelector("#preview h2"));
+  // block and section references
+  await newNote();
+  const own = S.current;
+  setMode("split");
+  type("## Kept\nA block ^st1\n\n## Other\nother text\n\n![[#Kept]]\n\n![[Nib missing note]]\n");
+  await sleep(700);
+  const embeds = [...document.querySelectorAll("#preview span.embed")];
+  check("embed shows only its section", embeds[0]?.textContent.includes("A block") && !embeds[0].textContent.includes("other text"));
+  check("embed of a missing note says so", !!embeds[1]?.querySelector(".embed-note"));
+  check("block id is hidden but findable", document.querySelector("#preview > p[data-block=st1]")?.textContent === "A block");
+  const mine = S.notes.find(n => n.id === own).title;
+  await openWiki(mine + "^st1");
+  check("block link focuses the block", S.current === own && document.activeElement?.dataset.block === "st1");
+  setMode("source");
+  type("## Other\n\n[[#Oth");
+  await sleep(420);
+  view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", {key:"Enter", bubbles:true, cancelable:true}));
+  check("heading completion", editor.getDoc() === "## Other\n\n[[#Other]]", editor.getDoc());
 }

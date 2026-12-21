@@ -31,13 +31,34 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
+/// For exported pages: no block ids, and an embed becomes a note of what it pointed at (see web/js/refs.js).
+fn degrade(body: &str) -> String {
+    static ID: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(^|[ \t]+)\^[A-Za-z0-9-]+[ \t]*(\r?)$").unwrap());
+    static EMBED: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"!\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]").unwrap());
+    let mut fenced = false;
+    let lines: Vec<String> = body
+        .split('\n')
+        .map(|line| {
+            if ["```", "~~~"].iter().any(|f| line.trim_start().starts_with(f)) {
+                fenced = !fenced;
+            } else if !fenced {
+                return EMBED.replace_all(&ID.replace(line, "$2"), "↪ $1").into_owned();
+            }
+            line.to_owned()
+        })
+        .collect();
+    lines.join("\n")
+}
 fn page(title: &str, body: &str, assets: &BTreeMap<String, String>) -> String {
     let title = escape(title);
     let mut out = format!(
         r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>{title}</title><style>body{{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}}img{{max-width:100%}}pre{{overflow:auto;background:#eee;padding:1em}}blockquote{{border-left:3px solid #ccc;padding-left:1em}}</style><h1>{title}</h1>"#
     );
+    let body = degrade(body);
     let events = Parser::new_ext(
-        body,
+        &body,
         Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
     )
     .map(|mut event| {
@@ -229,6 +250,10 @@ mod tests {
         assert_eq!(pdf_name("../a/b: c"), "-a-b- c.pdf");
         assert_eq!(pdf_name("  "), "Nib.pdf");
         assert_eq!(pdf_name("Аналіз 1"), "Аналіз 1.pdf");
+    }
+    #[test]
+    fn block_ids_and_embeds_degrade() {
+        assert_eq!(degrade("a ^x1\n^y\n![[N#H|z]] x^2\n```\nb ^no\n```"), "a\n\n↪ N#H x^2\n```\nb ^no\n```");
     }
     #[test]
     fn safe_html() {

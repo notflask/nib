@@ -201,6 +201,7 @@ const handlers = {
   replace_find: ({ options }) => replace.find(V(), options),
   replace_apply: async (args) => { const r = await replace.apply(V(), args); await V().flush(); syncSoon(1500); return r; },
   replace_undo: async () => { const r = replace.undo(V()); await V().flush(); syncSoon(1500); return r; },
+  note_body: ({ id }) => note(id).body,
   link_preview: ({ id }) => Array.from(note(id).body).slice(0, 1200).join(""),
   template_body: ({ body }) => core.templateBody(body),
   organization: ({ generation, update }) => {

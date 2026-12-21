@@ -222,7 +222,8 @@ export class Vault {
   backlinks(i) {
     const title = this.notes[i].title.toLowerCase();
     const out = [];
-    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => t.toLowerCase() === title)) out.push(j); });
+    const isTitle = (t) => this.findTitle(t) >= 0;
+    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => core.pointsTo(t, title, isTitle))) out.push(j); });
     return out;
   }
 
@@ -239,15 +240,17 @@ export class Vault {
     n.title = title;
     if (this.findTitle(old) >= 0 && this.findTitle(old) !== i) return true;   // another note still answers to the old title
     const failed = [];
+    const titles = new Set(this.notes.filter((x) => !x.trashed).map((x) => x.title.toLowerCase()));
+    const isTitle = (t) => titles.has(t.toLowerCase());
     this.notes.forEach((m, j) => {
       if (m.trashed) return;
       const text = this.readText(m.path);   // the current file, which sync may have changed
       if (text == null) return;
       const [front, body] = core.splitFront(text);
-      if (!core.wikilinks(body).some((t) => t.toLowerCase() === old.toLowerCase())) return;
+      if (!core.wikilinks(body).some((t) => core.pointsTo(t, old.toLowerCase(), isTitle))) return;
       Object.assign(m, { front, body, revision: text });
       try {
-        const rewritten = core.rewriteLinks(m.body, old, title);
+        const rewritten = core.rewriteLinks(m.body, old, title, isTitle);
         if (rewritten == null) fail("too large");
         this.writeBody(j, rewritten);
       } catch (e) { failed.push(`${m.path} (${e.message})`); }

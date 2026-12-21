@@ -23,6 +23,8 @@ import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js"
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
+import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
@@ -689,6 +691,7 @@ async function refreshAll() {
   }
   renderNav();
   renderChrome();
+  if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -743,7 +746,7 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   plg.emit("note-opened", { id });
   reveal(document.querySelector(`.row[data-id="${id}"]`));
   $("scroller").scrollTop = 0;
-  jump(editor, S, setMode, fragment);
+  jump(editor, S, setMode, fragment, preview.settled);
   extHost?.refresh();
 }
 
@@ -903,10 +906,17 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+const loadNote = createNoteLoader(S, () => editor.getDoc());
+const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
+// what previews need to resolve links and fill embeds
+const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
+const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
+
 async function openWiki(target) {
-  const [title, fragment] = target.split("#");
+  const ref = parseRef(target, noteExists(S));
+  const fragment = ref.block ? "^" + ref.block : ref.heading;
   await flush();
-  const id = await api.resolveLink(title.trim() || byId(S.current).title, S.current);
+  const id = await api.resolveLink(ref.name || byId(S.current).title, S.current);
   S.query = ""; $("filter").value = "";
   await refreshAll();
   const m = byId(id);
@@ -2743,7 +2753,7 @@ function initExtensions() {
 
 /** Markdown -> a host element with the app's renderer (code, math, diagrams, images). Used by Presentations. */
 function renderMarkdownInto(el, md, opts = {}) {
-  const p = createPreview(el, { onOpenWiki: () => {}, onOpenUrl: () => {}, hasNote: () => true, staticView: true, ...opts });
+  const p = createPreview(el, { onOpenWiki: () => {}, onOpenUrl: () => {}, staticView: true, ...previewRefs, hasNote: () => true, ...opts });
   return { set: (text) => p.set(text, true), find: p.find };
 }
 
@@ -2846,19 +2856,20 @@ async function boot() {
   preview = createPreview($("preview"), {
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    hasNote: (t) => S.titleLower.has(t.split("#")[0].trim().toLowerCase()),
+    ...previewRefs,
     fetchGithubSnippet: api.fetchGithubSnippet,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
+  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
   initExtensions();
   setSlashHost({ openTemplates });
   await ext.init();
