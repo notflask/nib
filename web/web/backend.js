@@ -56,10 +56,13 @@ export async function driveVaults() {
 export async function openVault(name) {
   if (!B.names.includes(name)) { B.names.push(name); await meta.set("vaults", B.names); }
   await meta.set("active", name);
-  B.vault = await Vault.open(name, new IdbStore(name));
   const email = B.google?.email || "";
-  B.base = (await meta.get(`base\0${name}\0${email}`)) || {};
-  return B.vault;
+  // read the sync state before the files, so it is never newer than they are; then swap both at once
+  const base = (await meta.get(`base\0${name}\0${email}`)) || {};
+  const vault = await Vault.open(name, new IdbStore(name));
+  B.vault = vault;
+  B.base = base;
+  return vault;
 }
 
 export const currentVault = () => B.vault;
@@ -85,12 +88,13 @@ export async function syncNow() {
   if (B.syncing) { B.again = true; return; }
   B.syncing = true;
   B.status = { ...B.status, state: "syncing", lastError: "" };
-  const name = B.vault.name;
+  // the user may switch vaults or accounts while this pass runs: it stays with what it started with
+  const vault = B.vault, base = B.base, auth = B.auth, email = B.google.email || "";
   try {
-    const drive = await new Drive(B.auth).open(name);
-    const rep = await runCycle(new LocalFiles(B.vault), drive, B.base);
-    await B.vault.flush();
-    await meta.set(`base\0${name}\0${B.google.email || ""}`, B.base);
+    const drive = await new Drive(auth).open(vault.name);
+    const rep = await runCycle(new LocalFiles(vault), drive, base);
+    await vault.flush();   // throws when the device cannot store the files: then the state is not saved either
+    await meta.set(`base\0${vault.name}\0${email}`, base);
     B.status = { state: rep.errors.length ? "error" : "idle", lastSync: Date.now(), lastError: rep.errors[0] || "", uploaded: rep.uploaded, downloaded: rep.downloaded, conflicts: rep.conflicts, deleted: rep.deleted, warning: rep.warning };
     if (rep.downloaded || rep.conflicts || rep.deleted) emit("vault-changed", null);
   } catch (e) {
@@ -164,7 +168,15 @@ const handlers = {
       mentions: core.mentions(V().notes, id),
     };
   },
-  write: ({ id, body }) => { note(id); if (V().notes[id].body !== body) V().writeBody(id, body); syncSoon(); return metaOf(id); },
+  write: async ({ id, body }) => {
+    const v = V();
+    note(id);
+    if (v.notes[id].body !== body) v.writeBody(id, body);
+    const saved = metaOf(id);
+    syncSoon();
+    await v.flush();   // "Saved" only once it is on the device
+    return saved;
+  },
   create: ({ folder, title }) => { const i = title != null ? V().create(folder, title) : V().create(folder); syncSoon(1500); return i; },
   rename: ({ id, title }) => { note(id); if (!V().rename(id, title)) fail("name unavailable"); syncSoon(1500); return metaOf(id); },
   set_status: ({ id, status }) => { note(id); V().setStatus(id, status); syncSoon(1500); return metaOf(id); },

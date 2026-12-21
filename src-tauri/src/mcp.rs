@@ -1455,8 +1455,13 @@ mod tests {
         let listener = listen(&mut s).unwrap();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0; 1024];
-            assert!(stream.read(&mut buf).unwrap() > 0);
+            // Take the whole request first: closing a socket with unread input resets the connection.
+            let (mut request, mut buf) = (Vec::new(), [0; 1024]);
+            while !request.ends_with(b"\r\n\r\n{}") {
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
             stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
             let _ = stream.write_all(&vec![b'x'; 8 * 1024 * 1024]);
         });

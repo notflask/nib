@@ -97,6 +97,13 @@ export class LocalFiles {
     return out;
   }
 
+  /** md5 of the file as it is now, undefined when there is none. */
+  async hash(path) {
+    if (path.startsWith(".attachments/")) { const b = await this.v.store.getBin(path); return b ? md5(b) : undefined; }
+    const t = this.v.readText(path);
+    return t == null ? undefined : md5(t);
+  }
+
   async read(path) {
     if (path.startsWith(".attachments/")) { const b = await this.v.store.getBin(path); if (!b) throw new Error("file is gone"); return b; }
     const t = this.v.readText(path);
@@ -159,6 +166,11 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
         case "download": {
           const data = await remote.download(a.file.id);
           if (md5(data) !== a.file.md5) throw new Error("download was corrupted");
+          // edited while we were busy: leave it, the next pass sees both sides changed and keeps both
+          if ((await local.hash(a.path)) !== here[a.path]) {
+            if (here[a.path] === undefined) throw new Error("a file appeared here while syncing; it was not overwritten");
+            break;
+          }
           await local.write(a.path, data);
           base[a.path] = { md5: a.file.md5, id: a.file.id };
           rep.downloaded++;
@@ -187,6 +199,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
         }
         case "deleteLocal":
           if (brake) break;
+          if ((await local.hash(a.path)) !== here[a.path]) break;   // edited meanwhile: the next pass uploads it
           await local.discard(a.path, nowMs);
           delete base[a.path];
           rep.deleted++;
