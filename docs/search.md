@@ -1,6 +1,6 @@
 # Search
 
-Search runs inside the selected sidebar scope. Use Cmd/Ctrl+Shift+F to search all live notes.
+Search runs inside the selected sidebar scope. To search and replace in all notes, see the last section.
 Combine words with spaces to require every word. Double quotes keep a phrase together.
 Prefix a word, phrase or filter with `-` to exclude it.
 
@@ -30,3 +30,18 @@ lookup, ranking and excerpt generation on a warm index. It excludes loading, IPC
 the 80 ms typing debounce and rendering. More frequent terms and longer or more
 diverse bodies can take longer. IPC scales with hit count. The list initially draws
 50 rows and appends batches while scrolling.
+
+## Search and replace in all notes
+
+Cmd/Ctrl+Shift+F (or the palette) opens a panel over the note list. Selected text in the editor becomes the query.
+Matches are grouped by note; clicking one opens the note with the match selected. Toggles: match case, whole word,
+regular expression. Filters: notebook (with sub-notebooks) and tag. The trash is never searched.
+
+Replace all shows what each match becomes, lets you exclude notes or single matches, asks once more, and can be
+undone as a whole with "Undo replace" (until the app closes or another replace runs). Only note text is replaced;
+titles are searched but not renamed, front matter is untouched. A note that changed after the search, or changed
+since the replace for undo, is left alone and named in the panel.
+
+In regular expression mode matching is per line for `^` and `$`, and the replacement accepts `$1`, `$<name>`,
+`${name}`, `$&`, `$$`, `\n`, `\t`. The desktop app uses Rust's linear-time engine (no look-around or
+backreferences). The web version uses the browser's engine in a worker that is stopped after 6 seconds.
