@@ -55,6 +55,7 @@ const opts = {
 };
 
 if (watch) {
+  await buildShare();
   const ctx = await context(opts);
   await ctx.watch();
   // keep static files fresh too
@@ -64,7 +65,29 @@ if (watch) {
   await new Promise(() => {});
 } else {
   await build(opts);
+  await buildShare();
   if (web) await finishWeb();
+}
+
+/**
+ * The reading page of shared notes (web/share). web/dist-share is what the server serves under /s/ (NIB_SHARE_WEB);
+ * the app gets a copy of its stylesheet and fonts for the preview in the share dialog.
+ */
+async function buildShare() {
+  const to = "web/dist-share";
+  rmSync(to, { recursive: true, force: true });
+  await build({
+    entryPoints: { reader: "web/share/reader.js" },
+    define: { __WEB__: "true" }, bundle: true, outdir: to, format: "esm", splitting: true, target: "safari15", minify: !watch,
+    chunkNames: "[name]-[hash]", assetNames: "[name]-[hash]", loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" }, logLevel: "warning",
+  });
+  const woff2Only = { name: "katex-woff2-only", setup(b) { b.onLoad({ filter: /katex(\.min)?\.css$/ }, (a) => ({ loader: "css", contents: readFileSync(a.path, "utf8").replace(/,url\([^)]*\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "") })); } };
+  await build({ plugins: [woff2Only], entryPoints: { reader: "web/share/reader.css" }, bundle: true, outdir: to, minify: !watch, assetNames: "[name]-[hash]",
+    loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" }, logLevel: "warning" });
+  cpSync("web/share/index.html", to + "/index.html");
+  const { readdirSync } = await import("node:fs");
+  mkdirSync(OUT + "/share-page", { recursive: true });
+  for (const f of readdirSync(to)) if (/\.(css|ttf|woff2?)$/.test(f)) cpSync(`${to}/${f}`, `${OUT}/share-page/${f}`);
 }
 
 /** index.html with the PWA tags, the manifest, the icons and a service worker that keeps the app available offline. */
@@ -109,7 +132,7 @@ async function finishWeb() {
   for (const f of list("web/web/icons")) if (!f.endsWith("-square.svg")) cpSync("web/web/icons/" + f, OUT + "/" + f);
   // Everything the app needs offline, except the Typst compiler (55 MB, only for Typst blocks): it is cached when first used.
   const shell = ["/", "/index.html", "/manifest.webmanifest"];
-  const walk = (dir) => { for (const f of list(dir)) { const p = dir + "/" + f; if (stat(p).isDirectory()) walk(p); else if (stat(p).size < 3 * 1024 * 1024 && !/\.(map|ico)$/.test(f) && f !== "sw.js" && f !== "index.html" && f !== "manifest.webmanifest") shell.push(p.slice(OUT.length)); } };
+  const walk = (dir) => { for (const f of list(dir)) { const p = dir + "/" + f; if (stat(p).isDirectory()) walk(p); else if (!p.includes("/share-page/") && stat(p).size < 3 * 1024 * 1024 && !/\.(map|ico)$/.test(f) && f !== "sw.js" && f !== "index.html" && f !== "manifest.webmanifest") shell.push(p.slice(OUT.length)); } };
   walk(OUT);
   const sw = read("web/web/sw.template.js", "utf8").replace("__VERSION__", appVersion + "-" + Date.now().toString(36)).replace("__SHELL__", JSON.stringify(shell));
   write(OUT + "/sw.js", sw);

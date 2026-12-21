@@ -29,6 +29,8 @@ import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
+import { openShare, sharesPage, TEXT as SHARE } from "./share-ui.js";
+import { keys as shareKeys } from "./share-api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createTabActions } from "./tabs-actions.js";
@@ -603,7 +605,8 @@ async function moveTo(folder, noteId = S.current) {
   const m = byId(noteId);
   if (!m) return;
   await flush();
-  try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); toast(tx("Could not move the note"), { kind: "error" }); return; }
+  const from = m.linkId;
+  try { const moved = await api.moveNote(m.id, folder); upsert(moved); shareKeys.moved(await api.vaultPath(), from, moved.linkId); } catch (e) { setState(String(e)); toast(tx("Could not move the note"), { kind: "error" }); return; }
   await refreshAll();
   if (S.current === m.id) renderMeta(byId(m.id));
   toast(tx("Moved to {where}", { where: folder ? folder.split("/").pop() : tx("All Notes") }), { icon: "folder" });
@@ -953,8 +956,11 @@ async function commitTitle() {
   if (v === m.title) return;
   if (!v) { $("title").value = m.title; return; }
   await flush();
+  const from = m.linkId;
   try {
-    upsert(await api.rename(m.id, v));
+    const renamed = await api.rename(m.id, v);
+    upsert(renamed);
+    shareKeys.moved(await api.vaultPath(), from, renamed.linkId);
   } catch {
     $("title").value = m.title;
     setState("Name unavailable");
@@ -967,6 +973,19 @@ async function commitTitle() {
   renderMeta(o.meta);
   renderBacklinks(o);
 }
+
+// ── Share as web page ─────────────────────────────────────
+function openAccountPage() {
+  if (settingsOpen()) setCat("sync");
+  else { PREF.cat = "sync"; openSettings(); }
+}
+async function shareNote(id) {
+  await flush();
+  if (S.dirty) return;
+  const o = await api.read(id);
+  await openShare({ note: { id: o.meta.linkId, title: o.meta.title, body: o.body }, vault: await api.vaultPath(), openAccount: openAccountPage, exists: noteExists(S) });
+}
+const shareItem = (m) => m && !m.trashed && { id: "share-web", title: SHARE.menu, label: SHARE.menu, icon: icon("globe", 15), run: () => shareNote(m.id) };
 
 async function toggleTrash(noteId = S.current) {
   const m = noteId != null ? byId(noteId) : null;
@@ -1219,6 +1238,7 @@ function paletteItems(q, notesOnly = false) {
     ...telescope.extraCommands(),
     { id: "new", title: tx("New note"), keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
+    shareItem(cur) && { ...shareItem(cur), icon: "globe" },
     ...org.commands(openNotebookPicker),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
@@ -1638,6 +1658,7 @@ const CATS = [
   { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder", desktop: true },
   { id: "vaults", get label() { return VAULTS.title; }, icon: "folder" },
   { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
+  { id: "shares", get label() { return SHARE.list; }, icon: "globe" },
   { id: "agents", label: N("Agents"), icon: "bot", desktop: true },
   { id: "plugins", label: N("Plugins"), icon: "puzzle" },
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
@@ -1646,7 +1667,7 @@ const CATS = [
 // Related pages share one sidebar entry and switch through tabs at the top of the page.
 const GROUPS = [
   { id: "look", label: N("Appearance"), icon: "palette", cats: ["appearance", "themes", "fonts", "editor", "preview"] },
-  { id: "data", label: N("Vaults & Sync"), icon: "cloud", cats: ["vaults", "sync", "files", "backup"] },
+  { id: "data", label: N("Vaults & Sync"), icon: "cloud", cats: ["vaults", "sync", "shares", "files", "backup"] },
 ];
 const groupOf = (cat) => GROUPS.find((g) => g.cats.includes(cat));
 const lastInGroup = (g) => { try { const m = JSON.parse(localStorage.getItem("pref.group.v1") || "{}"); return g.cats.includes(m[g.id]) ? m[g.id] : g.cats[0]; } catch { return g.cats[0]; } };
@@ -1941,6 +1962,7 @@ function renderSettings({ animate = false } = {}) {
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
   if (!q && PREF.cat === "sync") syncPage(body);
+  if (!q && PREF.cat === "shares") sharesPage(body, { openAccount: openAccountPage });
   if (!q && PREF.cat === "vaults") vaultsPage(body, { ask: askText, pick: pickVault, switched: (p) => { closeSettings(); flush().then(() => afterVaultSwitch(p)); } });
   if (!q && PREF.cat === "about") updatesPage(body);
   body.classList.remove("enter");
@@ -2535,6 +2557,7 @@ function wire() {
       !tabs.ui.narrow() && { label: TABS.openSide, icon: icon("split", 15), run: () => tabs.openSide(id) },
       { sep: true },
       ...noteItems(m),
+      shareItem(m),
       ...org.noteItems(id),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
@@ -2561,6 +2584,7 @@ function wire() {
     showMenu($("btn-more"), [
       { shortcut: "palette", label: tx("Command palette"), icon: icon("search", 15), run: () => openPalette() },
       ...noteItems(m),
+      shareItem(m),
       m && !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
       m && !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
       m && m.folder && { label: tx("Change notebook icon…"), icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
