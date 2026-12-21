@@ -31,7 +31,9 @@
 .preview code { font-family: var(--font-mono); font-size: 0.85em; background: var(--sunken); color: var(--syntax-code); padding: 1px 5px; border-radius: var(--r-xs); box-shadow: 0 0 0 1px var(--hairline); }
 .preview pre.pv-code { margin: 1em 0; padding: var(--s4); background: var(--sunken); border-radius: var(--r-md); overflow-x: auto; }
 .preview pre.pv-code code { background: none; box-shadow: none; padding: 0; font-size: 0.88em; line-height: 1.6; color: var(--code-fg); white-space: pre; }
-.preview table { border-collapse: collapse; margin: 1em 0; font-size: 0.94em; }
+/* A wide table scrolls sideways instead of squeezing its words into columns of single letters. */
+.preview table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 1em 0; font-size: 0.94em; }
+.preview :is(th, td) { overflow-wrap: normal; }
 .preview th, .preview td { padding: 6px 12px; text-align: left; border-bottom: 1px solid var(--hairline); }
 .preview th { font-weight: var(--fw-semibold); color: var(--ink-soft); border-bottom-color: var(--hairline-strong); }
 .preview img { max-width: 100%; border-radius: var(--r-md); }
@@ -46,6 +48,12 @@
 .column[data-mode="split"] .editor-host .cm-editor { height: 100%; }
 .column[data-mode="split"] .backlinks { display: none; }
 .column[data-mode="split"] .preview { padding-bottom: 40vh; }
+
+/* A narrow pane (small window, phone) stacks the two halves instead of cutting each to a few letters. */
+@container pane (max-width: 600px) {
+  .column[data-mode="split"] .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+  .column[data-mode="split"] .preview { padding-left: 0; border-left: 0; border-top: 1px solid var(--hairline); }
+}
 
 /* Preview width + code block line numbers ------------------------ */
 .column[data-mode="preview"] .preview,

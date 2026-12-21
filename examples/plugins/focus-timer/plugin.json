@@ -1,0 +1,79 @@
+{
+  "id": "focus-timer",
+  "name": "Focus Timer",
+  "version": "1.0.0",
+  "description": "Pomodoro timer with breaks and today's focus minutes (DE/EN).",
+  "author": "note-app",
+  "apiVersion": 1,
+  "main": "main.js",
+  "permissions": [
+    "ui",
+    "storage"
+  ],
+  "settings": [
+    {
+      "key": "focusMinutes",
+      "type": "number",
+      "label": "Focus minutes",
+      "default": 25
+    },
+    {
+      "key": "breakMinutes",
+      "type": "number",
+      "label": "Break minutes",
+      "default": 5
+    },
+    {
+      "key": "longBreakMinutes",
+      "type": "number",
+      "label": "Long break (every 4th) minutes",
+      "default": 15
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": "Language / Sprache",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "Auto"
+        ],
+        [
+          "en",
+          "English"
+        ],
+        [
+          "de",
+          "Deutsch"
+        ]
+      ]
+    }
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "focus",
+        "title": "Timer: Start focus"
+      },
+      {
+        "id": "break",
+        "title": "Timer: Start break"
+      },
+      {
+        "id": "stop",
+        "title": "Timer: Stop"
+      },
+      {
+        "id": "status",
+        "title": "Timer: Time left"
+      }
+    ],
+    "sidebarSections": [
+      {
+        "id": "focus-timer-panel",
+        "title": "Focus Timer"
+      }
+    ]
+  }
+}
