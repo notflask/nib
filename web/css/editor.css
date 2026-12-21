@@ -2,7 +2,7 @@
 .editor-host { min-height: 320px; }
 .cm-editor { background: transparent; user-select: text; -webkit-user-select: text; }
 .cm-editor.cm-focused { outline: none; }
-.cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
+.editor-host .cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
 .cm-editor .cm-content { padding: 0 var(--s4) !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
 .cm-editor .cm-line { padding: 0 !important; }
 .cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
@@ -160,6 +160,32 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
   opacity: 1 !important;
 }
 
+/* Several cursors (editor-cursors.js draws them; the stock layers are hidden meanwhile) */
+.cm-editor[data-multi] :is(.cm-cursorLayer, .cm-selectionLayer) { display: none !important; }
+.cm-editor :is(.nib-carets, .nib-sels) { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.cm-editor .nib-carets { z-index: 150; }
+.cm-editor .nib-sels { z-index: -2; }
+.cm-editor:not(.cm-focused) .nib-carets { display: none; }
+.cm-editor :is(.nib-caret, .nib-sel) { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cm-editor .nib-sel { background: var(--selection, var(--accent-soft)); border-radius: 2px; }
+.cm-editor .nib-caret { width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; box-sizing: border-box; }
+[data-cursor="block"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; border-radius: 1.5px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+[data-cursor="underline"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; background: none; border-radius: 0; border-bottom: 2px solid var(--accent); }
+.cm-editor[data-fat] .nib-caret { width: var(--w); margin-left: 0; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+[data-smooth="on"] .cm-editor[data-fat] .nib-caret { box-shadow: 0 0 10px -2px var(--accent); }
+/* one blink for the whole layer: every cursor is in step, and only one thing animates however many there are */
+.cm-editor .nib-carets { animation: nib-blink-a 1.2s step-end infinite; }
+.cm-editor[data-kick="b"] .nib-carets { animation-name: nib-blink-b; }
+@keyframes nib-blink-a { 50% { opacity: 0; } }
+@keyframes nib-blink-b { 50% { opacity: 0; } }
+[data-smooth="on"] .cm-editor .nib-carets { animation: cur-a 1.1s ease-in-out infinite; }
+[data-smooth="on"] .cm-editor[data-kick="b"] .nib-carets { animation-name: cur-b; }
+[data-smooth="on"] .cm-editor .nib-caret { transition: transform 95ms ease-out, width 95ms ease-out, height 95ms ease-out; }
+[data-smooth="on"] .cm-editor .nib-sel { transition: transform 95ms ease-out, width 95ms ease-out, height 95ms ease-out; }
+[data-smooth="on"] .cm-editor .nib-many .nib-sel { transition: transform 95ms ease-out; }
+[data-smooth="on"] .cm-editor .nib-snap :is(.nib-caret, .nib-sel) { transition: none; }
+[data-cursor-blink="off"] .cm-editor .nib-carets { animation: none !important; }
+
 /* Scroll past end: extra bottom room so the last line can reach screen middle */
 [data-scroll-past-end="on"] .column[data-mode="source"] { padding-bottom: 50vh; }
 [data-scroll-past-end="off"] .column[data-mode="source"] { padding-bottom: var(--s8); }
@@ -174,7 +200,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .cm-editor .cm-activeLine { box-shadow: none; background: var(--hover); }
 
 @media (prefers-reduced-motion: reduce) {
-  .cm-editor :is(.cm-cursorLayer, .cm-cursor, .cm-fat-cursor, .cm-selectionBackground) {
+  .cm-editor :is(.cm-cursorLayer, .cm-cursor, .cm-fat-cursor, .cm-selectionBackground, .nib-carets, .nib-caret, .nib-sel) {
     animation: none !important;
     transition: none !important;
   }
@@ -182,3 +208,12 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 
 /* Formula delimiters in the source editor */
 .cm-math-delim { color: var(--accent); font-weight: var(--fw-semibold); }
+
+/* completion lists (slash menu): the Markdown shortcut sits on the right, rows are tall enough to tap.
+   The tooltip hangs off <body> and CodeMirror's own theme sets a height: the doubled classes outrank it. */
+.cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul { min-width: 260px; max-height: 300px; }
+.cm-tooltip.cm-tooltip-autocomplete .cm-completionDetail { margin-left: auto; padding-left: var(--s4); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-style: normal; font-size: var(--fs-micro); color: var(--ink-faint); }
+@media (pointer: coarse) {
+  .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul { max-height: min(44vh, 320px); }
+  .cm-tooltip.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-autocomplete > ul > li { height: 44px; flex-shrink: 0; }
+}

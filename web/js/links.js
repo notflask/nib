@@ -5,6 +5,8 @@ import { hoverTooltip, EditorView, tooltips } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { api } from "./api.js";
 import { createPreview } from "./preview.js";
+import { refCard, refCompletion, noteExists } from "./refs-ui.js";
+import { parseRef, refContext, slug, uniqueSlugs } from "./refs.js";
 import { i18nObject, f, t, tx, txn } from "./i18n.js";
 
 export const TEXT = i18nObject("links", {
@@ -35,10 +37,10 @@ async function candidate(id) {
   return dom;
 }
 
-export function linkExtensions(S, refresh, setState, extraComplete = []) {
+export function linkExtensions(S, refresh, setState, extraComplete = [], refs = null) {
   async function complete(ctx) {
     const m = ctx.matchBefore(/\[\[[^\[\]\n|#]*$/);
-    if (!m) return null;
+    if (!m || refContext(m.text.slice(2), noteExists(S))) return null;   // past `#` or `^`: refs-ui completes
     const query = m.text.slice(2).trim();
     const lower = query.toLowerCase();
     // Bound each slice, cancel stale queries and keep only the best visible candidates.
@@ -83,7 +85,7 @@ export function linkExtensions(S, refresh, setState, extraComplete = []) {
   }
   return [
     tooltips({parent: document.body}),
-    autocompletion({ override: [complete, ...extraComplete], icons: false, interactionDelay: 0, activateOnTypingDelay: 90 }),
+    autocompletion({ override: [complete, refCompletion(S, setState), ...extraComplete], icons: false, interactionDelay: 0, activateOnTypingDelay: 90 }),
     hoverTooltip((view, pos) => {
       const line = view.state.doc.lineAt(pos);
       for (const m of line.text.matchAll(/\[\[([^\]]+)\]\]|\[[^\]]*\]\(([^)]+)\)|https?:\/\/[^\s>]+/g)) {
@@ -93,6 +95,14 @@ export function linkExtensions(S, refresh, setState, extraComplete = []) {
           const dom = document.createElement("div");
           dom.className = "link-tip";
           dom.textContent = (m[1]?.split("|")[0] || m[2] || m[0]) + " · " + t("links.open", { mod: MOD });
+          if (m[1] && refs) {
+            const hint = dom.textContent;
+            refCard(m[1].split("|")[0].trim(), { S, ...refs }).then((card) => {
+              const foot = Object.assign(document.createElement("small"), { textContent: hint });
+              dom.textContent = "";
+              dom.append(card, foot);
+            });
+          }
           return {dom};
         }};
       }
@@ -102,21 +112,23 @@ export function linkExtensions(S, refresh, setState, extraComplete = []) {
 }
 
 const headings = "h1,h2,h3,h4,h5,h6";
-const slug = text => text.trim().toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, "").replace(/\s+/g, "-") || "section";
 function sections(root) {
-  const used = new Set();
-  return [...root.querySelectorAll(headings)].map(node => {
-    const base = slug(node.textContent);
-    let name = base, i = 1;
-    while (used.has(name) || /^l\d+(?:-l\d+)?$/i.test(name)) name = base + "-" + i++;
-    used.add(name);
-    return { node, name };
-  });
+  // headings of embeds are not headings (embeds.js), so only this note's count
+  const nodes = [...root.querySelectorAll(headings)];
+  const names = uniqueSlugs(nodes.map(node => node.textContent));
+  return nodes.map((node, i) => ({ node, name: names[i] }));
 }
 
-export function jump(editor, S, setMode, fragment) {
+export function jump(editor, S, setMode, fragment, settled) {
   if (!fragment) return;
   const view = editor.view, doc = view.state.doc;
+  // embeds above the target arrive later and push it down: scroll to it again once they are in
+  function show(node) {
+    if (!node) return;
+    node.focus({preventScroll: true});
+    reveal(node, "center");
+    settled?.().then(() => { if (document.activeElement === node) reveal(node, "center"); });
+  }
   const range = /^L(\d+)(?:-L?(\d+))?$/i.exec(fragment);
   let anchor, head;
   if (range) {
@@ -124,11 +136,18 @@ export function jump(editor, S, setMode, fragment) {
     const line = n => doc.line(Math.max(1, Math.min(doc.lines, Number(n))));
     anchor = line(range[1]).from;
     head = line(range[2] || range[1]).to;
+  } else if (fragment.startsWith("^")) {
+    if (S.mode === "source") setMode("split");
+    const block = [...document.getElementById("preview").querySelectorAll("[data-block]")]
+      .find(el => el.dataset.block === fragment.slice(1) && !el.closest(".embed-body"));
+    if (!block) return;
+    block.tabIndex = -1;
+    show(block);
+    return;
   } else {
     if (S.mode === "source") setMode("split");
     const section = sections(document.getElementById("preview")).find(h => h.name === slug(fragment));
-    section?.node.focus({preventScroll: true});
-    reveal(section?.node, "center");
+    show(section?.node);
     return;
   }
   view.dispatch({selection: {anchor, head}, effects: EditorView.scrollIntoView(anchor, {y:"center"})});

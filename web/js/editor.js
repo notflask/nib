@@ -2,20 +2,22 @@ import { revealRect } from "./smooth-scroll.js";
 import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
+import { multiCursors } from "./editor-cursors.js";
 import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
-import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder } from "@codemirror/view";
+import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
-import { markdown, markdownKeymap, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { modKey } from "./platform.js";
 import { mathHighlight } from "./math-highlight.js";
+import { mathSnippets } from "./math-snippets.js";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { GFM } from "@lezer/markdown";
 import { highlightTree, tags as t } from "@lezer/highlight";
@@ -192,6 +194,21 @@ const sourceStyle = HighlightStyle.define([
   { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: "var(--syntax-marker)" },
 ]);
 
+// Pasting a list onto an empty list item replaces its marker instead of doubling it ("- - a").
+function pasteList(e, view) {
+  const text = e.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n").replace(/\n$/, "") || "";
+  const { main, ranges } = view.state.selection, line = view.state.doc.lineAt(main.head);
+  const bare = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?$/.exec(line.text);
+  if (!bare || !main.empty || ranges.length !== 1 || main.head !== line.to || !/^(?:[-*+]|\d+[.)])\s/.test(text)) return false;
+  for (let n = syntaxTree(view.state).resolve(line.from, 1); n; n = n.parent) if (n.name === "FencedCode") return false;
+  e.preventDefault();
+  const insert = text.split("\n").map((l) => bare[1] + l).join("\n");
+  view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length }, userEvent: "input.paste", scrollIntoView: true });
+  return true;
+}
+
+const CARET_ROOM = 48;   // pixels kept free above and below the caret line while typing
+
 // ── Public API ────────────────────────────────────────────
 export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = autocompletion({ override: [powerComplete], icons: false, interactionDelay: 0, activateOnTypingDelay: 60 }), onVimMode, onTemplates, settings }) {
   const imageSlot = new Compartment();
@@ -221,7 +238,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     return open;
   };
   const fenceInput = EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== "`" || from !== to) return false;
+    if (text !== "`" || from !== to || view.state.selection.ranges.length > 1) return false;
     const { state } = view, line = state.doc.lineAt(from);
     if (state.doc.sliceString(line.from, from).trim() !== "``" || state.doc.sliceString(from, line.to).trim() !== "" || insideFence(state, line)) return false;
     const indent = /^\s*/.exec(line.text)[0];
@@ -234,7 +251,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   });
   const fenceEnter = keymap.of([{ key: "Enter", run: (view) => {
     const { state } = view, sel = state.selection.main;
-    if (!sel.empty) return false;
+    if (!sel.empty || state.selection.ranges.length > 1) return false;
     const line = state.doc.lineAt(sel.head);
     if (sel.head !== line.to || !/^\s*`{3}[\w+#.-]*$/.test(line.text) || line.number + 2 > state.doc.lines) return false;
     const mid = state.doc.line(line.number + 1), close = state.doc.line(line.number + 2);
@@ -250,7 +267,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     return (state.doc.sliceString(line.from, pos).match(/`/g) || []).length % 2 === 1;   // inside inline code
   };
   const mathInput = EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== "$") return false;
+    if (text !== "$" || view.state.selection.ranges.length > 1) return false;
     const { state } = view;
     if (mathSkip(state, from)) return false;
     const at = (i) => (i < 0 || i >= state.doc.length ? "" : state.doc.sliceString(i, i + 1));
@@ -261,7 +278,9 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     }
     if (prev === "\\") return false;
     if (prev === "$" && next === "$") {
-      if (/[$\p{L}\p{N}]/u.test(at(from - 2))) {   // $$|$$, or a formula that ends here ($$a$|$): step over the closing sign
+      const line = state.doc.lineAt(from);
+      const closing = (state.sliceDoc(line.from, from - 1).match(/\$\$/g)?.length || 0) % 2 === 1;   // an opened $$ is waiting on this line
+      if (closing || /[$\p{L}\p{N}]/u.test(at(from - 2))) {   // $$|$$, or a formula that ends here ($$a$|$): step over the closing sign
         view.dispatch({ selection: { anchor: from + 1 }, userEvent: "input.type" });
         return true;
       }
@@ -279,7 +298,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
   const mathKeys = keymap.of([
     { key: "Backspace", run: (view) => {
       const { state } = view, sel = state.selection.main;
-      if (!sel.empty || sel.head < 1 || mathSkip(state, sel.head)) return false;
+      if (!sel.empty || state.selection.ranges.length > 1 || sel.head < 1 || mathSkip(state, sel.head)) return false;
       const h = sel.head, s = (a, b) => state.doc.sliceString(a, b);
       if (s(h - 1, h) !== "$" || s(h, h + 1) !== "$") return false;
       view.dispatch({ changes: { from: h - 1, to: h + 1 }, selection: { anchor: h - 1 }, userEvent: "delete.backward" });
@@ -287,7 +306,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     } },
     { key: "Enter", run: (view) => {
       const { state } = view, sel = state.selection.main;
-      if (!sel.empty || mathSkip(state, sel.head)) return false;
+      if (!sel.empty || state.selection.ranges.length > 1 || mathSkip(state, sel.head)) return false;
       const h = sel.head, line = state.doc.lineAt(h);
       if (state.doc.sliceString(line.from, h).trim() !== "$$" || state.doc.sliceString(h, line.to).trim() !== "$$") return false;
       const indent = /^\s*/.exec(line.text)[0];
@@ -295,8 +314,24 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       return true;
     } },
   ]);
-  const pairExt = (on) => (on ? [Prec.high(fenceInput), Prec.high(fenceEnter), Prec.high(mathInput), Prec.highest(mathKeys), closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
-  const listExt = (on) => (on ? Prec.high(keymap.of(markdownKeymap)) : []);
+  // A space right after an opening sign means it was not one: "* item" and "2 * 3" keep no second "*"; "$5 and" no second "$".
+  const spaceInput = EditorView.inputHandler.of((view, from, to, text) => {
+    if (text !== " " || from !== to) return false;
+    const { state } = view, line = state.doc.lineAt(from);
+    const before = state.sliceDoc(line.from, from), after = state.sliceDoc(from, line.to);
+    const m = /(?:^|\s)(\*{1,2}|_{1,2})$/.exec(before);
+    const extra = m && after.startsWith(m[1]) && !after.startsWith(m[1] + m[1][0]) ? m[1].length
+      : /(?:^|[^$\\])\$\d[\d.,]*$/.test(before) && /^\$(?!\$)/.test(after) ? 1 : 0;
+    if (!extra || mathSkip(state, from)) return false;
+    view.dispatch({ changes: { from, to: from + extra, insert: " " }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+    return true;
+  });
+  const pairExt = (on) => (on ? [Prec.high(spaceInput), Prec.high(fenceInput), Prec.high(fenceEnter), Prec.high(mathInput), Prec.highest(mathKeys), closeBrackets(), keymap.of(closeBracketsKeymap), mdCloseBrackets] : []);
+  // Enter on an empty item leaves the list at once (the stock command first turns a two-item list into a loose one).
+  const listExt = (on) => (on ? Prec.high(keymap.of([
+    { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
+    { key: "Backspace", run: deleteMarkupBackward },
+  ])) : []);
   const pasteExt = (on) => (on ? pasteURLAsLink : []);
   const hint = () => {
     const el = document.createElement("span");
@@ -311,6 +346,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     history(),
     EditorState.allowMultipleSelections.of(true),
     drawSelection(),
+    multiCursors,
+    rectangularSelection({ eventFilter: (e) => e.altKey && e.shiftKey && e.button === 0 }),
     EditorView.scrollHandler.of((v, range, options) => {
       if (options.y !== "center" && options.y !== "nearest") return false;
       // Runs inside CodeMirror's measure phase, where reading layout (coordsAtPos) is forbidden: use the cached line blocks.
@@ -318,8 +355,10 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       const blk = v.lineBlockAt(range.head);
       if (blk.height > v.defaultLineHeight * 1.6) return false;   // wrapped line: let CodeMirror place the caret row exactly
       const top = v.documentTop + blk.top;
-      return revealRect(v.contentDOM, {top: top - options.yMargin, bottom: top + blk.height + options.yMargin}, options.y);
+      const room = options.y === "nearest" ? Math.max(options.yMargin, CARET_ROOM) : options.yMargin;
+      return revealRect(v.contentDOM, {top: top - room, bottom: top + blk.height + room}, options.y);
     }),
+    EditorView.scrollMargins.of(() => ({ top: CARET_ROOM, bottom: CARET_ROOM })),   // same room for wrapped lines
     // restart the cursor blink whenever the caret moves or text changes, so it stays solid while you type
     ViewPlugin.fromClass(class {
       constructor(v) { this.flip = false; this.v = v; }
@@ -360,6 +399,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     pairSlot.of(pairExt(cfg.autoPair)),
     listSlot.of(listExt(cfg.continueLists)),
     pasteSlot.of(pasteExt(cfg.pasteUrlAsLink)),
+    mathSnippets,   // before powerExtensions: its Tab comes first
     codeExt, powerExtensions, extWidgets(),
     placeholder(hint),
     lineSlot.of(cfg.activeLine ? highlightActiveLine() : []),
@@ -373,6 +413,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     modeExt(),
     EditorView.updateListener.of((u) => { if (u.docChanged) onChange(u.state.doc.toString()); }),
     EditorView.domEventHandlers({
+      paste: pasteList,
       mousedown(e, view) {
         if (!(e.metaKey || e.ctrlKey)) return false;
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });

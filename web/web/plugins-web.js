@@ -7,10 +7,22 @@ import wordCountJson from "../../examples/plugins/word-count/plugin.json" with {
 import wordCountMain from "../../examples/plugins/word-count/main.js" with { type: "text" };
 import dailyJson from "../../examples/plugins/daily-note/plugin.json" with { type: "text" };
 import dailyMain from "../../examples/plugins/daily-note/main.js" with { type: "text" };
+import cardsJson from "../../examples/plugins/flashcards/plugin.json" with { type: "text" };
+import cardsMain from "../../examples/plugins/flashcards/main.js" with { type: "text" };
+import timerJson from "../../examples/plugins/focus-timer/plugin.json" with { type: "text" };
+import timerMain from "../../examples/plugins/focus-timer/main.js" with { type: "text" };
+import tasksJson from "../../examples/plugins/open-tasks/plugin.json" with { type: "text" };
+import tasksMain from "../../examples/plugins/open-tasks/main.js" with { type: "text" };
+import sheetJson from "../../examples/plugins/study-sheet/plugin.json" with { type: "text" };
+import sheetMain from "../../examples/plugins/study-sheet/main.js" with { type: "text" };
 
 export const EXAMPLES = [
   { id: "word-count", files: { "plugin.json": wordCountJson, "main.js": wordCountMain } },
   { id: "daily-note", files: { "plugin.json": dailyJson, "main.js": dailyMain } },
+  { id: "flashcards", files: { "plugin.json": cardsJson, "main.js": cardsMain } },
+  { id: "focus-timer", files: { "plugin.json": timerJson, "main.js": timerMain } },
+  { id: "open-tasks", files: { "plugin.json": tasksJson, "main.js": tasksMain } },
+  { id: "study-sheet", files: { "plugin.json": sheetJson, "main.js": sheetMain } },
 ];
 
 const MB = 1024 * 1024;

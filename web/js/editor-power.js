@@ -1,11 +1,13 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
-import { extSlashOptions } from "./ext-editor.js";
+import { slashComplete } from "./slash.js";
+import { mathComplete } from "./math-snippets.js";
 import { EditorSelection, Prec } from "@codemirror/state";
-import { Decoration, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
 import * as commands from "@codemirror/commands";
 import { selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
 import { indentUnit, syntaxTree } from "@codemirror/language";
-import { acceptCompletion, completionStatus, startCompletion } from "@codemirror/autocomplete";
+import { acceptCompletion, closeCompletion, completionStatus, selectedCompletion } from "@codemirror/autocomplete";
+import { getCM } from "@replit/codemirror-vim";
 import { languages } from "@codemirror/language-data";
 import { i18nObject, f, tx, txn } from "./i18n.js";
 
@@ -35,6 +37,8 @@ export const TEXT = i18nObject("editor-power", {
   upper: "Uppercase",
   lower: "Lowercase",
   title: "Title case",
+  above: "Add cursor above",
+  below: "Add cursor below",
   next: "Select next occurrence",
   all: "Select all occurrences",
   expand: "Expand selection",
@@ -142,8 +146,10 @@ function inline(view, id) {
 }
 
 const list = /^([ \t]*)([-+*]|\d+[.)])\s+/;
-function renumber(lines) {
+// keepStart: the list at the first line's depth goes on counting from its own first number.
+function renumber(lines, keepStart = false) {
   const counts = new Map();
+  let root = keepStart ? list.exec(lines[0] || "")?.[1].length : undefined;
   return lines.map((line) => {
     const m = list.exec(line);
     if (!m) return line;
@@ -153,7 +159,8 @@ function renumber(lines) {
       counts.delete(depth);
       return line;
     }
-    const n = (counts.get(depth) || 0) + 1;
+    let n = (counts.get(depth) || 0) + 1;
+    if (depth === root) { n = parseInt(m[2], 10); root = undefined; }
     counts.set(depth, n);
     return line.replace(/\d+/, String(n));
   });
@@ -193,15 +200,27 @@ function editLines(view, id) {
   const a = doc.line(first).from,
     b = doc.line(last).to;
   const lines = doc.sliceString(a, b).split("\n");
-  const unit = view.state.facet(indentUnit);
+  let unit = view.state.facet(indentUnit), back = unit.length;
+  // With spaces, nesting follows the parent's text column: under "1. " that is three spaces, however small the tab size.
+  if (nesting && unit !== "\t") {
+    const own = list.exec(doc.line(begin).text)[1].length;
+    for (let n = begin - 1; n >= first; n--) {
+      const m = list.exec(doc.line(n).text);
+      if (m[1].length > own) continue;
+      if (id === "indent" && m[1].length === own) unit = " ".repeat(Math.max(unit.length, m[0].length - own));
+      if (id === "outdent" && m[1].length < own) back = own - m[1].length;
+      if (id === "indent" || m[1].length < own) break;
+    }
+  }
   const result = nesting
     ? renumber(
         lines.map((s, i) => {
           if (i + first < begin || i + first > end) return s;
           if (id === "indent") return unit + s;
-          if (id === "outdent") return s.startsWith(unit) ? s.slice(unit.length) : s.replace(/^\s/, "");
+          if (id === "outdent") return unit === "\t" && s.startsWith(unit) ? s.slice(1) : s.replace(new RegExp("^[ \t]{0," + back + "}"), "");
           return s;
         }),
+        id !== "number",
       )
     : transform(lines, id);
   const insert = result.join("\n");
@@ -296,13 +315,72 @@ function tableCommand(view, id) {
     });
 }
 
+// Tab, Shift-Tab and Enter inside a table move between cells; a row is added at the end, an empty last row leaves the table.
+function tableKey(view, key) {
+  const { state } = view, sel = state.selection.main, { doc } = state;
+  const line = doc.lineAt(sel.head);
+  if (!line.text.startsWith("|") || doc.lineAt(sel.anchor).number !== line.number || inFence(state, line.from)) return false;
+  if (key === "enter" && (!sel.empty || sel.head === line.from)) return false;
+  const vim = getCM(view)?.state.vim;
+  if (vim && !vim.insertMode) return false;
+  let a = line.number, b = a;
+  while (a > 1 && doc.line(a - 1).text.startsWith("|")) a--;
+  while (b < doc.lines && doc.line(b + 1).text.startsWith("|")) b++;
+  const from = doc.line(a).from, to = doc.line(b).to;
+  const lines = doc.sliceString(from, to).split("\n");
+  const width = cells(lines[0]).length;
+  if (lines.length < 2 || !cells(lines[1]).every((x) => /^:?-+:?$/.test(x))) return false;
+  let r = line.number - a;
+  let c = Math.min(width - 1, Math.max(0, cells(line.text.slice(0, sel.head - line.from) + "x").length - 1));
+  if (key === "enter") {
+    if (r >= 2 && r === lines.length - 1 && cells(line.text).every((x) => !x)) {
+      view.dispatch({ changes: { from: line.from - 1, to: line.to, insert: "\n" }, selection: { anchor: line.from }, scrollIntoView: true, userEvent: "delete" });
+      return true;
+    }
+    r = Math.max(2, r + 1);
+  } else {
+    const step = key === "tab" ? 1 : -1;
+    c += step;
+    if (c >= width) { c = 0; r++; }
+    if (c < 0) { c = width - 1; r--; }
+    if (r === 1) r += step;
+    if (r < 0) { r = 0; c = 0; }
+  }
+  if (r >= lines.length) lines.push("|" + "  |".repeat(width));
+  const edit = tableEdit(lines, "format", r, c);
+  if (!edit) return false;
+  const text = cells(edit.insert.split("\n")[r])[c] || "";
+  const at = from + edit.offset;
+  view.dispatch({
+    changes: edit.insert === doc.sliceString(from, to) ? [] : { from, to, insert: edit.insert },
+    selection: { anchor: at, head: at + text.length },
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
+// Enter on a suggestion that is already typed out in full (```js) goes to the next line instead of "accepting" nothing.
+function acceptOrPass(view) {
+  const c = selectedCompletion(view.state), head = view.state.selection.main.head;
+  if (c?.type === "language" && view.state.sliceDoc(Math.max(0, head - c.label.length), head) === c.label) {
+    closeCompletion(view);
+    return false;
+  }
+  return acceptCompletion(view);
+}
+
 const native = {
   duplicate: commands.copyLineDown,
   up: commands.moveLineUp,
   down: commands.moveLineDown,
   remove: commands.deleteLine,
+  above: commands.addCursorAbove,
+  below: commands.addCursorBelow,
   next: selectNextOccurrence,
   all: (v) => {
+    // selectSelectionMatches only starts from a single selection
+    if (v.state.selection.ranges.length > 1) v.dispatch({ selection: v.state.selection.asSingle() });
     if (v.state.selection.main.empty) selectNextOccurrence(v);
     selectSelectionMatches(v);
   },
@@ -310,7 +388,7 @@ const native = {
   left: commands.cursorSubwordBackward,
   right: commands.cursorSubwordForward,
 };
-const defaults = { bold: "Mod+B", italic: "Mod+I", link: "Mod+K", quote: "Mod+'", next: "Mod+D", comment: "Mod+/" };
+const defaults = { bold: "Mod+B", italic: "Mod+I", link: "Mod+K", quote: "Mod+'", next: "Mod+D", all: "Mod+Shift+D", above: "Mod+Alt+Shift+ArrowUp", below: "Mod+Alt+Shift+ArrowDown", comment: "Mod+/" };
 const tables = ["format", "row", "dropRow", "col", "dropCol", "rise", "fall"];
 function run(view, id) {
   view.focus();
@@ -348,6 +426,7 @@ export function powerTests(check) {
   check("power · sort", transform(["b", "a"], "sort").join("") === "ab");
   check("power · title", cases.title("élan TEST") === "Élan Test");
   check("power · task toggle", transform(["- [ ] test"], "task")[0] === "test");
+  check("power · indent keeps the start number", renumber(["9. a", "10. b", "   11. c"], true).join("|") === "9. a|10. b|   1. c");
   check("power · nested lists", renumber(["4. a", "  3. b", "7. c"]).join("|") === "1. a|  1. b|2. c");
   const t = ["a|b", ":--|--:", "c|d", "e|f"];
   check("power · table alignment", tableEdit(t, "format", 2, 0).insert.includes("| :--- | ---: |"));
@@ -380,26 +459,7 @@ const languageOptions = [
       .filter((s) => /^[\w#+.-]+$/.test(s))
       .map((s) => s.toLowerCase()),
   ),
-].map((label) => ({ label }));
-const blocks = {
-  ...prefixes,
-  block: "```¦\n\n```",
-  rule: "---\n",
-  table: "| ¦" + TEXT.header + " | " + TEXT.value + " |\n| --- | --- |\n|     |     |",
-  image: "![¦]()",
-  alert: "> [!NOTE]\n> ",
-  wiki: "[[¦]]",
-};
-const slashOptions = Object.entries(blocks).map(([id, template]) => ({
-  get label() { return TEXT[id]; },
-  get detail() { return TEXT.hints; },
-  apply(view, _, from, to) {
-    const insert = template.replace("¦", "");
-    const anchor = from - 1 + (template.includes("¦") ? template.indexOf("¦") : insert.length);
-    view.dispatch({ changes: { from: from - 1, to, insert }, selection: { anchor }, scrollIntoView: true });
-    if (id === "wiki" || id === "block") startCompletion(view);
-  },
-}));
+].map((label) => ({ label, type: "language" }));
 const alerts = TEXT.types.map((label) => ({
   label,
   apply(view, _, from, to) {
@@ -408,16 +468,17 @@ const alerts = TEXT.types.map((label) => ({
   },
 }));
 
-export function powerComplete({ state, pos }) {
+export function powerComplete({ state, pos, explicit }) {
   const line = state.doc.lineAt(pos);
   const before = state.sliceDoc(line.from, pos);
   const fence = inFence(state, line.from + before.search(/\S|$/));
-  if (/^\s*`{3,}[\w+#.-]*$/.test(before) && (!fence || fence.from >= line.from)) {
+  // No list right after a bare ``` : Enter there must open the block, not pick the first language.
+  if (/^\s*`{3,}[\w+#.-]*$/.test(before) && (explicit || !before.endsWith("`")) && (!fence || fence.from >= line.from)) {
     return { from: line.from + before.lastIndexOf("`") + 1, options: languageOptions };
   }
   if (fence) return null;
-  if (pos === line.to && /^\s*\/[\w ]*$/.test(before))
-    return { from: line.from + before.indexOf("/") + 1, options: [...slashOptions, ...extSlashOptions()] };
+  const menu = slashComplete({ state, pos }) || mathComplete({ state, pos });
+  if (menu) return menu;
   if (/^\s*>\s*\[![a-z]*$/i.test(before)) return { from: line.from + before.indexOf("!") + 1, options: alerts };
   if (/(?:^|[^\w]):[\w+-]{2,}$/.test(before))
     return { from: line.from + before.lastIndexOf(":") + 1, options: emojiOptions };
@@ -558,10 +619,11 @@ export const powerExtensions = [
     keymap.of([
       {
         key: "Tab",
-        run: (v) => (completionStatus(v.state) === "active" ? acceptCompletion(v) : editLines(v, "indent")),
-        shift: (v) => editLines(v, "outdent"),
+        // tables and list indent work on the main selection: with several cursors CodeMirror's indent takes every line
+        run: (v) => (completionStatus(v.state) === "active" ? acceptCompletion(v) : v.state.selection.ranges.length === 1 && (tableKey(v, "tab") || editLines(v, "indent"))),
+        shift: (v) => v.state.selection.ranges.length === 1 && (tableKey(v, "back") || editLines(v, "outdent")),
       },
-      { key: "Enter", run: acceptCompletion },
+      { key: "Enter", run: (v) => acceptOrPass(v) || tableKey(v, "enter") },
       {
         key: "Alt-F10",
         run: (v) => {
@@ -615,6 +677,26 @@ export async function powerViewTests(check, createEditor, settings) {
     check("power · indent renumbers", ed.getDoc().endsWith("1. next\n2. last"));
     editLines(v, "outdent");
     check("power · outdent renumbers", ed.getDoc() === "1. item\n2. next\n3. last");
+    const put = (text, at = text.length) => { ed.setDoc(text); v.dispatch({ selection: { anchor: at } }); };
+    put("1. a\n2. b");
+    editLines(v, "indent");
+    check("power · ordered indent nests", ed.getDoc() === "1. a\n   1. b");
+    put("| a | b |\n| --- | --- |\n| 1 | 2 |", 2);
+    tableKey(v, "tab");
+    check("power · table tab selects next cell", v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to) === "b");
+    v.dispatch({ selection: { anchor: v.state.doc.length } });
+    tableKey(v, "enter");
+    check("power · table enter adds a row", v.state.doc.lines === 4);
+    tableKey(v, "enter");
+    check("power · table enter on empty row leaves", v.state.doc.lines === 4 && v.state.doc.line(4).text === "");
+    const press = (key) => v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    put("- a\n- ");
+    press("Enter");
+    check("power · enter leaves an empty item", ed.getDoc() === "- a\n");
+    ed.setDoc("**");
+    v.dispatch({ selection: { anchor: 1 } });
+    v.state.facet(EditorView.inputHandler).some((h) => h(v, 1, 1, " ", () => v.state.update({})));
+    check("power · space drops the paired star", ed.getDoc() === "* ");
     ed.setDoc("> [!TIP]\n- [x] done\n```js\nlet n=1\n```");
     await wait();
     check("power · alert and checked task", host.querySelector(".power-TIP") && host.querySelector(".power-done"));

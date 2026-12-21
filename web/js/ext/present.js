@@ -115,7 +115,25 @@ export function activate(api) {
   api.registerToolbarButton({ id: "present", title: TEXT.button, icon: "window", when: () => api.note.id() != null, run });
 }
 
-const W = 1280, H = 720;
+// The slide canvas follows the window's shape, so a tall window gets tall slides (text reflows) instead of
+// a letterboxed 16:9 strip. The short side is always 720; 16:9 is the familiar 1280×720.
+export function canvasSize(width, height) {
+  const a = width > 0 && height > 0 ? Math.max(.4, Math.min(2.4, width / height)) : 16 / 9;
+  return a >= 1 ? [Math.round(720 * a), 720] : [720, Math.round(720 / a)];
+}
+
+// The main window's usual minimum is too large for a narrow or short presentation window.
+async function windowMinimum(presenting) {
+  try {
+    const api = await import("@tauri-apps/api/window");
+    if (!api.LogicalSize) return; // web: the browser sizes the window
+    const w = api.getCurrentWindow();
+    if (presenting) return await w.setMinSize(new api.LogicalSize(320, 320));
+    const size = (await w.innerSize()).toLogical(await w.scaleFactor());
+    await w.setMinSize(new api.LogicalSize(900, 560));
+    if (size.width < 900 || size.height < 560) await w.setSize(new api.LogicalSize(Math.max(900, size.width), Math.max(560, size.height)));
+  } catch { /* the window keeps its size */ }
+}
 
 export function openPresentation(api, md, { startAt = 0 } = {}) {
   const { slides, defaults, overrides } = splitSlides(md);
@@ -141,7 +159,7 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   const stage = root.querySelector(".pr-stage"), holder = root.querySelector(".pr-slides"), count = root.querySelector(".pr-count");
   const bar = root.querySelector(".pr-progress i"), grid = root.querySelector(".pr-grid"), jump = root.querySelector(".pr-jump");
   const cache = new Map();   // index -> slide element (rendered lazily; neighbours prefetched)
-  let scale = 1, wasFull = false, dir = 1;
+  let scale = 1, wasFull = false, dir = 1, W = 1280, H = 720;
 
   const warm = document.createElement("div");
   warm.className = "pr-warm";
@@ -179,7 +197,10 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
     const inner = el.firstElementChild;
     const width = Math.max(inner.offsetWidth, inner.scrollWidth);
     const height = Math.max(inner.offsetHeight, inner.scrollHeight);
-    const fits = k => width * k <= 1104 && height * k <= 592;
+    const box = getComputedStyle(el);
+    const roomW = el.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+    const roomH = el.clientHeight - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom);
+    const fits = k => width * k <= roomW && height * k <= roomH;
     let lo = fits(1) ? 1 : fits(.35) ? .35 : 0, hi = 1;
     // Exceptionally dense pages may need less than 35% to avoid clipping.
     for (let j = 0; j < 20 && lo < hi; j++) {
@@ -187,11 +208,11 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
       if (fits(mid)) lo = mid; else hi = mid;
     }
     const center = el.dataset.layout === "center";
-    const x = center ? (1104 - width * lo) / 2 : 0;
-    const y = center ? (592 - height * lo) / 2 : 0;
+    const x = center ? (roomW - width * lo) / 2 : 0;
+    const y = center ? (roomH - height * lo) / 2 : 0;
     inner.style.transform = "translate(" + x + "px," + y + "px) scale(" + lo + ")";
     if (el.classList.contains("pr-thumb-slide"))
-      el.style.transform = "scale(" + el.parentElement.clientWidth / W + ")";
+      el.style.transform = "scale(" + el.parentElement.clientWidth / el.offsetWidth + ")";
   }
   // Live plots dispose themselves when their slide sits detached, so slides holding one are built on show, never prefetched.
   const live = (i) => /^\s*(`{3,}|~{3,})\s*plot\b/m.test(slides[i] || "");
@@ -203,8 +224,14 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   };
 
   function layoutScale() {
+    if (!root.clientWidth) return;
+    [W, H] = canvasSize(root.clientWidth, root.clientHeight - 3);
+    root.style.setProperty("--pr-w", String(W));
+    root.style.setProperty("--pr-h", String(H));
+    root.classList.toggle("narrow", W < 1000);
     fit(holder.firstElementChild);
     grid.querySelectorAll(".pr-slide").forEach(fit);
+    if (stage.hidden) return;
     scale = Math.min(stage.clientWidth / W, stage.clientHeight / H);
     holder.style.setProperty("--pr-scale", String(scale));
   }
@@ -318,7 +345,8 @@ export function openPresentation(api, md, { startAt = 0 } = {}) {
   const ro = new ResizeObserver(() => layoutScale());
   ro.observe(stage);
   ro.observe(grid);
-  o.onClose = () => { ro.disconnect(); contentObserver.disconnect(); grid._io?.disconnect(); cache.clear(); setFull(false); };
+  o.onClose = () => { ro.disconnect(); contentObserver.disconnect(); grid._io?.disconnect(); cache.clear(); setFull(false).then(() => windowMinimum(false)); };
+  windowMinimum(true);
   layoutScale();
   show(nav.index, false);
   root.focus();
@@ -343,6 +371,8 @@ export function selftestPresent(check) {
   check("present body defaults and validation", body.defaults.transition === "zoom" &&
     !body.defaults.theme && body.slides.length === 2 && body.overrides[1].numbers === false);
   check("present empty note gives one empty slide", splitSlides("").slides.length === 1 && splitSlides("\n\n").slides[0] === "");
+  const sizes = [canvasSize(1920, 1080), canvasSize(900, 1600), canvasSize(800, 800), canvasSize(4000, 500), canvasSize(0, 0)].join(" ");
+  check("present canvas follows the window shape", sizes === "1280,720 720,1280 720,720 1728,720 1280,720");
   const n = createNav(5);
   n.next(); n.next(); n.prev(); const at = n.index; n.last(); n.next(); const end = n.index; n.first(); n.prev();
   check("present navigation clamps", at === 1 && end === 4 && n.index === 0);

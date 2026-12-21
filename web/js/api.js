@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 export const api = {
   vaultPath: () => invoke("vault_path"),
   list: (query = "") => invoke("list", { query }),
+  graph: () => invoke("note_graph"),
   read: (id, opened = false) => invoke("read", { id, opened }),
   write: (id, body) => invoke("write", { id, body }),
   create: (folder, title = null) => invoke("create", { folder, title }),
@@ -17,6 +18,7 @@ export const api = {
   trash: (id) => invoke("trash", { id }),
   restore: (id) => invoke("restore", { id }),
   rescan: (protect = null) => invoke("rescan", { protect }),
+  noteBody: (id) => invoke("note_body", { id }),
   resolveLink: (title, from = null) => invoke("resolve_link", { title, from }),
   pickVault: () => invoke("pick_vault"),
   openUrl: (url) => invoke("open_url", { url }),
