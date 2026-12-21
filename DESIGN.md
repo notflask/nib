@@ -85,6 +85,9 @@ The notebook tree includes empty directories. Parent counts include descendants.
 ## Conflicts
 A conflict is a second note: `Title (Drive conflict …).md` (sync) or `Title (conflict).md` (editor recovery). `web/js/conflicts-ui.js` shows a banner above the list and on the note, a `↑ n` chip for changes waiting to sync, and the merge view (`web/js/merge.js`): two columns, stacked on phones, word highlights, current / copy / both per difference. Sync keeps the last synced text of each note in `<vault>/.nib/merge-base/` (never uploaded) as the common ancestor. Applying writes the result to the original and moves both earlier versions to the Trash (`conflicts.rs`, `web/web/conflicts.js`).
 
+## Tabs and side by side
+`tabs-model.js` (data), `tabs.js` (strip, second pane, the `panes` interface for other modules), `tabs-actions.js`. A note is in at most one tab and only the focused one is editable: there is one editor, one save chain. The other pane is a read-only view of a second tab; clicking it swaps the editor over to that side. Every change of the shown note goes through `openNote` (main.js), which saves first and re-reads if something was typed meanwhile. With one tab the strip is hidden; windows up to 700 px get a switcher and no second pane. Tabs are remembered per vault (folder + title, ids change each run).
+
 ## Editor geometry
 Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).
 

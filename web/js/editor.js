@@ -9,9 +9,9 @@ import { autocompletion } from "@codemirror/autocomplete";
 // and reappear when you move into them, so the source never lies.
 import { imageWidgets, resetImages } from "./images.js";
 import { agentEdit, agentWriter } from "./agent-writer.js";
-import { Compartment, EditorSelection, EditorState, Prec, StateEffect } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
@@ -420,15 +420,18 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     EditorView.domEventHandlers({
       paste: pasteList,
       mousedown(e, view) {
-        if (!(e.metaKey || e.ctrlKey)) return false;
+        // ⌘/Ctrl-click follows a link, a middle click on a wikilink too; wikilinks open in a new tab
+        const middle = e.button === 1;
+        if (!(e.metaKey || e.ctrlKey || middle)) return false;
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
         if (pos == null) return false;
         const line = view.state.doc.lineAt(pos);
         const col = pos - line.from;
         for (const m of line.text.matchAll(/\[\[([^\]\n]+)\]\]|\[[^\]\n]*\]\(([^)\s]+)\)|https?:\/\/[^\s)>\]]+/g)) {
           if (col < m.index || col > m.index + m[0].length) continue;
+          if (middle && !m[1]) return false;
           e.preventDefault();
-          if (m[1]) onOpenWiki(m[1].split("|")[0].trim()); else onOpenUrl(m[2] || m[0]);
+          if (m[1]) onOpenWiki(m[1].split("|")[0].trim(), { newTab: true }); else onOpenUrl(m[2] || m[0]);
           return true;
         }
         return false;
@@ -456,6 +459,18 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
       resetImages();
       vimCm = null;
       view.setState(EditorState.create({ doc: text, extensions: extensions() }));
+      attachVim();
+    },
+    /** The state of the shown note (text, selection, undo), to put it back later with `restore`. */
+    snapshot: () => view.state,
+    /** Show a snapshot again with today's settings. If the text on disk differs, that becomes the text; undo keeps working. */
+    restore(state, text) {
+      resetImages();
+      vimCm = null;
+      let next = EditorState.fromJSON(state.toJSON({ history: historyField }), { extensions: extensions() }, { history: historyField });
+      const change = textChange(next.doc.toString(), next.toText(text).toString());
+      if (change) next = next.update({ changes: change, annotations: [Transaction.addToHistory.of(false), agentEdit.of(true)] }).state;   // from disk: also when read-only
+      view.setState(next);
       attachVim();
     },
     /** Apply changed settings live: no reload, no lost caret or undo history. */
@@ -524,4 +539,33 @@ export function registerVimCommands(api) {
   Vim.defineEx("write", "w", () => api.save());
   Vim.defineEx("wq", "wq", () => api.save());
   Vim.defineEx("x", "x", () => api.save());
+}
+
+/** The one change that turns `a` into `b`, or null when they are equal. */
+function textChange(a, b) {
+  if (a === b) return null;
+  let s = 0, e = 0;
+  const max = Math.min(a.length, b.length);
+  while (s < max && a.charCodeAt(s) === b.charCodeAt(s)) s++;
+  while (e < max - s && a.charCodeAt(a.length - 1 - e) === b.charCodeAt(b.length - 1 - e)) e++;
+  return { from: s, to: a.length - e, insert: b.slice(s, b.length - e) };
+}
+
+/** A read-only view for the note in the second pane: same colours and layout, no widgets and no way to change text. */
+export function createPeerView(parent) {
+  const view = new EditorView({ parent, state: EditorState.create({ doc: "" }) });
+  return {
+    view,
+    set(text, cfg) {
+      parent.classList.toggle("numbered", cfg.lineNumbers !== "off");
+      view.setState(EditorState.create({ doc: text, extensions: [
+        EditorState.readOnly.of(true), EditorView.editable.of(false),
+        numbers(cfg.lineNumbers), cfg.wordWrap ? EditorView.lineWrapping : [],
+        EditorState.tabSize.of(cfg.tabSize),
+        markdown({ base: markdownLanguage, extensions: [GFM], codeLanguages: languages, addKeymap: false }),
+        syntaxHighlighting(codeStyle), autoCode(), syntaxHighlighting(sourceStyle), mathHighlight(codeStyle), inlineCodePills(),
+        EditorView.editorAttributes.of({ class: "cm-source" }),
+      ] }));
+    },
+  };
 }
