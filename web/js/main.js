@@ -985,6 +985,20 @@ function toggleSidebar() {
   localStorage.setItem("sidebar", off ? "off" : "on");
 }
 
+// ── Graph view (web/js/graph, loaded on first use) ────────
+async function showGraph(local = false) {
+  await flush(); // links typed just now count
+  const { openGraph } = await import("./graph/view.js");
+  await openGraph({
+    notes: () => S.notes.filter((n) => inNav(n, "all")),
+    current: () => (byId(S.current) && inNav(byId(S.current), "all") ? S.current : null),
+    open: openNote,
+    edges: api.graph,
+    search: api.list,
+    color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : ""),
+  }, { local });
+}
+
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
   commandAria: "Command palette",
@@ -1112,6 +1126,8 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
+    canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
     { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? tx("Turn word wrap off") : tx("Turn word wrap on"), icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
@@ -1125,7 +1141,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1539,6 +1555,7 @@ const ACTIONS = [
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
+  { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -2397,6 +2414,7 @@ function wire() {
   $("btn-sidebar-open").onclick = toggleSidebar;
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
+  $("btn-graph").onclick = () => showGraph();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2808,6 +2826,7 @@ async function boot() {
   $("btn-sidebar").innerHTML = icon("sidebar");
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
+  $("btn-graph").innerHTML = icon("graph");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -3772,6 +3791,7 @@ async function selftest() {
   await testLinks({editor, check, sleep, newNote, openWiki, S, go, setMode});
   await org.selftest(check);
   selftestTray(check);
+  await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await conflictsTest(check, api);

@@ -207,6 +207,18 @@ export class Vault {
     return this.notes.findIndex((n) => !n.trashed && n.title.toLowerCase() === t);
   }
 
+  /** Every [[link]] between two notes outside the Trash, as [from, to]: the graph view's edges. */
+  linkEdges() {
+    const titles = new Map();
+    this.notes.forEach((n, i) => { const t = n.title.toLowerCase(); if (!n.trashed && !titles.has(t)) titles.set(t, i); });
+    const out = [];
+    this.notes.forEach((n, i) => {
+      if (n.trashed) return;
+      for (const link of core.wikilinks(n.body)) { const j = titles.get(link.toLowerCase()); if (j !== undefined && j !== i) out.push([i, j]); }
+    });
+    return out;
+  }
+
   backlinks(i) {
     const title = this.notes[i].title.toLowerCase();
     const out = [];

@@ -162,6 +162,7 @@ const handlers = {
     const q = (query || "").trim().toLowerCase();
     return V().notes.map((n, i) => [n, i]).filter(([n]) => !q || n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q)).map(([, i]) => metaOf(i));
   },
+  note_graph: () => V().linkEdges(),
   read: ({ id }) => {
     const n = note(id);
     return {
