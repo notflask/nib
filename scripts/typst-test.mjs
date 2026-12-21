@@ -50,3 +50,60 @@ t("compiler errors keep only their message", () => {
   assert.equal(typstMessage(""), "Typst error");
 });
 console.log(`${n} passed`);
+
+// ── the formula check (check.js): a note must not run code ──
+const { typstMathProblem, preambleNames } = await import("../web/js/typst/check.js");
+const PRE = `// #let commented(x) = x
+#let ul(x) = underline(x)
+#let k = 2
+#let hl(x, fill: yellow) = highlight(fill: fill, x)
+#import "@preview/physica:0.9.3": pdv, dv as deriv
+#let eval(x) = x`;
+const refused = (e, pre = PRE) => assert.notEqual(typstMathProblem(e, pre), null, `accepted: ${e}`);
+const accepted = (e, pre = PRE) => assert.equal(typstMathProblem(e, pre), null, `refused: ${e}`);
+n = 0;
+t("plain formulas, lengths and symbols pass", () => {
+  for (const e of ["x^2 + y", "a #h(1em) b", "#sym.arrow.r x", "\\# \\$", "ul(x) + pdv(f, x)", '"a text" (x)', "#sym.arrow [x]"]) accepted(e, "");
+});
+t("calls to the user's own definitions pass with plain values", () => {
+  for (const e of ["#ul[text]", '#ul("a b")', "#ul([a [b] c])", "#k", "#k;", "#hl([x], fill: red)", "#ul(k)", "#hl(\n 2em,\n)", "#ul[#k]", "#ul[a]#ul[b]", "#ul[text].", "#deriv(1, 2)", "#pdv(1)"]) accepted(e);
+});
+t("code in a formula is refused", () => {
+  const bad = ['#import "@preview/x:1.0.0": *', "#{ 1 }", '#read("/x")', "#eval(\"1\")", "#(1)", "#[x]", "#let a = 1", "# k", "#for x in (1,) {}", "$", "std.eval(\"1\")", "image(\"/x\")", "x\\",
+    "#commented(1)", "#kk", "#k-x", "#k\u0301", "#eval(1)",
+    // whatever follows a permitted name is code too
+    '#sym.arrow({ import "@preview/x:1.0.0": a })', '#sym.arrow.r(read("/x"))', "#h(1em)({1})", "#sym.hat[a]({1})", "#ul.with(1)", "#k.at(0)", "#sym.a.R(1)",
+    // and so is anything but a plain value inside a call
+    '#ul(read("/x"))', "#ul(x)", "#ul(1 + 1)", "#ul({1})", "#ul((1,))", "#ul(..k)", "#ul(k())", "#ul(k.at(0))", '#ul[#read("/x")]', '#ul(eval("1"))', '#ul([a], fill: read("/x"))', "#ul[a](read(\"/x\"))", '#ul("\\u{23}")', '#ul("#read()")', "#ul[`]`]({1})", "#ul[//]\n]({1})", "#ul[/*]*/]({1})", "#ul[\\]]({1})", '#ul(1)({1})',
+    // a string or comment cannot hide a # from the check
+    '"#ul(" #read("/x") ")"', '/* #ul( */ #read("/x")', "#ul(\"a\" #read())"];
+  for (const e of bad) refused(e);
+});
+t("without definitions no call passes", () => { for (const e of ["#ul[text]", "#k"]) refused(e, ""); });
+t("definition names: let and import lists, never the dangerous ones", () => {
+  assert.deepEqual([...preambleNames(PRE)].sort(), ["deriv", "hl", "k", "pdv", "ul"]);
+});
+console.log(`${n} passed`);
+
+// ── a formula that never finishes: the worker is ended and replaced, only that formula fails ──
+let workers = 0, ended = 0;
+globalThis.Worker = class {
+  constructor() { workers++; }
+  terminate() { ended++; this.dead = true; }
+  postMessage({ id, type, items }) {
+    const send = (data) => setImmediate(() => { if (!this.dead) this.onmessage({ data: { id, ...data } }); });
+    if (type !== "batch") return send({ ok: true, result: true });
+    send({ started: true });
+    if (!items.some((i) => i.expr === "forever")) send({ ok: true, result: items.map(() => ({ svg: "<svg/>", width: 1, height: 1, drop: 0, pad: 0 })) });
+  }
+};
+const realTimeout = setTimeout;
+globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, Math.min(ms || 0, 20), ...a);
+const { requestTypst } = await import("../web/js/typst/engine.js");
+const jobs = (...exprs) => exprs.map((expr) => ({ expr, display: false, color: "#000000", preamble: "" }));
+const out = await Promise.all(requestTypst(jobs("a", "forever", "b")));
+assert.deepEqual(out.map((r) => r.error || "ok"), ["ok", "Typst took too long", "ok"]);
+assert.ok(ended >= 1 && workers === ended + 1, `workers ${workers}, ended ${ended}`);
+assert.equal((await requestTypst(jobs("c"))[0]).error, undefined, "the engine works again");
+globalThis.setTimeout = realTimeout;
+console.log("ok  a formula that never finishes is stopped, the rest are typeset");
