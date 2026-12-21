@@ -159,7 +159,22 @@ fn split_front(text: &str) -> (String, String) {
     (String::new(), text.into())
 }
 
-/// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code.
+/// `Title^block` without the block id, for a link target that ends in one (`^` is also legal in a title).
+pub fn block_base(target: &str) -> Option<&str> {
+    let (base, id) = target.rsplit_once('^')?;
+    let base = base.trim_end();
+    (!base.is_empty() && !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then_some(base)
+}
+
+/// Whether the target of a link means the note `title` (lowercase). `is_title` says whether a note carries the
+/// whole target, which then wins over reading a block id into it.
+fn points_to(target: &str, title: &str, is_title: impl Fn(&str) -> bool) -> bool {
+    let target = target.trim();
+    target.to_lowercase() == title
+        || block_base(target).is_some_and(|base| base.to_lowercase() == title && !is_title(target))
+}
+
+/// `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`, `[[Target^block]]` (returned with its `^block`). Skips fenced code.
 pub fn wikilinks(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -188,7 +203,7 @@ pub fn wikilinks(body: &str) -> Vec<String> {
 }
 
 /// Rewrite links to `old` so they point to `new`. None if nothing changed.
-fn rewrite_links(body: &str, old: &str, new: &str) -> Option<String> {
+fn rewrite_links(body: &str, old: &str, new: &str, is_title: impl Fn(&str) -> bool) -> Option<String> {
     let mut out = String::with_capacity(body.len());
     let mut changed = false;
     let mut fenced = false;
@@ -213,9 +228,12 @@ fn rewrite_links(body: &str, old: &str, new: &str) -> Option<String> {
                 Some(i) => (&inner[..i], &inner[i..]),
                 None => (inner, ""),
             };
-            if target.trim().to_lowercase() == old {
+            if points_to(target, &old, &is_title) {
                 if out.len() + new.len() > MAX_NOTE as usize { return None; }
                 out.push_str(new);
+                if target.trim().to_lowercase() != old {
+                    out.push_str(&target[block_base(target.trim()).map_or(0, str::len) + target.len() - target.trim_start().len()..]);
+                }
                 out.push_str(tail);
                 changed = true;
             } else {
@@ -392,16 +410,20 @@ impl Vault {
         note.reindex();
         if self.find_title(&old).is_some_and(|i| i != idx) { return Ok(true); }
         let mut failed = Vec::new();
+        let titles: std::collections::HashSet<String> =
+            self.notes.iter().filter(|n| !n.trashed).map(|n| n.title.to_lowercase()).collect();
+        let is_title = |t: &str| titles.contains(&t.to_lowercase());
+        let lower = old.to_lowercase();
         for i in 0..self.notes.len() {
             if self.notes[i].trashed { continue; }
             let mut update = || -> io::Result<()> {
                 let note = &mut self.notes[i];
                 let text = read_note(&self.root, &note.path)?;
                 let (front, body) = split_front(&text);
-                if !wikilinks(&body).iter().any(|t| t.to_lowercase() == old.to_lowercase()) {
+                if !wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title)) {
                     return Ok(());
                 }
-                let rewritten = rewrite_links(&body, &old, &title).ok_or(io::ErrorKind::InvalidData)?;
+                let rewritten = rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?;
                 note.front = front;
                 note.body = body;
                 note.revision = Sha256::digest(text).into();
@@ -425,12 +447,13 @@ impl Vault {
 
     /// Notes (other than `idx`) that link to `idx`.
     pub fn backlinks(&self, idx: usize) -> Vec<usize> {
-        let title = &self.notes[idx].title;
+        let title = self.notes[idx].title.to_lowercase();
+        let is_title = |t: &str| self.find_title(t).is_some();
         (0..self.notes.len())
             .filter(|&i| {
                 i != idx
                     && !self.notes[i].trashed
-                    && wikilinks(&self.notes[i].body).iter().any(|t| t.to_lowercase() == title.to_lowercase())
+                    && wikilinks(&self.notes[i].body).iter().any(|t| points_to(t, &title, is_title))
             })
             .collect()
     }
@@ -931,11 +954,11 @@ mod tests {
     fn wikilinks_parse_and_rewrite() {
         let body = "See [[Alpha]] and [[beta|the b]], not [[Alpha#h]].\n```\n[[Hidden]]\n```\n";
         assert_eq!(wikilinks(body), ["Alpha", "beta"]);
-        let out = rewrite_links(body, "alpha", "Gamma").unwrap();
+        let out = rewrite_links(body, "alpha", "Gamma", |_| false).unwrap();
         assert!(out.contains("[[Gamma]]") && out.contains("[[Gamma#h]]") && out.contains("[[beta|the b]]"));
         assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
-        assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B").unwrap(), "[[B]]\n```\n[[Ä]]\n```");
-        assert!(rewrite_links("nothing here", "x", "y").is_none());
+        assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B", |_| false).unwrap(), "[[B]]\n```\n[[Ä]]\n```");
+        assert!(rewrite_links("nothing here", "x", "y", |_| false).is_none());
     }
 
     #[test]
@@ -957,6 +980,17 @@ mod tests {
             assert!(root.join(file).exists());
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn block_and_section_links_follow_a_rename() {
+        let body = "![[Alpha#Part|a]] [[alpha^b1]] [[ Alpha ^b-2 |x]] [[x^2]]";
+        assert_eq!(rewrite_links(body, "alpha", "Beta", |_| false).unwrap(), "![[Beta#Part|a]] [[Beta^b1]] [[Beta ^b-2 |x]] [[x^2]]");
+        // a note really called "x^2" keeps its links when "x" is renamed
+        assert!(rewrite_links("[[x^2]]", "x", "y", |t| t == "x^2").is_none());
+        assert_eq!(block_base("Note^abc"), Some("Note"));
+        assert_eq!(block_base("^abc"), None);
+        assert_eq!(block_base("a^b c"), None);
     }
 
     #[test]

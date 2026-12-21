@@ -17,6 +17,7 @@ export const api = {
   trash: (id) => invoke("trash", { id }),
   restore: (id) => invoke("restore", { id }),
   rescan: (protect = null) => invoke("rescan", { protect }),
+  noteBody: (id) => invoke("note_body", { id }),
   resolveLink: (title, from = null) => invoke("resolve_link", { title, from }),
   pickVault: () => invoke("pick_vault"),
   openUrl: (url) => invoke("open_url", { url }),

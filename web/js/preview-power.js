@@ -768,14 +768,16 @@ function fallbackBlock(text, lang) {
 }
 
 // ── Main controller attached to a preview host ───────────────────────────────
-export function attachPreviewPower(host, { fetchGithubSnippet }) {
+export function attachPreviewPower(host, { fetchGithubSnippet, nested = false }) {
   const find = createFindInPreview(host);
   let lastToken = 0;
 
   /** Hand fenced blocks to the extension that claims them (loading it on first use), then run post-render hooks. */
   async function renderExtBlocks(ctx, token) {
     const isCurrent = () => token === lastToken;
-    const slots = [...host.querySelectorAll(".pv-ext-block")];
+    // embeds render their own blocks
+    const own = host.closest(".embed-body");
+    const slots = [...host.querySelectorAll(".pv-ext-block")].filter((el) => el.closest(".embed-body") === own);
     const counts = new Map();
     await Promise.all(slots.map(async (el) => {
       const lang = el.dataset.extLang;
@@ -839,8 +841,8 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
     }
   }
 
-  // Delegated click handler for preview-power controls
-  host.addEventListener("click", (e) => {
+  // Delegated click handler for preview-power controls. A preview inside another one (an embed) is served by it.
+  if (!nested) host.addEventListener("click", (e) => {
     // Footnote jump
     const fnLink = e.target.closest("a[data-fn-jump]");
     if (fnLink) {
@@ -897,7 +899,7 @@ export function attachPreviewPower(host, { fetchGithubSnippet }) {
   });
 
   // Keyboard support on images
-  host.addEventListener("keydown", (e) => {
+  if (!nested) host.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       const img = e.target.closest("img.pv-img");
       if (img) { e.preventDefault(); img.click(); return; }

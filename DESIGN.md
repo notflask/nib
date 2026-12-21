@@ -38,7 +38,7 @@ Vault: `NOTES_VAULT=/path` or "Open vault folder…" in the palette (remembered)
 
 ## Using it
 A vault is a folder of `.md` files; subfolders are notebooks. Front matter keys: `status: active|hold|done|dropped`, `tags: a, b`, `pinned: true`.
-Keys: ⌘K palette · ⌘N new · ⌘S save · ⌘F filter · ⌘1 write · ⌘2 source · ⌘\ sidebar · ⌘[ ⌘] history · ⌘⇧⌫ trash · ⌘B ⌘I bold, italic · ⌘click opens a link. Autosave 0.7 s after typing. `[[` completes note titles. Renaming rewrites `[[links]]` everywhere. Trash lives in `<vault>/.trash`. Outside changes appear within 1.5 s; the note you are editing is never overwritten.
+Keys: ⌘K palette · ⌘N new · ⌘S save · ⌘F filter · ⌘1 write · ⌘2 source · ⌘\ sidebar · ⌘[ ⌘] history · ⌘⇧⌫ trash · ⌘B ⌘I bold, italic · ⌘click opens a link. Autosave 0.7 s after typing. `[[` completes note titles. Renaming rewrites `[[links]]` everywhere. `[[Note#Heading]]` and `[[Note^block-id]]` (a block is named by ` ^id` at its end) jump there; `#` and `^` complete inside `[[`; `![[…]]` embeds the section in the preview; hover or long-press a link to peek. Trash lives in `<vault>/.trash`. Outside changes appear within 1.5 s; the note you are editing is never overwritten.
 
 ## Settings
 `web/js/settings.js` is the single place for defaults, validation, storage (in-app, no files to edit) and change events. The sheet opens with ⌘, (or the sliders button, or the palette) and applies live.

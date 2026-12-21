@@ -162,7 +162,19 @@ export function validFolder(folder, exists = () => false) {
 
 // ───────────────────────────── links ─────────────────────────────
 
-/** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`. Skips fenced code. */
+/** `Title^block` without the block id, for a link target that ends in one (`^` is also legal in a title). */
+export function blockBase(target) {
+  const m = /^(.*[^\s^])\s*\^[A-Za-z0-9-]+$/.exec(target) || /^(.*\^.*?)\s*\^[A-Za-z0-9-]+$/.exec(target);
+  return m ? m[1] : null;
+}
+
+/** Whether a link target means `title` (lowercase). A note carrying the whole target wins over a block id in it. */
+export function pointsTo(target, title, isTitle = () => false) {
+  target = target.trim();
+  return target.toLowerCase() === title || (blockBase(target)?.toLowerCase() === title && !isTitle(target));
+}
+
+/** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`, `[[Target^block]]` (returned with its `^block`). Skips fenced code. */
 export function wikilinks(body) {
   const out = [], seen = new Set();
   let fenced = false;
@@ -185,7 +197,7 @@ export function wikilinks(body) {
 }
 
 /** Rewrites links to `old` so they point to `neu`. null when nothing changed. */
-export function rewriteLinks(body, old, neu) {
+export function rewriteLinks(body, old, neu, isTitle) {
   let out = "", changed = false, fenced = false;
   old = old.toLowerCase();
   for (const line of splitInclusive(body)) {
@@ -203,7 +215,10 @@ export function rewriteLinks(body, old, neu) {
       const inner = after.slice(0, b);
       const m = inner.search(/[|#]/);
       const [target, tail] = m >= 0 ? [inner.slice(0, m), inner.slice(m)] : [inner, ""];
-      if (target.trim().toLowerCase() === old) { out += neu + tail; changed = true; } else out += inner;
+      if (pointsTo(target, old, isTitle)) {
+        const t = target.trim(), block = t.toLowerCase() === old ? "" : target.slice(target.length - target.trimStart().length + blockBase(t).length);
+        out += neu + block + tail; changed = true;
+      } else out += inner;
       out += "]]";
       rest = after.slice(b + 2);
     }
@@ -224,7 +239,7 @@ export function snippet(body, title) {
       const i = line.indexOf("[[", from);
       if (i < 0) break;
       const name = line.slice(i + 2).split(/[|#\]]/)[0].trim().toLowerCase();
-      if (name === target) {
+      if (name === target || blockBase(name) === target) {
         const before = chars(line.slice(0, i));
         const start = Math.max(0, before.length - 40);
         return chars(line).slice(start).slice(0, 140).join("");

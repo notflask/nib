@@ -183,6 +183,7 @@ const handlers = {
     return V().createWithContent(folder, title, "", null);
   },
   search: ({ query }) => core.search(V().notes, query),
+  note_body: ({ id }) => note(id).body,
   link_preview: ({ id }) => Array.from(note(id).body).slice(0, 1200).join(""),
   template_body: ({ body }) => core.templateBody(body),
   organization: ({ generation, update }) => {
