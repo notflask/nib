@@ -2001,7 +2001,7 @@ function toggleTask() {
   if (S.current == null || byId(S.current)?.trashed) return;
   const view = editor.view;
   const line = view.state.doc.lineAt(view.state.selection.main.head);
-  const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
+  const match = /^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](?=\s|$)/.exec(line.text);
   if (!match) return;
   const from = line.from + match[1].length + 1;
   view.dispatch({ changes: { from, to: from + 1, insert: match[2] === " " ? "x" : " " } });
