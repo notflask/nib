@@ -11,8 +11,19 @@ export function activate(api) {
   const latex = new Map();
   api.registerSyntax({
     level: "block",
-    start: (src) => src.indexOf("$$"),
+    start: (src) => {
+      const a = src.indexOf("$$");
+      if (mathConfig().mode !== "typst") return a;
+      // Typst writes a display formula as `$ x $` on a line of its own
+      const m = /(^|\n)\$ [^\n$]+? \$[ \t]*(?:\n|$)/.exec(src);
+      const b = m ? m.index + m[1].length : -1;
+      return a < 0 ? b : b < 0 ? a : Math.min(a, b);
+    },
     tokenizer(src) {
+      if (mathConfig().mode === "typst") {
+        const t = /^\$ ([^\n$]+?) \$[ \t]*(?:\n|$)/.exec(src);
+        if (t) return { raw: t[0], expr: t[1].trim(), unnumbered: false, typstDisplay: true };
+      }
       const m = /^\$\$([ \t]*\*?)[ \t]*\n([\s\S]+?)\n[ \t]*\$\$[ \t]*(?:\n|$)/.exec(src) || /^\$\$([^\n$]+?)\$\$[ \t]*(?:\n|$)/.exec(src);
       if (!m) return undefined;
       const single = m.length === 2;
@@ -31,8 +42,10 @@ export function activate(api) {
     start: (src) => src.indexOf("$"),
     tokenizer(src) {
       if (src.startsWith("$$")) return undefined;
-      // Opening $ not followed by whitespace; closing $ not preceded by whitespace and not followed by a digit.
-      const m = /^\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/.exec(src);
+      // LaTeX: opening $ not followed by whitespace, closing $ not preceded by whitespace and not followed by a digit.
+      // Typst writes `$ x $` with spaces, so spaces are fine there.
+      const m = (mathConfig().mode === "typst" ? /^\$((?:\\.|[^$\\\n])+?)\$(?!\d)/ : /^\$(?!\s)((?:\\.|[^$\\\n])+?)(?<!\s)\$(?!\d)/).exec(src);
+      if (m && !m[1].trim()) return undefined;
       return m ? { raw: m[0], expr: m[1].trim() } : undefined;
     },
     renderer(t, s) {

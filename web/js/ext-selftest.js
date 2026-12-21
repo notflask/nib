@@ -37,6 +37,22 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("settings toggle disables an extension and its toolbar button", !ext.isEnabled("present") && !ext.commands().some((c) => c.ext === "present") && !document.querySelector('[data-ext-btn="present"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(400);
   check("settings toggle enables it again", ext.isEnabled("present") && ext.commands().some((c) => c.ext === "present") && !!document.querySelector('[data-ext-btn="present"]'));
+  {
+    // Typst writes formulas with spaces: `$ x $`. The LaTeX rule (no space after the opening $) must not apply there.
+    const md2 = "Inline $ a^2 $ und $ b $ here.\n\n$ x = 1 $\n\nPrice $5 and $6 stay text.\n";
+    const count = async (mode) => {
+      ext.setExtConfig("math", "mode", mode);
+      editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: md2 } });
+      setMode("preview"); await sleep(900);
+      return [host.querySelectorAll(".pv-math-inline").length, host.querySelectorAll(".pv-math-block").length];
+    };
+    const typst = await count("typst"), tex = await count("latex");
+    check("typst mode: `$ x $` is inline math and a lone `$ x $` line is a display formula", typst[0] === 2 && typst[1] === 1);
+    check("latex mode: spaced `$ x $` stays text", tex[0] === 0 && tex[1] === 0);
+    setMode("source");
+    const sc = document.createElement("div"); sc.className = "ext-editor"; sc.innerHTML = '<div class="cm-editor"><div class="cm-scroller"></div></div>'; document.body.append(sc);
+    check("code field scroller scrolls itself", getComputedStyle(sc.querySelector(".cm-scroller")).overflowY === "auto"); sc.remove();
+  }
   closeSettings();
 
   // Drawing: editor widget, overlay editor, save through the note
