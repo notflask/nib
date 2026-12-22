@@ -375,6 +375,7 @@ export function createSuggestions() {
 
   /** Show in each editor the suggestions of its note. Cheap when there are none. `fresh`: type new ones in. */
   function sync(fresh = false) {
+    if (typeof __WEB__ !== "undefined" && __WEB__) return queue;   // agents only reach the desktop app
     return then(async () => {
       await refreshCounts();
       const views = host.readOnly() ? [] : host.views();
