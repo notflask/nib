@@ -68,26 +68,20 @@ html body .cm-tooltip.cm-tooltip {
 .cm-editor .power-marker * {
   color: var(--marker) !important;
 }
-.power-NOTE {
-  --alert: var(--status-1);
-}
-.power-TIP {
-  --alert: var(--status-3);
-}
-.power-IMPORTANT {
-  --alert: var(--tag-3);
-}
-.power-WARNING {
-  --alert: var(--status-2);
-}
-.power-CAUTION {
-  --alert: var(--status-4);
-}
+.power-NOTE, .power-INFO, .power-TODO { --alert: var(--status-1); }
+.power-TIP, .power-SUCCESS { --alert: var(--status-3); }
+.power-IMPORTANT, .power-EXAMPLE { --alert: var(--tag-3); }
+.power-WARNING, .power-QUESTION { --alert: var(--status-2); }
+.power-CAUTION, .power-FAILURE, .power-DANGER, .power-BUG { --alert: var(--status-4); }
+.power-ABSTRACT { --alert: var(--tag-1); }
+.power-QUOTE { --alert: var(--ink-faint); }
+/* the whole callout is a tinted block, the Markdown stays as written */
 .cm-editor .cm-line.power-alert {
-  box-shadow: inset 3px 0 var(--alert);
-  background: color-mix(in srgb, var(--alert) 9%, transparent);
+  box-shadow: inset 2px 0 var(--alert);
+  background: color-mix(in srgb, var(--alert) 7%, transparent);
 }
-.cm-editor .power-alert,
-.cm-editor .power-alert * {
+.cm-editor .power-alert-head,
+.cm-editor .power-alert-head * {
   color: var(--alert) !important;
 }
+.cm-editor .power-mark-text { background: var(--accent-soft); border-radius: 2px; }

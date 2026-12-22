@@ -1,0 +1,119 @@
+/* The Markdown extras (callouts, details, definition lists, contents, tables) and the preview's controls. */
+
+/* Callouts ------------------------------------------------------- */
+.callout { --c: var(--status-1); margin: 1em 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: color-mix(in srgb, var(--c) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent); }
+.callout-tip, .callout-success { --c: var(--status-3); }
+.callout-important, .callout-example { --c: var(--tag-3); }
+.callout-warning, .callout-question { --c: var(--status-2); }
+.callout-caution, .callout-failure, .callout-danger, .callout-bug { --c: var(--status-4); }
+.callout-abstract { --c: var(--tag-1); }
+.callout-quote { --c: var(--ink-faint); }
+.callout-title { display: flex; align-items: center; gap: var(--s2); font-weight: var(--fw-semibold); line-height: 1.4; }
+.callout-icon { flex: none; color: var(--c); }
+.callout-name { min-width: 0; }
+.callout-body { margin-top: var(--s2); }
+.callout-body > :first-child, .pv-details-body > :first-child { margin-top: 0; }
+.callout-body > :last-child, .pv-details-body > :last-child { margin-bottom: 0; }
+.callout .callout, .callout .pv-details { margin: var(--s2) 0; }
+
+/* Foldable callouts and <details> -------------------------------- */
+.preview summary { display: flex; align-items: center; gap: var(--s2); cursor: pointer; list-style: none; border-radius: var(--r-xs); }
+.preview summary::-webkit-details-marker { display: none; }
+.preview summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.callout-chevron { flex: none; color: var(--ink-faint); transition: transform var(--t-fast) var(--ease); }
+summary.callout-title > .callout-chevron { margin-left: auto; }
+details[open] > summary > .callout-chevron { transform: rotate(90deg); }
+.pv-details { margin: 1em 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hairline); padding: var(--s2) var(--s4); }
+.pv-details > summary { font-weight: var(--fw-medium); }
+.pv-details-body { margin-top: var(--s2); padding-bottom: var(--s1); }
+
+/* Text ----------------------------------------------------------- */
+.preview kbd { font-family: var(--font-mono); font-size: 0.8em; line-height: 1; padding: 2px 6px; border-radius: var(--r-xs); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline-strong), 0 2px 0 var(--hairline-strong); white-space: nowrap; }
+.preview dl { margin: 1em 0; }
+.preview dt { font-weight: var(--fw-semibold); margin-top: var(--s3); }
+.preview dd { margin: var(--s1) 0 0 var(--s6); color: var(--ink-soft); }
+.preview .pv-toc { margin: 1em 0; padding: var(--s2) var(--s4); border-left: 2px solid var(--accent-line); font-size: 0.93em; }
+.preview .pv-toc ul { list-style: none; margin: 0; padding: 0; }
+.preview .pv-toc li { margin: 0.2em 0; padding: 0; }
+.preview .pv-toc a { text-decoration: none; color: var(--ink-soft); }
+.preview .pv-toc a:hover { color: var(--accent); }
+.pv-toc-2 { margin-left: 1.2em !important; } .pv-toc-3 { margin-left: 2.4em !important; }
+.pv-toc-4, .pv-toc-5, .pv-toc-6 { margin-left: 3.6em !important; }
+
+/* Tasks ---------------------------------------------------------- */
+.preview li.task input { cursor: pointer; position: relative; }
+.preview li.task input:disabled { cursor: default; }
+.preview li.task input:not(:disabled):hover { border-color: var(--accent); }
+.preview li.task input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.preview li.task input { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.preview li.task input::after { content: ""; position: absolute; inset: -8px -6px; }   /* a finger-sized target */
+.preview li.task.is-done > p, .preview li.task.is-done { color: var(--ink-faint); }
+.preview li.task.is-done ul, .preview li.task.is-done ol { color: var(--ink); }
+
+/* Due dates ------------------------------------------------------ */
+.preview .pv-due { display: inline-flex; align-items: center; gap: 4px; vertical-align: baseline; font: inherit; font-size: 0.84em; font-variant-numeric: tabular-nums; line-height: 1.3; padding: 1px 8px 1px 6px; border: 0; border-radius: var(--r-pill); background: var(--sunken); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--hairline); cursor: pointer; }
+.preview .pv-due svg { flex: none; }
+.preview .pv-due:disabled { cursor: default; }
+.preview .pv-due:not(:disabled):hover { background: var(--hover); color: var(--ink); }
+.preview .pv-due:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.preview .pv-due.is-today { color: var(--accent); background: var(--accent-soft); box-shadow: none; }
+.preview .pv-due.is-over { color: var(--status-4); background: color-mix(in srgb, var(--status-4) 10%, transparent); box-shadow: none; }
+
+.pv-cal { position: fixed; z-index: 90; width: 252px; padding: var(--s2); border-radius: var(--r-md); background: var(--raised-glass); backdrop-filter: var(--pop-blur); -webkit-backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 12px 32px var(--shadow-key), 0 2px 8px var(--shadow-ambient); font: var(--fs-caption) var(--font-ui); color: var(--ink); animation: pop-in var(--t-fast) var(--ease); }
+.pv-cal button { border: 0; background: transparent; color: inherit; font: inherit; border-radius: var(--r-sm); cursor: pointer; }
+.pv-cal button:hover { background: var(--hover); }
+.pv-cal button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pv-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s1); }
+.pv-cal-head strong { font-weight: var(--fw-semibold); text-transform: capitalize; }
+.pv-cal .pv-cal-nav { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; color: var(--ink-soft); }
+.pv-flip { transform: rotate(180deg); }
+.pv-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.pv-cal-grid span { color: var(--ink-faint); font-size: var(--fs-micro); padding: 2px 0; }
+.pv-cal-grid button { height: 32px; padding: 0; font-variant-numeric: tabular-nums; }
+.pv-cal .is-out { color: var(--ink-ghost); }
+.pv-cal .is-today { color: var(--accent); font-weight: var(--fw-semibold); }
+.pv-cal .is-picked, .pv-cal .is-picked:hover { background: var(--accent); color: var(--ink-on-accent); }
+.pv-cal .pv-cal-today { width: 100%; height: 28px; margin-top: var(--s1); color: var(--ink-soft); }
+
+/* Headings: chevron, link, progress ------------------------------ */
+.preview > :is(h1, h2, h3, h4, h5, h6) { position: relative; }
+.preview .pv-folded { display: none !important; }
+.preview .pv-fold, .preview .pv-anchor { border: 0; background: transparent; color: var(--ink-faint); cursor: pointer; padding: 0; border-radius: var(--r-xs); display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 24px; opacity: 0; transition: opacity var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.preview .pv-fold { position: absolute; left: -22px; top: calc(0.625em - 12px); }
+.preview .pv-fold-icon { transform: rotate(90deg); transition: transform var(--t-fast) var(--ease); }
+.preview .pv-closed > .pv-fold .pv-fold-icon { transform: none; }
+.preview .pv-anchor { vertical-align: middle; margin-left: var(--s1); }
+.preview :is(h1, h2, h3, h4, h5, h6):is(:hover, :focus-within) > :is(.pv-fold, .pv-anchor), .preview .pv-closed > .pv-fold, .preview .pv-anchor.is-copied { opacity: 1; }
+.preview .pv-fold:hover, .preview .pv-anchor:hover { color: var(--accent); }
+.preview .pv-fold:focus-visible, .preview .pv-anchor:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); }
+.preview .pv-progress { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--s3); vertical-align: middle; font: var(--fs-micro) var(--font-ui); letter-spacing: 0; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.preview .pv-progress svg { fill: none; stroke: var(--hairline-strong); stroke-width: 3; }
+.preview .pv-progress .pv-arc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray var(--t-base) var(--ease); }
+.preview .pv-progress.is-full .pv-arc { stroke: var(--status-3); }
+.preview .pv-progress > span::after { content: attr(data-count); }
+/* room for the chevron where the column has little padding */
+@media (max-width: 720px) { .preview .pv-fold { position: static; margin-left: -4px; margin-right: 2px; vertical-align: middle; } }
+@media (hover: none) { .preview .pv-fold, .preview .pv-anchor { opacity: 0.55; } }
+
+/* Tables --------------------------------------------------------- */
+.preview .pv-table { position: relative; margin: 1em 0; max-width: 100%; width: fit-content; }
+.preview .pv-table-scroll { overflow-x: auto; }
+.preview .pv-table table { margin: 0; }
+.preview th[align="center"], .preview td[align="center"] { text-align: center; }
+.preview th[align="right"], .preview td[align="right"] { text-align: right; }
+.preview td { font-variant-numeric: tabular-nums; }
+.preview caption { caption-side: bottom; text-align: left; padding-top: var(--s2); font-size: 0.88em; color: var(--ink-faint); }
+.preview th.pv-sortable { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.preview th.pv-sortable:hover { color: var(--ink); }
+.preview th.pv-sortable:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.preview th[aria-sort="ascending"]::after { content: " ↑"; color: var(--accent); }
+.preview th[aria-sort="descending"]::after { content: " ↓"; color: var(--accent); }
+.preview .pv-table-tools { position: absolute; right: 0; bottom: 100%; z-index: 2; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--raised-glass); box-shadow: 0 0 0 1px var(--hairline), 0 4px 12px var(--shadow-ambient); opacity: 0; pointer-events: none; transition: opacity var(--t-fast) var(--ease); }
+.preview .pv-table:is(:hover, :focus-within) > .pv-table-tools { opacity: 1; pointer-events: auto; }
+.preview .pv-table-copy { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 0; background: transparent; color: var(--ink-soft); font: var(--fs-micro) var(--font-ui); border-radius: var(--r-xs); cursor: pointer; }
+.preview .pv-table-copy span::after { content: attr(data-kind); }
+.preview .pv-table-copy:hover { background: var(--hover); color: var(--ink); }
+.preview .pv-table-copy:focus-visible { outline: 2px solid var(--focus-ring); }
+@media (hover: none) { .preview .pv-table-tools { position: static; opacity: 1; pointer-events: auto; background: none; box-shadow: none; justify-content: flex-end; padding: 0; } }
+
+@media (prefers-reduced-motion: reduce) { .callout-chevron, .preview .pv-fold-icon, .preview .pv-arc, .pv-cal { transition: none !important; animation: none !important; } }

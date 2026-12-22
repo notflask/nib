@@ -309,6 +309,7 @@ export function excerpt(body) {
     if (line.trimStart().startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
+    t = t.replace(/^\[![A-Za-z]+\][+-]*/, "").trim();   // a callout marker is not text, its title is
     if (!t || t.startsWith("```")) continue;
     return chars(t).filter((c) => !"`*_".includes(c)).slice(0, 160).join("");
   }

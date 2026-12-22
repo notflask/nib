@@ -1021,6 +1021,27 @@ async function togglePin() {
 let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
+// what the note's own preview may do with the note (preview-interact.js); writes go through the editor: undo, autosave
+const openRow = () => (S.current == null ? null : byId(S.current));
+const previewActions = {
+  canEdit: () => !!openRow() && !openRow().trashed && !S.readOnly,
+  source: () => editor.getDoc(),
+  change: (change) => editor.change(change),
+  undo: () => editor.undo(),
+  redo: () => editor.redo(),
+  previewOnly: () => S.mode === "preview" && !document.querySelector("dialog[open]") && $("palette").hidden,
+  canJump: () => S.mode !== "source" && !!openRow(),
+  jump(line) {
+    if (S.mode === "preview") setMode("source");
+    const view = editor.view, at = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line))).from;
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    view.focus();
+  },
+  noteKey: () => [openRow()?.folder, openRow()?.title].filter(Boolean).join("/"),
+  noteTitle: () => openRow()?.title ?? "",
+  progress: () => settings.get().previewProgress,
+};
+
 // what previews need to resolve links and fill embeds
 const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
 const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
@@ -1876,6 +1897,7 @@ const ROWS = [
   ...font("fonts", "codeFont", N("Font"), N("Code blocks, inline code and line numbers.")),
   weight("fonts", "codeWeight"),
   { cat: "fonts", key: "ligatures", label: N("Ligatures"), hint: N("Join characters like -> => != when the font supports it."), type: "switch" },
+  { cat: "editor", key: "previewProgress", label: N("Task progress in the preview"), hint: N("A ring beside headings whose section has tasks."), type: "switch" },
   { cat: "fonts", section: N("Preview") },
   ...font("fonts", "previewFont", N("Font"), N("Body text of the rendered note.")),
   ...font("fonts", "previewHeadFont", N("Heading font")),
@@ -1959,7 +1981,7 @@ const ROW_ICON = {
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
-  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
+  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
@@ -3174,6 +3196,7 @@ async function boot() {
     onOpenUrl: openSafeUrl,
     ...previewRefs,
     fetchGithubSnippet: api.fetchGithubSnippet,
+    interact: previewActions,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
@@ -3213,7 +3236,7 @@ async function boot() {
     const ed = editor.view.scrollDOM, pv = $("preview");
     const anchors = () => {
       const base = pv.getBoundingClientRect().top - pv.scrollTop;
-      const list = [...pv.querySelectorAll(":scope > [data-line]")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
+      const list = [...pv.querySelectorAll(":scope > [data-line]:not(.pv-folded)")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
       return list.length >= 2 ? list : null;
     };
     const edToPv = () => {
@@ -3272,6 +3295,7 @@ async function boot() {
       $("meta").hidden = !cur.showMeta;
     }
     if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
+    if ("previewProgress" in changed && S.mode !== "source") previewNow();
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     tabs.render();
