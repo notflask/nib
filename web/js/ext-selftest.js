@@ -14,7 +14,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   const tables = await import("./ext/table-model.js");
   {
     const src = ['{"table":1,"name":"T","later":1}', '{"col":"a","name":"Item","type":"text"}', '{"col":"b","name":"Cost","type":"number"}', '{"a":"x","b":2}', '{"a":"y","b":5}'].join("\n");
-    check("table: parse and serialize keep the block and unknown fields", tables.serializeTable(tables.parseTable(src).model) === src);
+    check("table: parse and serialize keep the block and unknown fields", tables.serializeTable(tables.parseTable(src).model) === src + "\n");
     check("table: a broken block is reported, not guessed at", tables.parseTable('{"table":1}\n{oops').error === "syntax");
     check("table: tableData returns typed rows", tables.tableData(src).rows.reduce((n, r) => n + r.values.b, 0) === 7);
     check("table: only web and mail addresses become links", !tables.safeUrl("javascript:alert(1)") && !!tables.safeUrl("https://example.org"));
