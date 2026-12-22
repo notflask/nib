@@ -43,6 +43,7 @@ import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
+import { speechSupported, toggleDictation, checkDictation } from "./dictation-entry.js";
 import { foldActions, setFoldKey } from "./editor-fold.js";
 import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
@@ -479,6 +480,11 @@ function renderChrome() {
   $("btn-pin").classList.toggle("on", !!m?.pinned);
   $("btn-pin").innerHTML = icon("pin");
   $("btn-pin").disabled = !m || m.trashed;
+  if ($("btn-dictate")) {
+    $("btn-dictate").disabled = !m || m.trashed;
+    $("btn-dictate").title = tx("Dictate");
+    $("btn-dictate").setAttribute("aria-label", tx("Dictate"));
+  }
   $("btn-tags").innerHTML = icon("hash");
   $("btn-tags").disabled = !m || m.trashed;
   $("btn-tags").setAttribute("aria-haspopup", "menu");
@@ -774,6 +780,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
   suggestions.sync();
   setFoldKey(editor.view, byId(id)?.linkId);
+  checkDictation();
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -1107,6 +1114,14 @@ async function afterVaultSwitch(p) {
   await openTabs(await api.vaultPath());
   syncWindowTitle();
 }
+
+// Speech typed at the caret (web/js/dictation.js); only the focused editor, only a note that may be edited.
+const dictate = () => toggleDictation({
+  noteId: () => S.current,
+  canType: () => { const m = byId(S.current); return !!m && !m.trashed && !S.readOnly && !extHost.active(); },
+  showEditor: () => { if (S.mode === "preview") setMode("source"); },
+  view: () => editor.view,
+});
 
 // Properties strip (web/js/properties) and hover cards (web/js/hover-card.js).
 function initNoteCards() {
@@ -1840,6 +1855,7 @@ const ACTIONS = [
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
+  { id: "dictate", label: N("Dictate"), keys: "Mod+Alt+V", run: () => dictate() },
   { id: "tags", label: N("Search tags"), keys: "Mod+Shift+T", always: true, run: () => (P.open && P.mode === "tags" ? closePalette() : openTagPicker()) },
   { id: "save", label: N("Save now"), keys: "Mod+S", run: saveNow },
   { id: "search", label: N("Search notes"), keys: "Mod+F", run: () => { if (S.mode === "preview" || (S.mode === "split" && document.activeElement?.closest?.("#preview, .pv-find"))) { preview.find.open(); return; } searchList(); } },
@@ -2998,6 +3014,7 @@ const tabApp = {
   setReadOnly(on) {
     S.readOnly = on;
     editor.setReadOnly(on);
+    checkDictation();
     $("title").readOnly = on;
     document.documentElement.classList.toggle("vault-ro", on);
   },
@@ -3244,7 +3261,14 @@ async function boot() {
   });
   initNoteCards();
   initExtensions();
-  setSlashHost({ openTemplates });
+  setSlashHost({ openTemplates, dictate: speechSupported() ? dictate : null });
+  if (speechSupported()) {
+    const mic = document.createElement("button");
+    mic.className = "icon-btn"; mic.id = "btn-dictate"; mic.type = "button";
+    mic.innerHTML = icon("mic");
+    mic.onclick = dictate;
+    $("btn-pin").before(mic);
+  }
   setBlockHost({ showMenu, toast, noteTitle: () => byId(S.current)?.title });
   await ext.init();
   extHost.refresh();
@@ -3408,7 +3432,7 @@ async function selftest() {
   await blockSelftest(check, createEditor, settings.get());
   await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
-  statsTest(check); await historyTest(check, api, byId(S.current));
+  statsTest(check); check("dictation button only where the webview recognises speech", !!$("btn-dictate") === speechSupported()); await historyTest(check, api, byId(S.current));
   { const mode = S.mode; setMode("split"); await imageSelftest(check, preview); setMode(mode); }
   await (await import("./pdf/ui.js")).pdfSelftest(check);
   check("new note opens as Untitled", byId(S.current)?.title.startsWith("Untitled"));

@@ -1,7 +1,7 @@
 // Drawing model: scene validation, geometry and SVG building. Pure DOM-free logic except `picture`, which makes SVG nodes.
 // A scene is an array of elements: { id, k, p, c, w, fill?, dash?, rough?, g?, start?, end?, text? }
 //   k: r(ectangle) e(llipse) d(iamond) l(ine) a(rrow) p(en) t(ext)   p: points [[x,y],…]   c: palette index   w: 1|2|4|8
-import { cardOf } from "./card-model.js";
+import { cardOf, cardText } from "./card-model.js";
 
 export const LIMITS = { bytes: 1048576, elements: 500, points: 20000, text: 512, coord: 1e6 };
 export const PALETTE = ["ink", "accent", "tag-0", "tag-1", "tag-2", "tag-3"];
@@ -210,5 +210,8 @@ export function selftestDraw(check) {
   check("draw text is inert in SVG output", !!t && t.textContent.includes("<script>") && !root.querySelector("script") && !root.querySelector("img") && !window.__ndXss && svgIsClean(root));
   const dirty = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><script/></svg>', "image/svg+xml").documentElement;
   check("draw svg allow-list rejects scripts and handlers", !svgIsClean(dirty));
+  const card = { id: 8, k: "r", p: [[0, 0], [240, 128]], c: 0, w: 1, text: cardText("secret-link-id", "Exam plan") };
+  const shown = picture([card], { output: true });
+  check("draw note card: only the title leaves the whiteboard", shown.textContent === "Exam plan" && !new XMLSerializer().serializeToString(shown).includes("secret-link-id") && hit(card, [120, 60], 4));
   check("draw rough rendering is deterministic", new XMLSerializer().serializeToString(render({ ...rect, rough: true }, "#000")) === new XMLSerializer().serializeToString(render({ ...rect, rough: true }, "#000")));
 }
