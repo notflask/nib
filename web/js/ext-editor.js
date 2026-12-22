@@ -130,6 +130,7 @@ export function extSlashOptions() {
   return slashItems().map((s) => ({
     label: s.label,
     detail: s.detail,
+    inline: s.inline,
     apply(view, _, from, to) {
       if (s.run) {
         view.dispatch({ changes: { from: from - 1, to, insert: "" } });

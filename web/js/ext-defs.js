@@ -21,6 +21,8 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   tableName: "Database table", tableDescription: "Tables with column types, views and totals, stored inside the note.",
   chartName: "Charts", chartDescription: "Draw the numbers of a table as bar, line, area, scatter or pie charts.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
+  annotName: "Annotations", annotDescription: "Highlight passages and comment on them in the margin. Your note's text stays unchanged.",
+  annotMargin: "Comment cards in the margin",
   kanbanWidth: "Column width", kanbanDensity: "Card density", kanbanChips: "Show tags and due dates", kanbanDesc: "Show card descriptions",
   narrow: "Narrow", normal: "Normal", wide: "Wide", compact: "Compact", comfortable: "Comfortable",
   mermaidHeight: "Diagram height", mermaidLabel: "Show diagram label", hS: "Short", hM: "Medium", hL: "Tall", hAuto: "Unlimited",
@@ -139,6 +141,9 @@ export function defineBuiltinExtensions() {
     { key: "center", type: "switch", get label() { return EXT_TEXT.presentCenter; }, default: false },
     { key: "progress", type: "switch", get label() { return EXT_TEXT.presentProgress; }, default: true },
     { key: "count", type: "switch", get label() { return EXT_TEXT.presentCount; }, default: true },
+  ] });
+  def("annot", { icon: "comment", size: "≈ 40 KB", load: () => import("./ext/annot.js"), settings: [
+    sw("margin", "annotMargin", true),
   ] });
   // Off until the user wants it: nothing about a note is sent anywhere unless a server is entered and switched on.
   def("langcheck", { icon: "spell", size: "≈ 20 KB", defaultEnabled: false, load: () => import("./ext/lang-check.js"), settings: [

@@ -229,4 +229,32 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
     if (was) await ext.setEnabled("langcheck", true);
     if (local != null) localStorage.setItem("ext.local.v1", local);
   }
+  {
+    const was = ext.isEnabled("annot"), before = editor.getDoc();
+    setMode("source");
+    await ext.setEnabled("annot", true); await ext.ensureLoaded("annot");
+    const annot = (await import("./ext/annot.js")).current();
+    const text = "A passage worth a remark, and ==a highlight== beside it.";
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: text }, selection: { anchor: 0 } });
+    await sleep(1500);
+    const id = annot.create({ path: annot.list()[0]?.note ?? (await import("./ext/annot-core.js")).notePath(byId(S.current)), from: 2, to: 9 });
+    await annot.settled(); await sleep(300);
+    const mine = () => editor.view.dom.querySelector(`[data-annot="${id}"]`);
+    check("annotations: a highlight appears and the note's text is untouched", mine()?.textContent === "passage" && editor.getDoc() === text);
+    editor.view.dispatch({ changes: { from: 0, insert: "Intro. " }, userEvent: "input.type" }); await sleep(300);
+    check("annotations: the highlight follows the typing", mine()?.textContent === "passage");
+    annot.reply(id, "<img src=x onerror=alert(1)>"); await annot.settled(); annot.open(id); await sleep(400);
+    check("annotations: a comment is shown as text", !document.querySelector(".annot-card img") && [...document.querySelectorAll(".annot-text")].some((n) => n.textContent.startsWith("<img")));
+    setMode("preview"); await sleep(900);
+    check("annotations: ==highlight== stays a mark, the annotation adds no markup to the preview", host.querySelectorAll("mark").length === 1 && !host.querySelector("[data-annot]"));
+    setMode("source");
+    annot.remove(id); await annot.settled(); await sleep(300);
+    check("annotations: delete removes the highlight and can be undone", !mine() && (annot.undo(), true));
+    await annot.settled(); await sleep(300);
+    check("annotations: undo brings it back", !!mine());
+    await ext.setEnabled("annot", false); await sleep(300);
+    check("annotations off: no highlight, no button, no command", !editor.view.dom.querySelector("[data-annot]") && !document.querySelector('[data-ext-btn="annot"]') && !ext.commands().some((c) => c.ext === "annot"));
+    await ext.setEnabled("annot", was);
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: before } });
+  }
 }

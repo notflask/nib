@@ -3,6 +3,7 @@
 import { md5 } from "./vault-core.js";
 import { component } from "./vault-core.js";
 import { keepAncestor, settle } from "./conflicts.js";
+import { isPath, mergeBytes } from "../js/ext/annot-core.js";
 
 const DEFAULTS = { api: "https://www.googleapis.com/drive/v3", upload: "https://www.googleapis.com/upload/drive/v3", token: "https://oauth2.googleapis.com/token" };
 const FOLDER = "application/vnd.google-apps.folder";
@@ -24,7 +25,7 @@ const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Notes, image attachments and the shared settings file. Everything else stays local. */
 export function wanted(rel) {
-  if (shared(rel)) return true;
+  if (shared(rel) || isPath(rel)) return true;
   const parts = rel.split("/");
   if (parts.some((p) => !p || !component(p) || p === "." || p === ".." || /[\\:\0]/.test(p))) return false;
   const name = parts[parts.length - 1].toLowerCase();
@@ -197,6 +198,18 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
           // keep this side at the path, save the Drive version next to it, then upload this side
           const theirs = await remote.download(a.file.id);
           if (md5(theirs) !== a.file.md5) throw new Error("download was corrupted");
+          // annotation records merge field by field: nothing is lost and no copy is needed
+          if (isPath(a.path)) {
+            const merged = mergeBytes(await local.read(a.path), theirs);
+            if (merged) {
+              if ((await local.hash(a.path)) !== here[a.path]) break;
+              await local.write(a.path, merged);
+              const f = await remote.update(a.file.id, merged);
+              base[a.path] = { md5: md5(merged), id: f.id };
+              rep.uploaded++;
+              break;
+            }
+          }
           const copy = conflictName(a.path, nowMs, (p) => taken.has(p) || local.exists(p));
           await local.write(copy, theirs);
           taken.add(copy);
