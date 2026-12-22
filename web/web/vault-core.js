@@ -110,7 +110,7 @@ export function tags(front) {
     else if (flow) value = item.endsWith("]") ? item.slice(0, -1) : item;
     else value = item;
     for (const t of value.split(",")) {
-      const c = t.trim().replace(/^#+/, "");
+      const c = t.trim().replace(/^(["'])([^"'\\]*)\1$/, "$2").trim().replace(/^#+/, "");   // "two words" is the tag two words
       if (c) out.push(c);
     }
   }

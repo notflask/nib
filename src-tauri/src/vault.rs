@@ -58,6 +58,13 @@ const TICK: Duration = Duration::from_secs(3);
 const SETTLE: usize = 256;
 const VERIFY: usize = 32;
 
+/// `"two words"` in a YAML list is the tag `two words`.
+fn unquoted(s: &str) -> &str {
+    ['"', '\''].into_iter()
+        .find_map(|q| s.strip_prefix(q)?.strip_suffix(q).filter(|inner| !inner.contains(['"', '\'', '\\'])))
+        .map_or(s, str::trim)
+}
+
 fn closes_flow(item: &str) -> bool {
     item.strip_prefix(']').is_some_and(|tail| tail.is_empty() || tail.trim_start().starts_with('#'))
 }
@@ -164,7 +171,7 @@ impl Note {
                 };
                 value.split(',')
             })
-            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .map(|t| unquoted(t.trim()).trim_start_matches('#').to_string())
             .filter(|t| !t.is_empty())
             .collect()
     }
@@ -968,6 +975,17 @@ mod tests {
         let changed = v.rescan(None);
         assert!(v.notes[a].trashed && v.notes[b].trashed && changed.len() == 3);
         assert_eq!(v.notes[v.find_title("C").unwrap()].body, "two");
+    }
+
+    #[test]
+    fn quoted_tags_lose_their_quotes() {
+        let tags = |front: &str| {
+            let d = tempfile::tempdir().unwrap();
+            fs::write(d.path().join("A.md"), format!("---\n{front}\n---\n\ntext")).unwrap();
+            Vault::load(d.path()).unwrap().notes[0].tags()
+        };
+        assert_eq!(tags("tags:\n  - \"two words\"\n  - 'x'\n  - plain"), ["two words", "x", "plain"]);
+        assert_eq!(tags("tags: [\"#a\", b, \"it's\"]"), ["a", "b", "\"it's\""]);
     }
 
     #[test]
