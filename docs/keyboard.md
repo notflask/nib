@@ -34,3 +34,7 @@ Enable **Settings → Hotkeys → Vim navigation**. The badge shows the zone, mo
 - **dd / x** ask to move the note to Trash. Confirm with Enter or cancel with Esc. **u** restores the last trashed note.
 - In Settings, **gt / gT** change categories. Tab between categories and rows. **h / l** adjust sliders and segments. **Space / Enter** toggle switches. **/** searches settings.
 - **Ctrl-w h/k** move left and **Ctrl-w j/l** move right, including from the editor. Use **Ctrl-[** or press **Esc twice** in editor normal mode to return to the list. Enable **Editor → Vim keys** separately for CodeMirror motions, operators and commands such as `:w`.
+
+## Agent suggestions
+
+`Mod+Alt+J` next suggestion, `Mod+Alt+Y` accept, `Mod+Alt+Backspace` reject, `Esc` close the card. Accept and reject act on the selected suggestion (the first press selects one). `Mod+Z` takes an acceptance back and the suggestion returns; a rejection cannot be undone.

@@ -1,0 +1,3 @@
+/* The desktop app: everything, plus what only it has (agents). The web build takes index.css alone. */
+@import "./index.css";
+@import "./suggest.css";

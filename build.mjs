@@ -28,12 +28,19 @@ const noEval = {
 };
 
 const appVersion = JSON.parse((await import("node:fs")).readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+/** Safari before 18 ignores a variable in -webkit-backdrop-filter (its only spelling there): write the value itself. */
+const glass = { name: "glass-blur", setup(b) {
+  const blur = /--pop-blur:\s*([^;]+);/.exec(readFileSync("web/css/tokens.css", "utf8"))[1];
+  b.onLoad({ filter: /[\\/]web[\\/](css|web)[\\/][^\\/]+\.css$/ }, (a) => ({
+    loader: "css", contents: readFileSync(a.path, "utf8").replace(/-webkit-backdrop-filter:\s*var\(--pop-blur\)/g, `-webkit-backdrop-filter: ${blur}`),
+  }));
+} };
 const opts = {
   define: { __APP_VERSION__: JSON.stringify(appVersion), __WEB__: String(web) },   // version shown on the About page; true in the browser build
-  plugins: [noEval],
+  plugins: [noEval, glass],
   entryPoints: web
     ? { app: "web/web/main.js", style: "web/web/index.css", "typst-worker": "web/js/typst/worker.js", "replace-worker": "web/web/replace-worker.js" }
-    : { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/index.css", "typst-worker": "web/js/typst/worker.js" },   // the worker owns the Typst compiler (web/js/typst/engine.js)
+    : { app: "web/js/main.js", tray: "web/js/tray.js", style: "web/css/desktop.css", "typst-worker": "web/js/typst/worker.js" },   // the worker owns the Typst compiler (web/js/typst/engine.js)
   alias: web ? {
     "@tauri-apps/api/core": "./web/web/tauri-core.js",
     "@tauri-apps/api/event": "./web/web/tauri-event.js",

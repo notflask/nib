@@ -8,6 +8,7 @@
 @import "./onboarding.css";
 @import "./season.css";
 @import "./editor-power.css";
+@import "./editor-blocks.css";
 @import "./images.css";
 @import "./links.css";
 @import "./refs.css";
@@ -19,7 +20,6 @@
 @import "./vault-search.css";
 @import "./agent-activity.css";
 @import "./agent-writer.css";
-@import "./suggest.css";
 @import "./telescope.css";
 @import "./windows.css";
 @import "./organize.css";
