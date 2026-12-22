@@ -43,6 +43,7 @@ export const TEXT = i18nObject("share-ui", {
   wikiLinks: "Links to other notes become plain text",
   noAccount: "Sharing needs a Nib account: the page is stored there, encrypted.",
   openAccount: "Open account settings",
+  noShares: "Shared links are not available on this server yet.",
   failedRender: "This note could not be prepared.",
   tooLarge: "This note is too large to share.",
   list: "Shared links",
@@ -55,7 +56,8 @@ export const TEXT = i18nObject("share-ui", {
 });
 const T = TEXT;
 const DAYS = [[1, "day1"], [7, "day7"], [30, "day30"], [0, "never"]];
-const message = (e) => String(e?.message || e);
+// a server without the share routes answers a bare 404
+const message = (e) => { const s = String(e?.message || e); return /answered 404/.test(s) ? T.noShares : s; };
 const dateOf = (secs) => new Date(secs * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
 const theme = () => document.documentElement.dataset.theme || "";
 

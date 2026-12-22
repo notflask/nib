@@ -1744,6 +1744,7 @@ export default {
   "share-ui.wikiLinks": "Links to other notes become plain text",
   "share-ui.noAccount": "Sharing needs a Nib account: the page is stored there, encrypted.",
   "share-ui.openAccount": "Open account settings",
+  "share-ui.noShares": "Shared links are not available on this server yet.",
   "share-ui.failedRender": "This note could not be prepared.",
   "share-ui.tooLarge": "This note is too large to share.",
   "share-ui.list": "Shared links",

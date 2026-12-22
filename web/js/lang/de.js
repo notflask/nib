@@ -1533,6 +1533,7 @@ export default {
   "share-ui.wikiLinks": "Links zu anderen Notizen werden reiner Text",
   "share-ui.noAccount": "Zum Teilen brauchst du ein Nib-Konto: Die Seite wird dort verschlüsselt gespeichert.",
   "share-ui.openAccount": "Kontoeinstellungen öffnen",
+  "share-ui.noShares": "Geteilte Links gibt es auf diesem Server noch nicht.",
   "share-ui.failedRender": "Diese Notiz konnte nicht vorbereitet werden.",
   "share-ui.tooLarge": "Diese Notiz ist zu groß zum Teilen.",
   "share-ui.list": "Geteilte Links",
