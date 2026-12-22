@@ -702,6 +702,7 @@ async function refreshAll() {
   renderChrome();
   tabs.reconcile();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
+  calendar?.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -751,6 +752,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
   t.key = [o.meta.folder, o.meta.title];
   t.trashed = !!o.meta.trashed;
+  if (push) calendar?.close();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -918,6 +920,7 @@ async function showFirstOrEmpty(at = 0) {
 }
 
 async function go(delta) {
+  calendar?.close();
   let p = S.hpos + delta;
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
@@ -928,6 +931,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  calendar?.close();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -1058,6 +1062,7 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  calendar?.close();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -1123,6 +1128,42 @@ async function showGraph(local = false) {
     color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : n.folder ? tagCss(n.folder.split("/")[0]) : ""),
   }, { local });
 }
+
+// ── Calendar (web/js/calendar, loaded on first use) ───────
+let calendar = null;
+const calendarOpen = () => !!calendar?.isOpen();
+async function showCalendar() {
+  if (calendarOpen()) { calendar.close(); return; }
+  await flush(); // dates typed just now count
+  if (!calendar) {
+    const { createCalendar } = await import("./calendar/view.js");
+    calendar ||= createCalendar({
+      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
+      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+      openAt: openNoteAt,
+      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
+    });
+  }
+  closeSettings();
+  $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
+  await calendar.show();
+}
+/** Show a note and put the caret on a line of it (null: just the note). */
+async function openNoteAt(id, line) {
+  calendar?.close();
+  await revealNote(id);
+  if (S.current !== id) return;
+  window.dispatchEvent(new Event("nib-open"));
+  if (line == null) return;
+  if (S.mode === "preview") setMode("source");
+  const at = editor.view.state.doc.line(Math.min(line + 1, editor.view.state.doc.lines));
+  editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+  editor.focus();
+}
+// shortcuts that still mean something while the calendar covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
 
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
@@ -1230,7 +1271,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed;
+  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1252,6 +1293,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
@@ -1267,7 +1309,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1698,6 +1740,7 @@ const ACTIONS = [
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -2576,6 +2619,7 @@ function wire() {
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
   $("btn-graph").onclick = () => showGraph();
+  $("btn-calendar").onclick = () => showCalendar();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2703,6 +2747,11 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+      const combo = comboOf(e);
+      const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (!act || !OVER_CALENDAR.has(act.id)) return;
+    }
     if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
@@ -3042,6 +3091,7 @@ async function boot() {
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
   $("btn-graph").innerHTML = icon("graph");
+  $("btn-calendar").innerHTML = icon("calendar");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -4036,6 +4086,7 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });

@@ -88,6 +88,10 @@ export const DEFAULTS = Object.freeze({
   seasonLights: false,     // December–January top-edge garland (off by default)
   seasonSnowIntensity: 50, // % snow particle density (10..100)
   language: "auto",        // auto | en | de | uk | ru
+  calendarNote: "",        // note new calendar entries go to ("" = "Calendar")
+  calendarDaily: false,    // ...or the daily note of the day instead
+  calendarCreated: false,  // show notes on the day they were created
+  calendarWeekNumbers: false,
 });
 
 export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
@@ -144,6 +148,8 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("editorWidth", (v) => ["full", "readable"].includes(v));
   if (Number.isFinite(input.previewWidth)) o.previewWidth = Math.round(clamp(input.previewWidth, RANGE.previewWidth) / 20) * 20;
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
+  for (const k of ["calendarDaily", "calendarCreated", "calendarWeekNumbers"]) pick(k, (v) => typeof v === "boolean");
+  if (typeof input.calendarNote === "string") o.calendarNote = input.calendarNote.replace(/[\r\n/\\]+/g, " ").slice(0, 120);
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
   pick("agentWrite", (v) => typeof v === "boolean");
