@@ -61,7 +61,7 @@ const follow = (p) => {   // static imports only: what has to arrive before the 
 follow("app.js");
 follow("chunks/" + readdirSync(join(dist, "chunks")).find((f) => /^main-[A-Z0-9]{8}\.js$/.test(f)));
 check("size: JavaScript for the first screen", [...seen].reduce((a, p) => a + size(p), 0) / 1024, 1900, "KB");
-check("size: stylesheet", size("style.css") / 1024, 315, "KB");   // 300 until folding, the block handle and annotations
+check("size: stylesheet", size("style.css") / 1024, 300, "KB");
 const sw = readFileSync(join(dist, "sw.js"), "utf8");
 const list = (name) => JSON.parse(new RegExp(`const ${name} = (\\[.*?\\]);`).exec(sw)[1]);
 const shell = list("SHELL").filter((p) => p !== "/"), engine = list("KEEP");

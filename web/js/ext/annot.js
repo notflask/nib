@@ -1,6 +1,7 @@
 // Annotations: highlights and comments on passages of a note, kept beside it in .nib/annotations (never in the
 // note's text). This file is the controller; annot-core.js is the data, annot-editor.js the editor side,
 // annot-ui.js the cards. See docs/annotations.md.
+import { lazyStyle } from "../lazy-style.js";
 import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
 import { toast } from "../toast.js";
@@ -758,6 +759,7 @@ let live = null;
 export const current = () => live;
 
 export function activate(api) {
+  lazyStyle("ext-annot");
   const c = createController(api);
   live = c;
   api.registerEditorExtension(editorExtension(c));
