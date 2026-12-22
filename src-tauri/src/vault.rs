@@ -58,6 +58,13 @@ const TICK: Duration = Duration::from_secs(3);
 const SETTLE: usize = 256;
 const VERIFY: usize = 32;
 
+/// `"two words"` in a YAML list is the tag `two words`.
+fn unquoted(s: &str) -> &str {
+    ['"', '\''].into_iter()
+        .find_map(|q| s.strip_prefix(q)?.strip_suffix(q).filter(|inner| !inner.contains(['"', '\'', '\\'])))
+        .map_or(s, str::trim)
+}
+
 fn closes_flow(item: &str) -> bool {
     item.strip_prefix(']').is_some_and(|tail| tail.is_empty() || tail.trim_start().starts_with('#'))
 }
@@ -164,7 +171,7 @@ impl Note {
                 };
                 value.split(',')
             })
-            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .map(|t| unquoted(t.trim()).trim_start_matches('#').to_string())
             .filter(|t| !t.is_empty())
             .collect()
     }
@@ -474,11 +481,20 @@ impl Vault {
                 let note = &mut self.notes[i];
                 let text = read_note(&self.root, &note.path)?;
                 let (front, body) = split_front(&text);
-                if !wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title)) {
+                // properties that are a link to the note (`parent: "[[Old]]"`) follow it too
+                let relinked = crate::front::map_values(&front, |v| {
+                    crate::front::link_target(v).and_then(|_| rewrite_links(v, &old, &title, is_title))
+                });
+                let in_body = wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title));
+                if !in_body && relinked.is_none() {
                     return Ok(());
                 }
-                let rewritten = rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?;
-                note.front = front;
+                let rewritten = if in_body {
+                    rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?
+                } else {
+                    body.clone()
+                };
+                note.front = relinked.unwrap_or(front);
                 note.body = body;
                 note.revision = Sha256::digest(text).into();
                 self.write_body(i, rewritten)
@@ -649,6 +665,20 @@ impl Vault {
         if !(0..=4).contains(&s) { return Err(io::ErrorKind::InvalidInput.into()); }
         let old = self.notes[idx].front.clone();
         self.notes[idx].set_status(s);
+        self.save(idx).inspect_err(|_| self.notes[idx].front = old)
+    }
+
+    /// Replaces the front matter, if it is still `expect` and the result cannot be mistaken for part of the body.
+    pub fn set_front(&mut self, idx: usize, expect: &str, front: String) -> io::Result<()> {
+        let note = &mut self.notes[idx];
+        if note.front != expect { return Err(io::Error::other("save conflict: the properties changed")); }
+        let old = std::mem::replace(&mut note.front, front);
+        let (head, body) = split_front(&note.serialize());
+        let trim = |s: &str| s.trim_end_matches(['\r', '\n']).to_owned();
+        if body != note.body || trim(&head) != trim(&note.front) {
+            note.front = old;
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.save(idx).inspect_err(|_| self.notes[idx].front = old)
     }
 
@@ -945,6 +975,17 @@ mod tests {
         let changed = v.rescan(None);
         assert!(v.notes[a].trashed && v.notes[b].trashed && changed.len() == 3);
         assert_eq!(v.notes[v.find_title("C").unwrap()].body, "two");
+    }
+
+    #[test]
+    fn quoted_tags_lose_their_quotes() {
+        let tags = |front: &str| {
+            let d = tempfile::tempdir().unwrap();
+            fs::write(d.path().join("A.md"), format!("---\n{front}\n---\n\ntext")).unwrap();
+            Vault::load(d.path()).unwrap().notes[0].tags()
+        };
+        assert_eq!(tags("tags:\n  - \"two words\"\n  - 'x'\n  - plain"), ["two words", "x", "plain"]);
+        assert_eq!(tags("tags: [\"#a\", b, \"it's\"]"), ["a", "b", "\"it's\""]);
     }
 
     #[test]
