@@ -38,6 +38,7 @@ import { mergeBodies } from "./recover.js";
 import { TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
+import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
@@ -1781,7 +1782,6 @@ const ROWS = [
 
   { cat: "editor", section: N("Display") },
   { cat: "editor", key: "lineNumbers", label: N("Line numbers"), hint: N("Relative counts the distance from the cursor line."), type: "seg", options: [["off", N("Off")], ["absolute", N("Absolute")], ["relative", N("Relative")]] },
-  { cat: "editor", key: "smoothCursor", label: N("Smooth cursor"), hint: N("Soft blink, gliding caret and fading selections."), type: "switch" },
   { cat: "editor", key: "activeLine", label: N("Highlight current line"), type: "switch" },
   { cat: "editor", key: "inlineImages", get label() { return IMAGE_TEXT.setting; }, type: "switch" },
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
@@ -1828,7 +1828,7 @@ function controlFor(r, cur) {
       <div class="s-section">${tx("Built-in")}</div>${grid(false)}`;
   }
   if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
-  if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
+  if (r.type === "sample") return r.html || `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "resetAppearance") return `<button class="btn quiet" id="appearance-reset">${tx("Reset")}</button>`;
@@ -1852,8 +1852,9 @@ const ROW_ICON = {
   language: ["globe", 1], defaultMode: ["split", 1], transparency: ["drop", 2], glass: ["sliders", 2], animations: ["sparkle", 3],
   theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
-  lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
+  lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
   ...SEASON_ROW_ICONS,
@@ -3770,6 +3771,7 @@ async function selftest() {
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
   await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
+  await editorMotionSelftest({ check, sleep, editor });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3777,7 +3779,7 @@ async function selftest() {
   editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ":", shiftKey: true, bubbles: true }));
   await sleep(300);
   const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
-  settings.set({ smoothCursor: true });
+  settings.set({ cursorMotion: "calm" });
   await sleep(50);
   const cur = editor.view.dom.querySelector(".cm-fat-cursor");
   const cs = cur && getComputedStyle(cur);

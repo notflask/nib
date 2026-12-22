@@ -157,7 +157,8 @@
 /* ── Vim mode badge ───────────────────────────────────── */
 .vim-badge { position: absolute; right: var(--s5); bottom: var(--s3); height: 20px; padding: 0 var(--s2); border-radius: var(--r-pill); display: flex; align-items: center; font-family: var(--font-mono); font-size: var(--fs-micro); font-weight: var(--fw-medium); letter-spacing: 0.04em; color: var(--ink-soft); background: var(--sunken); z-index: 5; }
 .vim-badge[hidden] { display: none; }
-.vim-badge[data-mode="insert"] { color: var(--accent); background: var(--accent-soft); }
+.vim-badge[data-mode="insert"] { color: var(--status-2); background: color-mix(in srgb, var(--status-2) 16%, transparent); }
+.vim-badge[data-mode="replace"] { color: var(--status-3); background: color-mix(in srgb, var(--status-3) 16%, transparent); }
 .vim-badge[data-mode="visual"] { color: var(--status-1); background: color-mix(in srgb, var(--status-1) 14%, transparent); }
 
 /* ── Settings sheet ───────────────────────────────────── */
@@ -526,6 +527,7 @@
 #zone-badge .zb-mode { height: 26px; padding: 0 var(--s3); border-radius: var(--r-pill); display: inline-flex; align-items: center; font-weight: var(--fw-semibold); letter-spacing: 0.08em; font-size: 12px; color: var(--ink-soft); background: var(--sunken); }
 #zone-badge[data-mode="normal"] .zb-mode { color: var(--accent); background: var(--accent-soft); }
 #zone-badge[data-mode="insert"] .zb-mode, #zone-badge[data-mode="input"] .zb-mode { color: var(--status-2, var(--accent)); background: color-mix(in srgb, var(--status-2, var(--accent)) 16%, transparent); }
+#zone-badge[data-mode="replace"] .zb-mode { color: var(--status-3); background: color-mix(in srgb, var(--status-3) 16%, transparent); }
 #zone-badge[data-mode="visual"] .zb-mode, #zone-badge[data-mode="v-line"] .zb-mode, #zone-badge[data-mode="v-block"] .zb-mode { color: var(--status-1); background: color-mix(in srgb, var(--status-1) 16%, transparent); }
 #zone-badge .zb-zone { padding: 0 var(--s3) 0 var(--s2); color: var(--ink); font-weight: var(--fw-medium); }
 #zone-badge .zb-keys { margin-right: var(--s2); padding: 1px 7px; border-radius: var(--r-xs); font: inherit; font-family: var(--font-mono); background: var(--sunken); color: var(--ink-soft); box-shadow: 0 1px 0 var(--hairline); }
