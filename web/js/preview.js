@@ -87,7 +87,8 @@ function parseParts(md, body, map, footnotes) {
 const unbalanced = (html) => ["mark", "sub", "sup", "kbd"].some((tag) => html.split(`<${tag}>`).length !== html.split(`</${tag}>`).length);
 
 export function createPreview(host, options) {
-  const { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false } = options;
+  // `offline`: nothing is fetched from the network (a hover card must not tell anyone it was looked at)
+  const { onOpenWiki, onOpenUrl, hasNote, fetchGithubSnippet, staticView = false, offline = false } = options;
   // embeds: `loadNote` finds the note, `self` is the note being shown (null: the open one), `nested` marks a child
   const { loadNote, exists = () => false, self = null, nested = false, chain, budget, interact: app = null } = options;
   let timer = 0;
@@ -124,6 +125,10 @@ export function createPreview(host, options) {
 
   function build(html) {
     tpl.innerHTML = html;
+    // still inert inside the template: a remote source removed here is never requested
+    if (offline) for (const el of tpl.content.querySelectorAll("img, video, audio, source, iframe, object, embed")) {
+      for (const a of ["src", "srcset", "poster", "data"]) if (/^\s*(https?:)?\/\//i.test(el.getAttribute(a) || "")) el.removeAttribute(a);
+    }
     return [...tpl.content.childNodes];
   }
 
@@ -181,7 +186,7 @@ export function createPreview(host, options) {
     let fresh;
     if (parsed.rawHtml) {
       // raw HTML may open in one block and close in another: let the browser parse the document as a whole
-      host.innerHTML = parsed.parts.map((p) => p.html).join("");
+      host.replaceChildren(...build(parsed.parts.map((p) => p.html).join("")));
       shown = [];
       fresh = [...host.children];
       const kids = [...host.children];
@@ -214,7 +219,7 @@ export function createPreview(host, options) {
     const own = self ?? options.current?.() ?? null;
     return hydrateEmbeds(host, {
       create: createPreview, loadNote, exists, self: own, budget,
-      chain: chain ?? (own ? [own.id + ":"] : []), options: { exists, hasNote, onOpenWiki, onOpenUrl, fetchGithubSnippet },
+      chain: chain ?? (own ? [own.id + ":"] : []), options: { exists, hasNote, onOpenWiki, onOpenUrl, fetchGithubSnippet, offline },
     });
   }
 

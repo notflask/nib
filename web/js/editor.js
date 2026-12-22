@@ -3,6 +3,7 @@ import { tx } from "./i18n.js";
 import { powerComplete, powerExtensions } from "./editor-power.js";
 import { extWidgets, refreshWidgets } from "./ext-editor.js";
 import { multiCursors } from "./editor-cursors.js";
+import { editorMotion } from "./editor-motion.js";
 import { autocompletion } from "@codemirror/autocomplete";
 // Markdown editor: CodeMirror 6 with a "live preview" layer.
 // Markers (## ** [[ ]] - [ ]) are hidden while the caret is elsewhere
@@ -183,7 +184,7 @@ function numbers(kind) {
 }
 
 // ── Source mode: plain Markdown, coloured ─────────────────
-const sourceStyle = HighlightStyle.define([
+export const sourceStyle = HighlightStyle.define([
   { tag: t.heading, color: "var(--syntax-heading)", fontWeight: "600" },
   { tag: t.strong, fontWeight: "600", color: "var(--syntax-strong)" },
   { tag: t.emphasis, fontStyle: "italic" },
@@ -396,6 +397,7 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
           u.view.requestMeasure(this.measure);
       }
     }),
+    editorMotion,   // after vimSlot: it reads Vim's mode
     numSlot.of(numbers(cfg.lineNumbers)),
     imageSlot.of(cfg.inlineImages ? imageWidgets : []),
     wrapSlot.of(cfg.wordWrap ? EditorView.lineWrapping : []),

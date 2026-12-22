@@ -5,7 +5,7 @@
 .editor-host .cm-editor .cm-scroller { font-family: var(--editor-font); font-weight: var(--editor-weight, 400); overflow: visible !important; line-height: var(--editor-lh); }
 .cm-editor .cm-content { padding: 0 var(--s4) !important; font-size: var(--editor-size); color: var(--ink); caret-color: var(--accent); max-width: var(--prose-max); }
 .cm-editor .cm-line { padding: 0 !important; }
-.cm-cursor, .cm-dropCursor { border-left: 2px solid var(--accent) !important; margin-left: -1px; }
+.cm-cursor, .cm-dropCursor { border-left: 2px solid var(--caret, var(--accent)) !important; margin-left: -1px; }
 .cm-selectionBackground, .cm-focused .cm-selectionBackground { background: var(--selection, var(--accent-soft)) !important; }
 .cm-placeholder { color: var(--ink-ghost); }
 .cm-marker { color: var(--syntax-marker); }
@@ -51,7 +51,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .cm-editor .cm-numbers .cm-gutterElement { line-height: calc(var(--editor-size) * var(--editor-lh)); }
 
 /* Vim ----------------------------------------------------- */
-.cm-editor .cm-fat-cursor, .cm-editor:not(.cm-focused) .cm-fat-cursor { border: 0 !important; margin-left: 0; background: color-mix(in srgb, var(--accent) 55%, transparent) !important; outline: none; }
+.cm-editor .cm-fat-cursor, .cm-editor:not(.cm-focused) .cm-fat-cursor { border: 0 !important; margin-left: 0; background: color-mix(in srgb, var(--caret, var(--accent)) 55%, transparent) !important; outline: none; }
 .cm-editor .cm-panels { position: fixed; left: var(--pane-left, 560px); right: 0; bottom: var(--s4); background: transparent; border: 0; display: flex; justify-content: center; pointer-events: none; z-index: 20; }
 .cm-editor .cm-panels-bottom { border: 0; }
 .cm-editor .cm-vim-panel { pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 360px; padding: 8px 14px; border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline), 0 12px 32px var(--shadow-key), 0 2px 6px var(--shadow-ambient); font-family: var(--font-mono); font-size: 13px; color: var(--ink); }
@@ -122,7 +122,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 [data-smooth="on"] .cm-editor .cm-cursorLayer { animation: none !important; }
 [data-smooth="on"] .cm-editor :is(.cm-cursor, .cm-fat-cursor) {
   animation: cur-a 1.1s ease-in-out infinite;
-  transition: left 95ms ease-out, top 95ms ease-out, width 95ms ease-out, height 95ms ease-out, background-color 140ms var(--ease);
+  transition: left var(--cursor-ms, 95ms) ease-out, top var(--cursor-ms, 95ms) ease-out, width var(--cursor-ms, 95ms) ease-out, height var(--cursor-ms, 95ms) ease-out, background-color 140ms var(--ease), border-color 140ms var(--ease);
 }
 [data-smooth="on"] .cm-editor[data-kick="b"] :is(.cm-cursor, .cm-fat-cursor) { animation-name: cur-b; }
 @keyframes cur-a { 0%, 46% { opacity: 1; } 68%, 82% { opacity: 0.1; } 100% { opacity: 1; } }
@@ -133,7 +133,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 }
 @keyframes sel-in { from { opacity: 0; } }
 /* block caret (Vim normal mode) glows a little more than the thin one */
-[data-smooth="on"] .cm-editor .cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--accent); }
+[data-smooth="on"] .cm-editor .cm-fat-cursor { border-radius: 2px; box-shadow: 0 0 10px -2px var(--caret, var(--accent)); }
 
 /* Cursor style: Vim normal-mode .cm-fat-cursor keeps its own block */
 [data-cursor="block"] .cm-editor:not(:has(.cm-vimCursorLayer)) .cm-cursor {
@@ -141,7 +141,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
   margin-left: 0;
   font-size: var(--editor-size);
   width: 1ch;
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--caret, var(--accent)) 55%, transparent);
   border-radius: 1.5px;
 }
 [data-cursor="underline"] .cm-editor:not(:has(.cm-vimCursorLayer)) .cm-cursor {
@@ -149,7 +149,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
   margin-left: 0;
   font-size: var(--editor-size);
   width: 1ch;
-  border-bottom: 2px solid var(--accent);
+  border-bottom: 2px solid var(--caret, var(--accent));
   box-sizing: border-box;
 }
 
@@ -168,11 +168,11 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .cm-editor:not(.cm-focused) .nib-carets { display: none; }
 .cm-editor :is(.nib-caret, .nib-sel) { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .cm-editor .nib-sel { background: var(--selection, var(--accent-soft)); border-radius: 2px; }
-.cm-editor .nib-caret { width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; box-sizing: border-box; }
-[data-cursor="block"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; border-radius: 1.5px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
-[data-cursor="underline"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; background: none; border-radius: 0; border-bottom: 2px solid var(--accent); }
-.cm-editor[data-fat] .nib-caret { width: var(--w); margin-left: 0; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
-[data-smooth="on"] .cm-editor[data-fat] .nib-caret { box-shadow: 0 0 10px -2px var(--accent); }
+.cm-editor .nib-caret { width: 2px; margin-left: -1px; background: var(--caret, var(--accent)); border-radius: 1px; box-sizing: border-box; }
+[data-cursor="block"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; border-radius: 1.5px; background: color-mix(in srgb, var(--caret, var(--accent)) 55%, transparent); }
+[data-cursor="underline"] .cm-editor .nib-caret { width: var(--w); margin-left: 0; background: none; border-radius: 0; border-bottom: 2px solid var(--caret, var(--accent)); }
+.cm-editor[data-fat] .nib-caret { width: var(--w); margin-left: 0; border: 0; border-radius: 2px; background: color-mix(in srgb, var(--caret, var(--accent)) 45%, transparent); }
+[data-smooth="on"] .cm-editor[data-fat] .nib-caret { box-shadow: 0 0 10px -2px var(--caret, var(--accent)); }
 /* one blink for the whole layer: every cursor is in step, and only one thing animates however many there are */
 .cm-editor .nib-carets { animation: nib-blink-a 1.2s step-end infinite; }
 .cm-editor[data-kick="b"] .nib-carets { animation-name: nib-blink-b; }
@@ -185,6 +185,34 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 [data-smooth="on"] .cm-editor .nib-many .nib-sel { transition: transform 95ms ease-out; }
 [data-smooth="on"] .cm-editor .nib-snap :is(.nib-caret, .nib-sel) { transition: none; }
 [data-cursor-blink="off"] .cm-editor .nib-carets { animation: none !important; }
+
+/* Cursor motion (editor-motion.js) ------------------------ */
+/* Each Vim mode has its own colour, the same as its badge. */
+[data-mode-colors="on"] :is(.cm-editor, nib-cursor-preview)[data-vim-mode="insert"] { --caret: var(--status-2); }
+[data-mode-colors="on"] :is(.cm-editor, nib-cursor-preview)[data-vim-mode="visual"] { --caret: var(--status-1); }
+[data-mode-colors="on"] :is(.cm-editor, nib-cursor-preview)[data-vim-mode="replace"] { --caret: var(--status-3); }
+.cm-editor[data-vim-mode="replace"] .cm-fat-cursor { background: transparent !important; border-bottom: 2px solid var(--caret, var(--accent)) !important; box-shadow: none; border-radius: 0; }
+
+.nib-motion { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* while the caret is drawn here, the stock ones keep their place but are not painted */
+.cm-editor[data-nib-caret] .cm-cursorLayer { visibility: hidden; }
+.cm-editor .nib-motion :is(.nib-fly, .nib-fly-tail), nib-cursor-preview :is(.nib-fly, .nib-fly-tail) { position: absolute; left: 0; top: 0; z-index: 150; border-radius: 1px; background: var(--caret, var(--accent)); transition: background-color 140ms var(--ease); }
+.nib-motion [hidden] { display: none !important; }
+.nib-motion .nib-fly[data-shape="block"], .nib-motion .nib-fly-tail[data-shape="block"] { background: color-mix(in srgb, var(--caret, var(--accent)) 55%, transparent); border-radius: 2px; }
+.cm-editor .nib-motion .nib-fly { animation: nib-blink-a 1.2s step-end infinite; }
+.cm-editor[data-kick="b"] .nib-motion .nib-fly { animation-name: nib-blink-b; }
+[data-smooth="on"] .cm-editor .nib-motion .nib-fly, [data-smooth="on"] nib-cursor-preview .nib-fly { animation: cur-a 1.1s ease-in-out infinite; }
+[data-smooth="on"] .cm-editor[data-kick="b"] .nib-motion .nib-fly { animation-name: cur-b; }
+[data-smooth="on"] .cm-editor[data-vim-mode] .nib-motion .nib-fly[data-shape="block"] { box-shadow: 0 0 10px -2px var(--caret, var(--accent)); }
+.cm-editor .nib-motion .nib-fly.nib-flying, nib-cursor-preview .nib-fly.nib-flying { animation: none; }
+[data-cursor-blink="off"] .cm-editor .nib-motion .nib-fly { animation: none; }
+
+.cm-editor .nib-flash { position: absolute; left: 0; top: 0; z-index: -3; opacity: 0; border-radius: var(--r-xs); background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* The sample in Settings → Editor */
+nib-cursor-preview { display: block; position: relative; isolation: isolate; overflow: hidden; margin: var(--s1) 0 var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--sunken); font-family: var(--editor-font); font-size: 14px; line-height: 1.7; color: var(--ink-soft); white-space: pre; user-select: none; -webkit-user-select: none; cursor: text; }
+nib-cursor-preview.calm .nib-fly { transition: transform var(--cursor-ms, 95ms) ease-out, width var(--cursor-ms, 95ms) ease-out, height var(--cursor-ms, 95ms) ease-out, background-color 140ms var(--ease); }
+[data-cursor-blink="classic"] nib-cursor-preview .nib-fly { animation: nib-blink-a 1.2s step-end infinite; }
 
 /* Scroll past end: extra bottom room so the last line can reach screen middle */
 [data-scroll-past-end="on"] .column[data-mode="source"] { padding-bottom: 50vh; }
@@ -200,7 +228,7 @@ body.mod .cm-link:hover, body.mod .cm-wikilink:hover { text-decoration-color: va
 .cm-editor .cm-activeLine { box-shadow: none; background: var(--hover); }
 
 @media (prefers-reduced-motion: reduce) {
-  .cm-editor :is(.cm-cursorLayer, .cm-cursor, .cm-fat-cursor, .cm-selectionBackground, .nib-carets, .nib-caret, .nib-sel) {
+  .cm-editor :is(.cm-cursorLayer, .cm-cursor, .cm-fat-cursor, .cm-selectionBackground, .nib-carets, .nib-caret, .nib-sel), nib-cursor-preview .nib-fly {
     animation: none !important;
     transition: none !important;
   }

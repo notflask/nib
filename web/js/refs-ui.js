@@ -1,9 +1,8 @@
-// Block and section references in the app: finding the note behind a reference, the preview popup (hover on desktop,
-// long press on touch) and `#` / `^` completion inside `[[`.
+// Block and section references in the app: finding the note behind a reference and `#` / `^` completion inside `[[`.
+// (The preview on hover or long press is hover-card.js.)
 import { api } from "./api.js";
-import { createPreview } from "./preview.js";
-import { blocks, extract, headings, parseRef, refContext, slug } from "./refs.js";
-import { TEXT, refLabel } from "./embeds.js";
+import { blocks, headings, refContext, slug } from "./refs.js";
+import { TEXT } from "./embeds.js";
 
 const lower = (s) => s.trim().toLowerCase();
 export const noteExists = (S) => (title) => S.titleLower.has(lower(title));
@@ -19,128 +18,6 @@ export function createNoteLoader(S, current) {
       return { id: note.id, title: note.title, body };
     } catch { return null; }
   };
-}
-
-const CARD_LIMIT = 3000;
-
-/** The popup content for a link target: its source line and the rendered section. */
-export async function refCard(target, { S, loadNote, open }) {
-  const exists = noteExists(S);
-  const ref = parseRef(target, exists);
-  const found = await loadNote(ref, null);
-  const card = document.createElement("div");
-  card.className = "ref-card";
-  const head = document.createElement("button");
-  head.type = "button"; head.className = "ref-card-head";
-  head.textContent = refLabel(found?.title ?? ref.name, ref);
-  head.title = TEXT.open;
-  const full = ref.name ? target : (found?.title ?? "") + target;
-  head.addEventListener("click", () => open(full));
-  card.append(head);
-  const md = found && extract(found.body, ref);
-  const body = document.createElement("div");
-  if (md == null) { body.className = "embed-note"; body.textContent = found ? TEXT.noSection : TEXT.noNote; }
-  else {
-    body.className = "preview embed-body";
-    const key = found.id + ":" + (ref.block || ref.heading || "");
-    createPreview(body, { loadNote, exists, nested: true, staticView: true, self: found, chain: [key], hasNote: (t) => { const r = parseRef(t, exists); return !r.name || exists(r.name); } })
-      .set(md.length > CARD_LIMIT ? md.slice(0, CARD_LIMIT) + "\n\n…" : md, true);
-  }
-  card.append(body);
-  card.addEventListener("click", (e) => {
-    const a = e.target.closest("a");
-    if (!a) return;
-    e.preventDefault();
-    if (a.dataset.wiki) open(a.dataset.wiki.startsWith("#") || a.dataset.wiki.startsWith("^") ? (found?.title ?? "") + a.dataset.wiki : a.dataset.wiki);
-  });
-  return card;
-}
-
-const WIKI = /!?\[\[([^\]\n]+)\]\]/g;
-
-/** Popup on links in the preview (hover, long press) and on links in the editor (long press; hover is links.js). */
-export function installRefPopup({ preview, view, S, loadNote, open }) {
-  let pop = null, anchor = null, showTimer = 0, hideTimer = 0, start = null, held = false, seq = 0;
-
-  function hide() {
-    clearTimeout(showTimer); clearTimeout(hideTimer);
-    seq++;
-    pop?.remove();
-    pop = anchor = null;
-  }
-  async function show(target, rect, key) {
-    const mine = ++seq;
-    const card = await refCard(target, { S, loadNote, open: (t) => { hide(); open(t); } });
-    if (mine !== seq) return;
-    pop?.remove();
-    pop = card; anchor = key;
-    pop.classList.add("ref-pop");
-    pop.addEventListener("pointerenter", () => clearTimeout(hideTimer));
-    pop.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") hideSoon(); });
-    document.body.append(pop);
-    const gap = 6, w = pop.offsetWidth, h = pop.offsetHeight;
-    pop.style.left = Math.max(gap, Math.min(rect.left, innerWidth - w - gap)) + "px";
-    pop.style.top = (rect.bottom + gap + h <= innerHeight || rect.top < h + gap ? Math.min(rect.bottom + gap, innerHeight - h - gap) : rect.top - gap - h) + "px";
-  }
-  const hideSoon = () => { clearTimeout(hideTimer); hideTimer = setTimeout(hide, 250); };
-  const linkAt = (e) => e.target.closest?.("a.wikilink[data-wiki]");
-
-  preview.addEventListener("pointerover", (e) => {
-    const a = linkAt(e);
-    if (e.pointerType !== "mouse" || !a || a.closest(".embed-src")) return;
-    clearTimeout(hideTimer);
-    if (anchor === a) return;
-    clearTimeout(showTimer);
-    showTimer = setTimeout(() => show(a.dataset.wiki, a.getBoundingClientRect(), a), 350);
-  });
-  preview.addEventListener("pointerout", (e) => {
-    if (e.pointerType !== "mouse" || !linkAt(e)) return;
-    clearTimeout(showTimer);
-    if (pop) hideSoon();
-  });
-
-  function press(e, find) {
-    held = false; start = null;
-    clearTimeout(showTimer);
-    if (e.touches.length !== 1) return;
-    const { clientX: x, clientY: y } = e.touches[0];
-    const hit = find(e, x, y);
-    if (!hit) return;
-    start = { x, y };
-    showTimer = setTimeout(() => { held = true; show(hit.target, hit.rect, hit.key); }, 450);
-  }
-  function move(e) {
-    const t = e.touches[0];
-    if (start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 10) { clearTimeout(showTimer); start = null; }
-  }
-  function release(e) {
-    if (start) clearTimeout(showTimer);
-    start = null;
-    if (held && e.cancelable) e.preventDefault();   // the long press is not also a tap
-  }
-  const inPreview = (e) => { const a = linkAt(e); return a && { target: a.dataset.wiki, rect: a.getBoundingClientRect(), key: a }; };
-  const inEditor = (_, x, y) => {
-    const pos = view.posAtCoords({ x, y });
-    if (pos == null) return null;
-    const line = view.state.doc.lineAt(pos), col = pos - line.from;
-    for (const m of line.text.matchAll(WIKI)) {
-      if (col < m.index || col > m.index + m[0].length) continue;
-      return { target: m[1].split("|")[0].trim(), rect: { left: x, top: y - 20, bottom: y + 20 }, key: m[0] };
-    }
-    return null;
-  };
-  for (const [el, find] of [[preview, inPreview], [view.contentDOM, inEditor]]) {
-    el.addEventListener("touchstart", (e) => press(e, find), { passive: true });
-    el.addEventListener("touchmove", move, { passive: true });
-    el.addEventListener("touchend", release);
-    el.addEventListener("touchcancel", release);
-  }
-  preview.addEventListener("contextmenu", (e) => { if (linkAt(e) && (start || held)) e.preventDefault(); });
-  preview.addEventListener("click", hide);
-
-  addEventListener("pointerdown", (e) => { if (pop && !pop.contains(e.target)) hide(); }, true);
-  addEventListener("keydown", (e) => { if (pop && !["Shift", "Control", "Meta", "Alt"].includes(e.key)) hide(); }, true);
-  addEventListener("scroll", (e) => { if (pop && !pop.contains(e.target)) hide(); }, true);
 }
 
 const newId = () => Math.random().toString(36).slice(2, 8);

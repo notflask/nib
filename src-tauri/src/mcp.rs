@@ -138,6 +138,7 @@ fn tools() -> V {
                 "tags" => json!({"type":"array","items":{"type":"string"}}),
                 "status" => json!({"type":"integer","minimum":0,"maximum":4}),
                 "pinned" => json!({"type":"boolean"}),
+                "properties" => json!({"type":"object","description":"Front matter fields by name: text, number, boolean, YYYY-MM-DD or a list of strings; null removes one."}),
                 _ => json!({"type":"string"}),
             };
         }
@@ -189,7 +190,7 @@ fn tools() -> V {
     add(
         "set_note_meta",
         "Replace supplied fields only. Status 0 none, 1 active, 2 hold, 3 done, 4 dropped.",
-        "@ tags? status? pinned?",
+        "@ tags? status? pinned? properties?",
     );
     add(
         "move_note",
@@ -228,6 +229,28 @@ fn safe(v: &Vault, folder: &str) -> Result<()> {
 fn string<'a>(a: &'a V, k: &str) -> Result<&'a str> {
     a[k].as_str().ok_or_else(|| format!("Expected string {k}"))
 }
+fn set_properties(front: &str, props: &serde_json::Map<String, V>) -> Result<String> {
+    use crate::front::Value;
+    let mut out = front.to_owned();
+    for (key, x) in props {
+        if matches!(key.as_str(), "status" | "tags" | "pinned") {
+            return Err(format!("Use the {key} argument"));
+        }
+        let value = match x {
+            V::Null => None,
+            V::Bool(b) => Some(("bool", Value::One(b.to_string()))),
+            V::Number(n) => Some(("number", Value::One(n.to_string()))),
+            V::String(s) => Some((if crate::front::date(s) { "date" } else { "text" }, Value::One(s.clone()))),
+            V::Array(all) => Some(("list", Value::Many(
+                all.iter().map(|x| x.as_str().map(String::from)).collect::<Option<_>>().ok_or("List properties hold strings")?,
+            ))),
+            V::Object(_) => return Err("Nested properties are not supported".into()),
+        };
+        out = crate::front::set(&out, key, value.as_ref().map(|(k, v)| (*k, v)))
+            .ok_or_else(|| format!("Property {key} is read-only or cannot be written"))?;
+    }
+    Ok(out)
+}
 fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     let base_id = v.generation << 26;
     let schema = tools();
@@ -242,6 +265,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
             Some("boolean") => x.is_boolean(),
             Some("integer") => x.is_u64(),
             Some("array") => x.is_array(),
+            Some("object") => x.is_object(),
             _ => false,
         };
         if !valid {
@@ -365,7 +389,11 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         return Err("Not a template".into());
     }
     if matches!(name, "read_note" | "get_template") {
-        return Ok(json!({"meta":meta(base_id + id,n),"body":n.body}));
+        let properties: serde_json::Map<String, V> = crate::front::parse(&n.front).1.into_iter()
+            .filter(|f| !matches!(f.kind, "complex" | "empty") && !matches!(f.key.as_str(), "status" | "tags" | "pinned"))
+            .map(|f| (f.key, json!(f.value)))
+            .collect();
+        return Ok(json!({"meta":meta(base_id + id,n),"properties":properties,"body":n.body}));
     }
     let old = n.clone();
     let result = match name {
@@ -378,10 +406,15 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
             v.trash(id)
         }
         _ => {
+            // properties are worked out first: a refused one leaves the note as it was
+            let front = a["properties"].as_object().map(|p| set_properties(&v.notes[id].front, p)).transpose()?;
+            if a["status"].as_u64().is_some_and(|s| s > 4) {
+                return Err("Invalid status".into());
+            }
+            if let Some(front) = front {
+                v.notes[id].front = front;
+            }
             if let Some(s) = a["status"].as_u64() {
-                if s > 4 {
-                    return Err("Invalid status".into());
-                }
                 v.notes[id].set_status(s as i32)
             }
             let before = v.notes[id].body.clone();

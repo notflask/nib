@@ -1,6 +1,8 @@
 // Pure note logic for the web version: a port of the Rust vault (front matter, tags, links, titles, excerpts, tasks, search).
 // No DOM, no storage: everything here is testable in Node (see scripts/web-core-test.mjs).
 
+import { pairs, matches } from "./front-core.js";
+
 const enc = new TextEncoder();
 
 /** Rust `str::split_inclusive('\n')`. */
@@ -108,7 +110,7 @@ export function tags(front) {
     else if (flow) value = item.endsWith("]") ? item.slice(0, -1) : item;
     else value = item;
     for (const t of value.split(",")) {
-      const c = t.trim().replace(/^#+/, "");
+      const c = t.trim().replace(/^(["'])([^"'\\]*)\1$/, "$2").trim().replace(/^#+/, "");   // "two words" is the tag two words
       if (c) out.push(c);
     }
   }
@@ -426,13 +428,15 @@ function ranges(hay, lower, needle) {
 
 function evaluate(id, n, terms) {
   const h = { id, title: [], body: [], excerpt: null, score: 0 };
-  const { book, status: st, tags: ts, ltitle, lbody } = fold(n);
+  const c = fold(n);
+  const { book, status: st, tags: ts, ltitle, lbody } = c;
   for (const t of terms) {
     const v = t.value;
     let weight = 1, found;
     if (t.field === "book") found = book === v || book.startsWith(v + "/");
     else if (t.field === "status") found = STATUS_NAMES[st] === v || (st === 0 && v === "none") || (st === 2 && (v === "hold" || v === "on-hold")) || (st === 3 && v === "done") || String(parseInt(v, 10)) === String(st) && /^-?\d+$/.test(v);
     else if (t.field === "tag") found = ts.includes(v);
+    else if (t.field === "any" && v.indexOf(":") > 0 && matches((c.props ??= pairs(n.front)), v)) { found = true; weight = 3; }
     else {
       const title = t.field !== "body" ? ranges(n.title, ltitle, v) : null;
       const body = t.field !== "title" ? ranges(n.body, lbody, v) : null;

@@ -24,7 +24,9 @@ import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js"
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
-import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { createNoteLoader, noteExists } from "./refs-ui.js";
+import { createProperties } from "./properties/index.js";
+import { installHoverCards } from "./hover-card.js";
 import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
@@ -35,9 +37,10 @@ import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
 import { createTabActions } from "./tabs-actions.js";
 import { mergeBodies } from "./recover.js";
-import { TEXT as TABS } from "./tabs.js";
+import { panes, TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
+import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
@@ -491,6 +494,7 @@ function renderMeta(m) {
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
     <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="${tx("Add tag")}" placeholder="${tx("Add tag")}" spellcheck="false" autocomplete="off"></label>`;
+  if (properties) { $("meta").append(properties.el); properties.show(m); }
 }
 
 // ── Popover menu ──────────────────────────────────────────
@@ -701,6 +705,7 @@ async function refreshAll() {
   renderChrome();
   tabs.reconcile();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
+  calendar?.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -727,6 +732,7 @@ const scrollNow = () => ({ top: $("scroller").scrollTop, editor: editor.view.scr
 // `point`: where the user clicked in the second pane. A note that is open already is shown where it is.
 async function openNote(id, { push = true, fragment = "", tab = null, newTab = false, split = false, point = null } = {}) {
   const seq = ++openSeq;
+  if (hover && !(await hover.release(id))) return;   // a card editing this note saves first
   let o;
   for (;;) {
     await flush();
@@ -750,6 +756,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
   t.key = [o.meta.folder, o.meta.title];
   t.trashed = !!o.meta.trashed;
+  if (push) calendar?.close();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -917,6 +924,7 @@ async function showFirstOrEmpty(at = 0) {
 }
 
 async function go(delta) {
+  calendar?.close();
   let p = S.hpos + delta;
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
@@ -927,6 +935,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  calendar?.close();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -1009,6 +1018,7 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
 // what the note's own preview may do with the note (preview-interact.js); writes go through the editor: undo, autosave
@@ -1078,6 +1088,9 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  hover?.reset();
+  properties?.reset();
+  calendar?.close();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -1087,6 +1100,59 @@ async function afterVaultSwitch(p) {
   await refreshAll();
   await openTabs(await api.vaultPath());
   syncWindowTitle();
+}
+
+// Properties strip (web/js/properties) and hover cards (web/js/hover-card.js).
+function initNoteCards() {
+  const meta = () => (S.current != null ? byId(S.current) : null);
+  properties = createProperties({
+    meta, notes: () => S.notes, flush, openUrl: openSafeUrl, openNote: openWiki, readOnly: () => S.readOnly,
+    saved: (m) => { upsert(m); renderList(); },
+    reload: () => syncExternal(true),
+  });
+  hover = installHoverCards({
+    preview: $("preview"), view: editor.view,
+    host: {
+      notes: () => S.notes, currentId: () => S.current, exists: noteExists(S), loadNote,
+      find: (name) => S.notes.find((n) => !n.trashed && n.title.toLowerCase() === name.trim().toLowerCase()),
+      searching: () => !!S.matches,
+      vim: () => settings.get().vim,
+      read: (id) => api.noteBody(id),
+      readOnly: () => S.readOnly,
+      save: async (id, base, body) => {
+        upsert(await api.write(id, body, base));
+        renderList();
+        tabs.render();   // the side pane may show this note
+        if (S.mode !== "source") preview.refreshEmbeds();
+      },
+      keepCopy: async (id, body) => {
+        const n = byId(id);
+        const copy = await api.create(n?.folder || "", `${(n?.title || "Untitled").slice(0, 90)} (conflict)`);
+        await api.write(copy, body);
+        await refreshAll();
+      },
+      create: async (name) => {
+        const id = await api.resolveLink(name, S.current);
+        await refreshAll();
+        if (S.mode !== "source") previewNow();
+        return id;
+      },
+      open: (target) => openWiki(target),
+      openUrl: openSafeUrl,
+      // there is one editor; a note on screen (focused pane or side pane) is edited there, never in a card
+      isOpen: (id) => S.current === id || tabs.model.peer?.id === id,
+      focusEditor: async (id, fragment) => {
+        if (S.current !== id) await panes.open(id, { fragment });
+        if (S.current !== id) return;
+        if (S.mode === "preview") setMode("source");
+        jump(editor, S, setMode, fragment, preview.settled);
+        editor.focus();
+      },
+      canSplit: () => !tabs.ui.narrow(),
+      openNewTab: async (id, fragment) => { await panes.openInNewTab(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+      openSide: async (id, fragment) => { await panes.openToSide(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+    },
+  });
 }
 
 /** The tabs this vault had last time, else the first note. */
@@ -1143,6 +1209,42 @@ async function showGraph(local = false) {
     color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : n.folder ? tagCss(n.folder.split("/")[0]) : ""),
   }, { local });
 }
+
+// ── Calendar (web/js/calendar, loaded on first use) ───────
+let calendar = null;
+const calendarOpen = () => !!calendar?.isOpen();
+async function showCalendar() {
+  if (calendarOpen()) { calendar.close(); return; }
+  await flush(); // dates typed just now count
+  if (!calendar) {
+    const { createCalendar } = await import("./calendar/view.js");
+    calendar ||= createCalendar({
+      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
+      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+      openAt: openNoteAt,
+      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
+    });
+  }
+  closeSettings();
+  $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
+  await calendar.show();
+}
+/** Show a note and put the caret on a line of it (null: just the note). */
+async function openNoteAt(id, line) {
+  calendar?.close();
+  await revealNote(id);
+  if (S.current !== id) return;
+  window.dispatchEvent(new Event("nib-open"));
+  if (line == null) return;
+  if (S.mode === "preview") setMode("source");
+  const at = editor.view.state.doc.line(Math.min(line + 1, editor.view.state.doc.lines));
+  editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+  editor.focus();
+}
+// shortcuts that still mean something while the calendar covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
 
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
@@ -1250,7 +1352,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed;
+  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1272,6 +1374,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
@@ -1287,7 +1390,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1718,6 +1821,7 @@ const ACTIONS = [
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -1803,7 +1907,6 @@ const ROWS = [
 
   { cat: "editor", section: N("Display") },
   { cat: "editor", key: "lineNumbers", label: N("Line numbers"), hint: N("Relative counts the distance from the cursor line."), type: "seg", options: [["off", N("Off")], ["absolute", N("Absolute")], ["relative", N("Relative")]] },
-  { cat: "editor", key: "smoothCursor", label: N("Smooth cursor"), hint: N("Soft blink, gliding caret and fading selections."), type: "switch" },
   { cat: "editor", key: "activeLine", label: N("Highlight current line"), type: "switch" },
   { cat: "editor", key: "inlineImages", get label() { return IMAGE_TEXT.setting; }, type: "switch" },
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
@@ -1850,7 +1953,7 @@ function controlFor(r, cur) {
       <div class="s-section">${tx("Built-in")}</div>${grid(false)}`;
   }
   if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
-  if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
+  if (r.type === "sample") return r.html || `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "resetAppearance") return `<button class="btn quiet" id="appearance-reset">${tx("Reset")}</button>`;
@@ -1874,8 +1977,9 @@ const ROW_ICON = {
   language: ["globe", 1], defaultMode: ["split", 1], transparency: ["drop", 2], glass: ["sliders", 2], animations: ["sparkle", 3],
   theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
-  lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
+  lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
@@ -2597,6 +2701,7 @@ function wire() {
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
   $("btn-graph").onclick = () => showGraph();
+  $("btn-calendar").onclick = () => showCalendar();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2724,6 +2829,11 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+      const combo = comboOf(e);
+      const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (!act || !OVER_CALENDAR.has(act.id)) return;
+    }
     if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
@@ -2738,6 +2848,7 @@ function wire() {
     }
     if (navigationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const menuOpen = !!document.getElementById("menu");
+    if (e.key === "Escape" && document.querySelector(".prop-pop")) return;   // the popover closes itself
     if (e.key === "Escape") {
       if (!$("agents-panel").hidden) return; // its own handler closes it
       if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
@@ -2759,7 +2870,7 @@ function wire() {
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox]")) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox], .prop-pop, .props, .hover-card")) {
       const v = visible();
       const i = v.findIndex((n) => n.id === S.current);
       const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -3063,6 +3174,7 @@ async function boot() {
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
   $("btn-graph").innerHTML = icon("graph");
+  $("btn-calendar").innerHTML = icon("calendar");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -3090,7 +3202,7 @@ async function boot() {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
@@ -3113,7 +3225,7 @@ async function boot() {
       menu: (anchor, items) => showMenu(anchor, items),
     },
   });
-  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
+  initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
   await ext.init();
@@ -3451,7 +3563,10 @@ async function selftest() {
     let sync = 0;
     for (let i = 0; i < 40; i++) { const a = performance.now(); v.dispatch({ changes: { from: v.state.selection.main.head, insert: "x" }, selection: { anchor: v.state.selection.main.head + 1 } }); sync += performance.now() - a; await new Promise((r) => requestAnimationFrame(r)); }
     const per = (performance.now() - t0) / 40;
-    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included)`, per < 24);
+    // A window on battery saver draws 30 frames a second: compare with an idle frame, not with a fixed time.
+    const t1 = performance.now(); for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+    const idle = (performance.now() - t1) / 20;
+    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included; ${(sync / 40).toFixed(1)} ms of work, idle frame ${idle.toFixed(1)} ms)`, per < Math.max(24, idle * 1.4) && sync / 40 < 12);
     S.dirty = false;
     const f0 = []; let last = performance.now(); let run = true;
     const tick = () => { const n = performance.now(); f0.push(n - last); last = n; if (run) requestAnimationFrame(tick); };
@@ -3794,6 +3909,7 @@ async function selftest() {
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
   await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
+  await editorMotionSelftest({ check, sleep, editor });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3801,7 +3917,7 @@ async function selftest() {
   editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ":", shiftKey: true, bubbles: true }));
   await sleep(300);
   const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
-  settings.set({ smoothCursor: true });
+  settings.set({ cursorMotion: "calm" });
   await sleep(50);
   const cur = editor.view.dom.querySelector(".cm-fat-cursor");
   const cs = cur && getComputedStyle(cur);
@@ -4055,6 +4171,7 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
@@ -4068,6 +4185,14 @@ async function selftest() {
     getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
   });
   await tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ });
+  {
+    await newNote(); const id = S.current;
+    const front = "---\n# kept\nodd: {a: 1}\n---\n\n";
+    await invoke("set_front", { id, expect: await invoke("note_front", { id }), front });
+    await refreshAll(); await openNote(id); await sleep(400);
+    check("properties: strip shows the field", !!document.querySelector("#meta .props")?.textContent.includes("odd"));
+    check("properties: opening changes nothing", (await invoke("note_front", { id })) === front);
+  }
   await log("DONE");
 }
 

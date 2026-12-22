@@ -1,0 +1,65 @@
+/* Note properties: one calm row beside folder, status and tags; expanded, a quiet two-column list. */
+.props, .prop-bar { display: contents; }
+.props.open { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); flex-basis: 100%; order: 2; }
+.props.open .prop-bar { display: flex; align-items: center; gap: var(--s2); }
+
+.prop, .prop-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; border-radius: var(--r-sm); color: var(--ink-soft); font-size: var(--fs-caption); }
+.prop { padding: 0 var(--s2); margin: 0 -4px; max-width: 260px; min-width: 0; white-space: nowrap; }
+.prop-btn { width: 24px; color: var(--ink-faint); }
+button.prop:hover, .prop-btn:hover, .prop-label:hover, .prop-cell:hover { background: var(--hover); color: var(--ink); }
+.prop.readonly, .prop-cell.readonly { color: var(--ink-faint); }
+.prop.overdue { color: var(--status-4); }
+.prop-toggle svg { transition: rotate var(--t-fast) var(--ease); }
+.prop-toggle[aria-expanded="true"] svg, .prop-flip .m-icon svg { rotate: 180deg; }
+.prop-icon { display: grid; place-items: center; color: var(--ink-faint); }
+.prop-name { color: var(--ink-faint); }
+.prop-value-text, .prop-raw { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.prop-raw { font-family: var(--font-mono); font-size: var(--fs-micro); }
+.prop-link { text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.prop-empty { color: var(--ink-ghost); }
+.prop-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--s2); border-radius: var(--r-pill); font-weight: var(--fw-medium); color: var(--hue); background: color-mix(in srgb, var(--hue) 13%, transparent); white-space: nowrap; }
+.prop-check { width: 14px; height: 14px; display: grid; place-items: center; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink-ghost); }
+.prop-check.on { background: var(--accent); box-shadow: none; color: var(--ink-on-accent); }
+
+.prop-grid { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 2px var(--s3); width: min(560px, 100%); }
+.prop-label, .prop-cell { display: flex; align-items: center; gap: var(--s2); min-height: 28px; padding: 0 var(--s2); border-radius: var(--r-sm); font-size: var(--fs-caption); text-align: left; min-width: 0; }
+.prop-label { color: var(--ink-faint); margin-left: calc(-1 * var(--s2)); }
+.prop-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop-cell { color: var(--ink); flex-wrap: wrap; }
+
+.prop-pop { width: 260px; }
+.prop-pop .menu-input input[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--status-4); }
+.prop-option { display: flex; align-items: center; gap: 2px; }
+.prop-option .menu-item { flex: 1; min-width: 0; }
+.prop-more { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-md); color: var(--ink-faint); }
+.prop-more:hover { background: var(--hover); color: var(--ink); }
+.prop-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--hue); }
+.prop-swatches { display: flex; justify-content: space-between; padding: var(--s1) var(--s3); }
+.prop-swatch { width: 20px; height: 20px; border-radius: 50%; background: var(--hue); }
+.prop-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--hue); }
+
+.prop-pop-date { width: 264px; max-height: none; }
+.prop-cal-head { display: flex; align-items: center; gap: 2px; padding: 0 0 var(--s1) var(--s2); }
+.prop-month { flex: 1; font-size: var(--fs-label); font-weight: var(--fw-semibold); }
+.prop-cal-head .icon-btn { width: 28px; height: 28px; }
+.prop-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; text-align: center; }
+.prop-dow { font-size: var(--fs-micro); color: var(--ink-faint); padding: var(--s1) 0; }
+.prop-days button { height: 32px; border-radius: var(--r-md); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.prop-days button:hover { background: var(--hover); }
+.prop-days button.other { color: var(--ink-ghost); }
+.prop-days button.today { color: var(--accent); font-weight: var(--fw-semibold); }
+.prop-days button[aria-pressed="true"] { background: var(--accent); color: var(--ink-on-accent); }
+.prop-foot { display: flex; justify-content: space-between; padding-top: var(--s1); }
+.prop-text-btn { height: 28px; padding: 0 var(--s3); border-radius: var(--r-md); font-size: var(--fs-caption); color: var(--ink-soft); }
+.prop-text-btn:hover { background: var(--hover); color: var(--ink); }
+
+@media (pointer: coarse) {
+  .prop, .prop-btn { height: 32px; font-size: var(--fs-label); }
+  .prop-btn, .prop-more { width: 32px; }
+  .prop-more { height: 32px; }
+  .prop-label, .prop-cell { min-height: 40px; font-size: var(--fs-label); }
+  .prop-days button { height: 38px; }
+  .prop-pop .menu-input input { height: 40px; font-size: 16px; }   /* smaller text makes iOS zoom */
+}
+
+.prop-text-btn { display: inline-flex; align-items: center; gap: var(--s2); }
