@@ -1,3 +1,4 @@
+import { tsvGrid } from "./md-table.js";
 import { invoke } from "@tauri-apps/api/core";
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
@@ -230,6 +231,7 @@ export function initImages(editorView, current, showMenu, refreshPreview) {
     view.dom.addEventListener(type, e => {
       const data = e.clipboardData || e.dataTransfer;
       if (!data || (!data.files.length && !data.types.includes("Files"))) return;
+      if (type === "paste" && tsvGrid(data.getData?.("text/plain"))) return;   // spreadsheet cells come with a picture of themselves
       e.preventDefault();
       e.stopPropagation();
       if (type === "dragover") { data.dropEffect = "copy"; return; }
