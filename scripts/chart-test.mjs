@@ -47,4 +47,12 @@ for (const type of ["bar", "line", "area", "scatter", "pie", "donut"]) {
   assert.ok(svg.startsWith("<svg") && !/NaN|Infinity|undefined/.test(svg), type);
 }
 assert.ok(chartSvg({ ...long, title: "<x>" }, chartData(long, sourceOf(long, ""))).includes("&lt;x&gt;"));
+// static output: the HTML export and the PDF carry the drawing itself
+const { exportBody } = await import("../web/js/md-html.js");
+const { convert } = await import("../web/js/pdf/markdown.js");
+const exported = `${md}\n\n\`\`\`nib-chart\ntype: bar\n\`\`\`\n`;
+assert.match(exportBody(exported), /<figure class="nib-chart"><svg[^]*Kyiv/);
+const pdf = convert([{ title: "C", body: exported }], {});
+assert.equal(pdf.drawings.size, 1);
+assert.ok([...pdf.drawings.values()][0].includes("New Computer Modern") && pdf.body.includes("/img/chart-1.svg"));
 console.log("chart ok");
