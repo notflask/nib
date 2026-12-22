@@ -1678,4 +1678,5 @@ export default {
   "ui.calm_yjn8ee": "Ruhig",
   "ui.normal_1ar8gly": "Normal",
   "ui.instant_rws072": "Sofort",
+  "typst.offline": "Typst wird beim ersten Gebrauch einmal heruntergeladen. Verbinde dich mit dem Internet und öffne die Notiz dann erneut.",
 };

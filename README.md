@@ -20,4 +20,7 @@ Local-first Markdown notes and an MCP server for AI agents. Your vault is a fold
 - PWA: installable, works offline, home-screen shortcuts (new note, search), receives shared text and links, opens `.md` files, asks before updating.
 - Not in the web version: agents, history, backup folder, drafts, tray, global hotkeys.
 - Deploy: serve `web/dist-web` statically with `try_files $uri /index.html` and proxy `/v1/` and `/healthz` to the Nib server (same origin, no CORS).
+- Precompressed files: the build writes `.br` and `.gz` next to every text, font and WebAssembly file, which cuts the first visit to about a third and the Typst engine from 28 MB to 8 MB. nginx serves them as they are with `gzip_static on;` (and `brotli_static on;` with the ngx_brotli module); `application/wasm` must be in its `types`.
+- Caching headers: files with a hash in their name (`name-AB12CD34.ext`) can be `Cache-Control: public, max-age=31536000, immutable`; everything else, `sw.js` above all, `no-cache`.
+- The Typst engine and its fonts are not part of the offline install: they are downloaded on the first Typst formula or PDF export, then kept on the device across app updates.
 - Tests: `node scripts/web-core-test.mjs`, `web-vault-test.mjs`, `web-sync-test.mjs`, `web-account-test.mjs`, `web-export-test.mjs`. `node scripts/web-dev-server.mjs` serves the build with a fake account and a mock Drive for local testing.

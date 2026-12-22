@@ -1571,6 +1571,7 @@ export default {
   "tray-view.newNote": "New note",
   "tray-view.settings": "Settings…",
   "tray-view.quit": "Quit Nib",
+  "typst.offline": "Typst is downloaded once, on first use. Connect to the internet, then open the note again.",
   "updater-ui.title": "Updates",
   "updater-ui.check": "Check for updates",
   "updater-ui.checking": "Checking…",

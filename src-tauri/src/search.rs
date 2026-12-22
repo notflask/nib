@@ -259,6 +259,41 @@ mod tests {
         );
         assert!(ranked(&v.notes, "book:My").is_empty());
     }
+    /// Vault timings for scripts/perf-test.mjs: `NIB_PERF_N=10000 cargo test --release -- --ignored perf_vault --nocapture`.
+    #[test]
+    #[ignore = "timing"]
+    fn perf_vault() {
+        let n: usize = std::env::var("NIB_PERF_N").ok().and_then(|v| v.parse().ok()).unwrap_or(1000);
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..n {
+            let folder = dir.path().join(format!("Book {}", i % 20));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("Note {i}.md")), format!(
+                "---\ntags: topic{}, work\n---\n\n# Note {i}\n\nSee [[Note {}]] and [[Note {}]].\n\n- [x] done\n- [ ] open\n\n{}",
+                i % 30, (i * 7 + 1) % n, (i / 2) % n, "Weekly planning and project updates, with a few details about the work. ".repeat(24))).unwrap();
+        }
+        let best = |name: &str, runs: usize, f: &mut dyn FnMut()| {
+            let t = (0..runs).map(|_| { let t = std::time::Instant::now(); f(); t.elapsed() }).min().unwrap();
+            println!("perf {name} {:.3}", t.as_secs_f64() * 1000.0);
+        };
+        best("load", 3, &mut || { Vault::load(dir.path()).unwrap(); });
+        let mut v = Vault::load(dir.path()).unwrap();
+        best("rescan_first", 1, &mut || { v.rescan(None); });
+        std::thread::sleep(std::time::Duration::from_millis(3100));
+        v.rescan(None);
+        best("rescan_idle", 7, &mut || assert!(v.rescan(None).is_empty()));
+        let mut k = 0;
+        let path = v.notes[n / 2].path.clone();
+        best("rescan_one_changed", 5, &mut || {
+            k += 1;
+            std::fs::write(&path, format!("changed {k} {}", "x".repeat(k))).unwrap();
+            assert_eq!(v.rescan(None).len(), 1);
+        });
+        best("search_keystrokes", 5, &mut || for q in ["p", "pl", "pla", "plan", "plann"] { assert!(!ranked(&v.notes, q).is_empty()); });
+        best("search_rare", 7, &mut || { ranked(&v.notes, "note 77"); });
+        best("list", 5, &mut || { let _: Vec<_> = v.notes.iter().enumerate().map(|(i, n)| crate::meta(i, n)).collect(); });
+        best("open_note", 5, &mut || { v.backlinks(3); crate::links::mentions(&v.notes, 3); });
+    }
     #[test]
     #[ignore = "timing"]
     fn benchmark() {
