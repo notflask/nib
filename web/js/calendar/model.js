@@ -178,13 +178,14 @@ export const isTemplate = (folder) => folder === "Templates" || folder.startsWit
 
 /** notes: [{ body, folder, trashed }] in id order. The web twin of the Rust `calendar_scan`. */
 export function scanNotes(notes, cache) {
-  const out = [];
+  const out = [], used = new Map();
   notes.forEach((n, id) => {
     if (n.trashed || isTemplate(n.folder)) return;
-    let items = cache?.get(n.body);
-    if (!items) { items = scanBody(n.body); cache?.set(n.body, items); }
+    const items = used.get(n.body) || cache?.get(n.body) || scanBody(n.body);
+    used.set(n.body, items);
     for (const item of items) out.push({ ...item, note: id });
   });
+  if (cache) { cache.clear(); for (const [body, items] of used) cache.set(body, items); }   // texts that are gone are let go
   return out;
 }
 
