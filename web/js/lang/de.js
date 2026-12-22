@@ -1970,5 +1970,11 @@ export default {
   "slash.cols3": "3 Spalten",
   "ui.sticky_heading_1omwqb6": "Angeheftete Überschrift",
   "ui.show_the_headings_you_are_inside_on_top_1idyyw4": "Zeigt oben die Überschriften, unter denen du gerade bist.",
-  "sticky-heading.label": "Aktueller Abschnitt"
+  "sticky-heading.label": "Aktueller Abschnitt",
+  "editor-power.colLeft": "Tabelle · Spalte nach links",
+  "editor-power.colRight": "Tabelle · Spalte nach rechts",
+  "editor-power.alignLeft": "Tabelle · Spalte linksbündig",
+  "editor-power.alignCenter": "Tabelle · Spalte zentrieren",
+  "editor-power.alignRight": "Tabelle · Spalte rechtsbündig",
+  "editor-power.chart": "Tabelle · Diagramm erstellen"
 };

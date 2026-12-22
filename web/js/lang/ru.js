@@ -2028,5 +2028,11 @@ export default {
   "slash.cols3": "3 колонки",
   "ui.sticky_heading_1omwqb6": "Закреплённый заголовок",
   "ui.show_the_headings_you_are_inside_on_top_1idyyw4": "Показывает сверху заголовки раздела, в котором вы находитесь.",
-  "sticky-heading.label": "Текущий раздел"
+  "sticky-heading.label": "Текущий раздел",
+  "editor-power.colLeft": "Таблица · Столбец влево",
+  "editor-power.colRight": "Таблица · Столбец вправо",
+  "editor-power.alignLeft": "Таблица · Столбец по левому краю",
+  "editor-power.alignCenter": "Таблица · Столбец по центру",
+  "editor-power.alignRight": "Таблица · Столбец по правому краю",
+  "editor-power.chart": "Таблица · Создать диаграмму"
 };

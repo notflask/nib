@@ -2028,5 +2028,11 @@ export default {
   "slash.cols3": "3 колонки",
   "ui.sticky_heading_1omwqb6": "Закріплений заголовок",
   "ui.show_the_headings_you_are_inside_on_top_1idyyw4": "Показує вгорі заголовки, у розділі яких ви перебуваєте.",
-  "sticky-heading.label": "Поточний розділ"
+  "sticky-heading.label": "Поточний розділ",
+  "editor-power.colLeft": "Таблиця · Стовпець ліворуч",
+  "editor-power.colRight": "Таблиця · Стовпець праворуч",
+  "editor-power.alignLeft": "Таблиця · Стовпець за лівим краєм",
+  "editor-power.alignCenter": "Таблиця · Стовпець по центру",
+  "editor-power.alignRight": "Таблиця · Стовпець за правим краєм",
+  "editor-power.chart": "Таблиця · Створити діаграму"
 };
