@@ -202,12 +202,20 @@ function makeApi(def, bag) {
       insertAtCursor: (text, cursor) => host.insertAtCursor?.(text, cursor),
       /** Replace the source of the n-th fenced block of `lang` in the current note. */
       replaceBlock: (lang, index, source) => replaceBlock(host.getBody?.() ?? "", lang, index, source, (f, t, s) => host.replaceRange?.(f, t, s)),
+      /** Make sure the note is shown as Markdown; with a position, put the caret there. */
+      reveal: (pos) => host.reveal?.(pos),
+      undo: () => host.undo?.(),
+      redo: () => host.redo?.(),
       onChange: (fn) => { const off = host.onBodyChange?.(fn); if (off) bag.disposers.push(off); return off; },
     },
     settings: { get: () => host.settings?.() ?? {} },
     /** This extension's own settings (see `settings` in its definition). */
     config: () => extConfig(def.id),
     toast: (m) => host.toast?.(m),
+    /** Follow a [[title]] link / a web or mail address. */
+    openWiki: (title) => host.openWiki?.(title),
+    openUrl: (url) => host.openUrl?.(url),
+    noteTitles: () => host.noteTitles?.() ?? [],
     openSettings: (cat) => host.openSettings?.(cat),
     /** Show or hide this note's registered note view (the host decides which one matches). */
     toggleNoteView: (id) => host.toggleNoteView?.(id),

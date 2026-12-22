@@ -10,13 +10,14 @@ export const eventsAndTasksBetween = async (from, to) => itemsBetween(await load
 
 /**
  * Writer over the app's save path. host: { flush, unsaved(), current() -> open note id, editor, exclusive(fn),
- * upsert(meta), notes(), refresh() }.
+ * upsert(meta), notes(), refresh(), readOnly() }.
  */
 export function createStore(host) {
   const undo = [];
 
   // change(body) -> patch from splice(), or null when the lines are not what was shown: then nothing is written.
   async function edit(id, change) {
+    if (host.readOnly()) return null;
     await host.flush();
     if (host.unsaved()) throw new Error("unsaved");
     if (id === host.current()) { // the open note: a normal editor change, so undo and autosave work
@@ -31,7 +32,13 @@ export function createStore(host) {
       await api.rescan(host.current()); // see changes from outside first
       const { body } = await api.read(id);
       const patch = change(body);
-      if (patch) host.upsert(await api.write(id, applyPatch(body, patch)));
+      if (!patch) return null;
+      try {
+        host.upsert(await api.write(id, applyPatch(body, patch), body)); // refused if the file moved on since we read it
+      } catch (e) {
+        if (/conflict/i.test(String(e))) return null;
+        throw e;
+      }
       return patch;
     });
   }
@@ -62,7 +69,7 @@ export function createStore(host) {
     // the same shape the daily-note plugin creates
     const id = await api.create(folder, title);
     if (target.daily) {
-      await api.write(id, `# ${title}\n\n`);
+      await api.write(id, `# ${title}\n\n`, (await api.read(id)).body);
       await api.setTags(id, ["daily"]);
     }
     await host.refresh();

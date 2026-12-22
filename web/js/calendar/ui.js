@@ -133,7 +133,8 @@ export function ask(anchor, title, options, sheet) {
   return new Promise((resolve) => {
     const done = (v) => { pop.close(); resolve(v); };
     const pop = floating(anchor, { label: title, className: "cal-ask", sheet, onClose: () => done(null) });
-    pop.el.innerHTML = `<p>${esc(title)}</p>${options.map(([k, l]) => `<button type="button" class="cal-btn" data-k="${k}">${esc(l)}</button>`).join("")}<button type="button" class="cal-btn quiet" data-k="">${esc(TEXT.cancel)}</button>`;
+    const button = (k, l, ic, cls = "") => `<button type="button" class="cal-btn${cls}" data-k="${k}">${icon(ic, 16)}<span>${esc(l)}</span></button>`;
+    pop.el.innerHTML = `<p><i class="cal-badge">${icon("restore", 18)}</i>${esc(title)}</p>${options.map(([k, l]) => button(k, l, k === "one" ? "calendar" : "layers")).join("")}${button("", TEXT.cancel, "close", " quiet")}`;
     pop.el.onclick = (e) => { const b = e.target.closest("[data-k]"); if (b) done(b.dataset.k || null); };
     pop.place();
     pop.el.querySelector("button").focus();

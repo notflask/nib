@@ -13,7 +13,7 @@ self.addEventListener("message", (e) => { if (e.data === "skip-waiting") self.sk
 
 self.addEventListener("fetch", (e) => {
   const req = e.request, url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/v1/")) return;   // the API and Google never come from the cache
+  if (req.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/v1/") || url.pathname.startsWith("/s/")) return;   // the API, Google and shared pages never come from the cache
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).catch(() => caches.match("/index.html")));
     return;

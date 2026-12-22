@@ -11,7 +11,7 @@ import { TEXT, dateText, esc, iconButton, longDate, rangeText, timeText } from "
 export function createPanel(box, on) {
   box.innerHTML = `<div class="cal-day-head"></div><div class="cal-day-list" role="list"></div>
     <form class="cal-compose" novalidate>
-      <div class="cal-kind" role="radiogroup" aria-label="${esc(TEXT.kind)}"><button type="button" role="radio" data-kind="task">${esc(TEXT.kindTask)}</button><button type="button" role="radio" data-kind="event">${esc(TEXT.kindEvent)}</button></div>
+      <div class="cal-kind" role="radiogroup" aria-label="${esc(TEXT.kind)}"><button type="button" role="radio" data-kind="task">${icon("tasks", 15)}${esc(TEXT.kindTask)}</button><button type="button" role="radio" data-kind="event">${icon("calendar", 15)}${esc(TEXT.kindEvent)}</button></div>
       <div class="cal-entry"><input class="cal-input" type="text" autocomplete="off" enterkeyhint="done">${iconButton("cal-add", "plus", TEXT.add, 17)}</div>
       <button type="button" class="cal-target" aria-haspopup="dialog">${icon("arrowRight", 13)}<span></span></button>
     </form>`;
@@ -72,11 +72,11 @@ export function createPanel(box, on) {
         ${iconButton("cal-daily-btn" + (daily ? " has" : ""), daily ? "notes" : "compose", daily ? TEXT.dailyOpen : TEXT.dailyNew, 17)}`;
       head.querySelector("button").onclick = () => on.daily();
       const events = entries.filter((o) => o.kind === "event"), tasks = entries.filter((o) => o.kind === "task"), created = entries.filter((o) => o.kind === "created");
-      const group = (title, items) => (items.length ? `<h3>${esc(title)}</h3>${items.map(row).join("")}` : "");
+      const group = (ic, title, items) => (items.length ? `<h3>${icon(ic, 14)}${esc(title)}</h3>${items.map(row).join("")}` : "");
       // keep an inline edit and the keyboard position across redraws
       const focused = list.contains(document.activeElement) ? document.activeElement.closest("[data-key],[data-toggle]") : null;
       if (!list.querySelector(".cal-inline")) {
-        list.innerHTML = entries.length ? group(TEXT.events, events) + group(TEXT.tasks, tasks) + group(TEXT.created, created) : `<p class="cal-empty">${esc(TEXT.nothing)}</p>`;
+        list.innerHTML = entries.length ? group("calendar", TEXT.events, events) + group("tasks", TEXT.tasks, tasks) + group("notes", TEXT.created, created) : `<p class="cal-empty">${esc(TEXT.nothing)}</p>`;
         if (focused) list.querySelector(focused.dataset.key ? `[data-key="${focused.dataset.key}"]` : `[data-toggle="${focused.dataset.toggle}"]`)?.focus();
       }
       list.setAttribute("aria-label", `${longDate(day)}, ${txn(events.length, "{n} event", "{n} events")}, ${txn(tasks.length, "{n} task", "{n} tasks")}`);
