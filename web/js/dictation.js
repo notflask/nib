@@ -18,7 +18,7 @@ export const TEXT = i18nObject("dictation", {
   mac: "Use macOS dictation instead: Edit ▸ Start Dictation, or the microphone key.",
   ios: "Use the keyboard's dictation instead: tap its microphone key.",
   windows: "Use Windows dictation instead: press Win+H.",
-  other: "Use your system's own dictation instead.",
+  elsewhere: "Use your system's own dictation instead.",
 });
 
 const CONSENT = "dictation.consent", LANG = "dictation.lang";

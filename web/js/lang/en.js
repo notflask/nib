@@ -269,7 +269,7 @@ export default {
   "dictation.mac": "Use macOS dictation instead: Edit ▸ Start Dictation, or the microphone key.",
   "dictation.ios": "Use the keyboard's dictation instead: tap its microphone key.",
   "dictation.windows": "Use Windows dictation instead: press Win+H.",
-  "dictation.other": "Use your system's own dictation instead.",
+  "dictation.elsewhere": "Use your system's own dictation instead.",
   "blocks.add": "Add block below",
   "blocks.grip": "Drag to move, click for options",
   "blocks.menu": "Block options",

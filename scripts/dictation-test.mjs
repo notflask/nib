@@ -23,5 +23,5 @@ assert.equal(systemName("MacIntel", 0), "mac");
 assert.equal(systemName("MacIntel", 5), "ios");
 assert.equal(systemName("iPhone", 5), "ios");
 assert.equal(systemName("Win32", 0), "windows");
-assert.equal(systemName("Linux x86_64", 0), "other");
+assert.equal(systemName("Linux x86_64", 0), "elsewhere");
 console.log("dictation: ok");

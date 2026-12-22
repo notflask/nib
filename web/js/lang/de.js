@@ -2140,7 +2140,7 @@ export default {
   "dictation.mac": "Nutze stattdessen das macOS-Diktat: Bearbeiten ▸ Diktat starten oder die Mikrofontaste.",
   "dictation.ios": "Nutze stattdessen das Diktat der Tastatur: tippe auf ihr Mikrofon.",
   "dictation.windows": "Nutze stattdessen die Windows-Spracheingabe: Win+H drücken.",
-  "dictation.other": "Nutze stattdessen das Diktat deines Systems.",
+  "dictation.elsewhere": "Nutze stattdessen das Diktat deines Systems.",
   "ui.dictate_1wsds7j": "Diktieren",
   "slash.dictate": "Diktieren",
 };
