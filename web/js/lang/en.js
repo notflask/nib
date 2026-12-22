@@ -405,7 +405,7 @@ export default {
   "chart.title": "Title",
   "chart.colors": "Colours",
   "chart.color": "Change colour",
-  "chart.other": "Other",
+  "chart.rest": "Other",
   "chart.missing": "No table with this name",
   "chart.noTable": "Add a table above, or write values after a line with ---",
   "chart.noValues": "No numbers to draw",

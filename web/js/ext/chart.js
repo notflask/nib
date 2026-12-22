@@ -11,7 +11,7 @@ export const TEXT = i18nObject("chart", {
   labelsFrom: "Labels from", values: "Values",
   group: "Combine equal labels", auto: "Auto", none: "No", sum: "Sum", avg: "Average", count: "Count",
   legend: "Legend", valueLabels: "Value labels", title: "Title", colors: "Colours", color: "Change colour",
-  other: "Other",
+  rest: "Other",
   missing: "No table with this name",
   noTable: "Add a table above, or write values after a line with ---",
   noValues: "No numbers to draw",

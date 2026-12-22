@@ -30,7 +30,7 @@ function resolve(state, body) {
   const spec = parseChart(state.source);
   const block = blockAt(body, state.index, state.source);
   const source = sourceOf(spec, body, block?.fenceFrom);
-  return { spec, block, data: chartData(spec, source, { decimal: decimal(), other: TEXT.other, countName: TEXT.count }) };
+  return { spec, block, data: chartData(spec, source, { decimal: decimal(), other: TEXT.rest, countName: TEXT.count }) };
 }
 
 const describe = (spec, data, format) => {

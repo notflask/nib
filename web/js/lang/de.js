@@ -2131,7 +2131,7 @@ export default {
   "chart.title": "Titel",
   "chart.colors": "Farben",
   "chart.color": "Farbe ändern",
-  "chart.other": "Sonstige",
+  "chart.rest": "Sonstige",
   "chart.missing": "Keine Tabelle mit diesem Namen",
   "chart.noTable": "Füge darüber eine Tabelle ein oder schreibe Werte nach einer Zeile mit ---",
   "chart.noValues": "Keine Zahlen zum Zeichnen",

@@ -2195,7 +2195,7 @@ export default {
   "chart.title": "Заголовок",
   "chart.colors": "Цвета",
   "chart.color": "Изменить цвет",
-  "chart.other": "Прочее",
+  "chart.rest": "Прочее",
   "chart.missing": "Таблицы с таким названием нет",
   "chart.noTable": "Добавьте таблицу выше или впишите значения после строки ---",
   "chart.noValues": "Нет чисел для диаграммы",
