@@ -9,10 +9,11 @@ export async function suggestSelftest({ check, sleep, editor, S }) {
   await invoke("suggestions_restore", { id, items: [s] });
   await suggestions.sync();
   const dom = () => editor.view.dom.querySelector(".cm-sg-ins");
+  suggestions.run("next");   // at the end of the note: only what is on screen gets drawn
+  for (let i = 0; i < 20 && !dom(); i++) await sleep(50);
   check("suggestions: drawn over the note, which is unchanged", !!dom() && editor.getDoc() === before);
   check("suggestions: the row carries a badge", /sg-count/.test(suggestions.rowMark(id)));
   check("suggestions: the bar offers accept all", !!document.querySelector(".sg-bar .sg-btn.primary"));
-  suggestions.run("next");
   suggestions.run("accept");
   check("suggestions: accept edits the note", editor.getDoc() === before + s.new && !dom());
   await sleep(1000);
