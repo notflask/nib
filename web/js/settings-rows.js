@@ -25,6 +25,23 @@ export const EXTRA_ROWS = [
   },
 
   { cat: "editor", section: N("Cursor") },
+  { cat: "editor", type: "sample", label: N("Cursor preview"), html: "<nib-cursor-preview></nib-cursor-preview>" },
+  {
+    cat: "editor",
+    key: "cursorMotion",
+    label: N("Cursor animation"),
+    hint: N("Calm glides, Elastic stretches towards a far jump, Trail leaves a streak."),
+    type: "seg",
+    options: [["calm", N("Calm")], ["elastic", N("Elastic")], ["trail", N("Trail")], ["off", N("Off")]],
+  },
+  {
+    cat: "editor",
+    key: "cursorSpeed",
+    label: N("Animation speed"),
+    type: "seg",
+    options: [["slow", N("Slow")], ["normal", N("Normal")], ["fast", N("Fast")]],
+    when: (c) => c.cursorMotion !== "off",
+  },
   {
     cat: "editor",
     key: "cursorStyle",
@@ -40,6 +57,28 @@ export const EXTRA_ROWS = [
     hint: N("How the cursor pulses while waiting."),
     type: "seg",
     options: [["smooth", N("Smooth")], ["classic", N("Classic")], ["off", N("Off")]],
+  },
+  {
+    cat: "editor",
+    key: "modeColors",
+    label: N("Vim mode colours"),
+    hint: N("The cursor takes the colour of the mode badge."),
+    type: "switch",
+    when: (c) => c.vim,
+  },
+  {
+    cat: "editor",
+    key: "landingFlash",
+    label: N("Landing flash"),
+    hint: N("Light up the line after a search, a jump or a followed link."),
+    type: "switch",
+  },
+  {
+    cat: "editor",
+    key: "glidingText",
+    label: N("Gliding text"),
+    hint: N("Lines slide into place after you delete, paste, move or fold."),
+    type: "switch",
   },
 
   { cat: "editor", section: N("Indentation") },
