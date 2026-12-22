@@ -3,6 +3,8 @@ import { icon } from "../icons.js";
 import { invoke } from "@tauri-apps/api/core";
 import { FONT, LIMITS, PALETTE, WIDTHS, bounds, box, geometry, hit, picture, render, serializeScene, svgIsClean } from "./draw-model.js";
 import { i18nObject, f, tx, txn } from "../i18n.js";
+import { createCards } from "./draw-cards.js";
+import { CARD, cardOf } from "./card-model.js";
 
 export const TEXT = i18nObject("draw-editor", {
   title: "Drawing",
@@ -43,7 +45,7 @@ export function openDrawEditor(api, initial, onSave) {
     style: { c: 0, w: 2, fill: false, dash: false, rough: false },
     view: { x: 0, y: 0, k: 1 }, grid: !!api.config?.().grid, undo: [], redo: [], clip: null, dirty: false, armed: false, space: false,
   };
-  let drag = null, textInput = null;
+  let drag = null, textInput = null, lastPress = {};
 
   // ── layout: a full-screen whiteboard with floating islands, in the manner of Excalidraw ──
   const bar = document.createElement("div");           // top island: the tools
@@ -121,7 +123,7 @@ export function openDrawEditor(api, initial, onSave) {
   const fitBtn = act("fit", TEXT.fit, icon("focusOut", 16));
   const actions = [undoBtn, redoBtn, ...arrange, ...edit, fitBtn];
   const toolBy = (keys) => group(...keys.map((k) => toolBtns[ORDER.indexOf(k)]));
-  bar.append(toolBy(["h", "v"]), sep(), toolBy(["r", "d", "e", "a", "l"]), sep(), toolBy(["p", "t", "x"]));
+  bar.append(toolBy(["h", "v"]), sep(), toolBy(["r", "d", "e", "a", "l"]), sep(), toolBy(["p", "t", "x"]), sep());
   props.append(section(TEXT.stroke, ...colorBtns), section(TEXT.strokeWidth, ...widthBtns), section(TEXT.styles, ...flagBtns), section(TEXT.layers, ...arrange), section(TEXT.actions, ...edit));
   const zoomOut = btn("zoom", TEXT.zoomOut, G.minus, { zoom: "out" });
   const zoomIn = btn("zoom", TEXT.zoomIn, G.plus, { zoom: "in" });
@@ -148,6 +150,9 @@ export function openDrawEditor(api, initial, onSave) {
   topRight.append(closeBtn);
   const cancel = closeBtn;
   const exp = [svgItem, pngItem];
+
+  const cards = createCards({ api, stage, canvas: root, toScene: (e) => toScene(e), add: (text, at) => addCard(text, at), open: (id) => openCard(id), elements: () => S.els, redraw: () => { if (!drag) draw(); } });
+  bar.append(cards.button);
 
   // ── helpers ──
   const nextId = () => S.els.reduce((m, e) => Math.max(m, e.id), 0) + 1;
@@ -188,6 +193,7 @@ export function openDrawEditor(api, initial, onSave) {
     scene.replaceChildren();
     const g = geo();
     for (const e of g) {
+      if (cardOf(e)) { scene.append(cards.node(e, `var(--${PALETTE[e.c]})`)); continue; }
       const node = render(e, `var(--${PALETTE[e.c]})`);
       node.style.stroke = `var(--${PALETTE[e.c]})`; node.removeAttribute("stroke");
       if (node.getAttribute("fill") !== "none") { node.style.fill = `var(--${PALETTE[e.c]})`; node.removeAttribute("fill"); }
@@ -292,6 +298,23 @@ export function openDrawEditor(api, initial, onSave) {
     else if (a === "delete") { if (sel.length) mutate(() => { removeIds(sel.map((e) => e.id)); S.sel.clear(); }); }
     else if (a === "fit") fit();
   }
+  const centre = () => { const r = root.getBoundingClientRect(); return [(r.width / 2 - S.view.x) / S.view.k, (r.height / 2 - S.view.y) / S.view.k]; };
+  /** A card for a note, its middle at `at` (or a step further each time when the middle is taken). */
+  function addCard(text, at) {
+    let [x, y] = at || centre();
+    x -= CARD.width / 2; y -= CARD.height / 2;
+    while (!at && S.els.some((e) => Math.abs(e.p[0][0] - x) < 4 && Math.abs(e.p[0][1] - y) < 4)) { x += GRID; y += GRID; }
+    if (S.els.length >= LIMITS.elements) { say(TEXT.tooLarge); return; }
+    mutate(() => {
+      const card = { id: nextId(), k: "r", p: [[snapV(x), snapV(y)], [snapV(x) + CARD.width, snapV(y) + CARD.height]], c: S.style.c, w: 1, text };
+      S.els.push(card); S.sel = new Set([card.id]); S.tool = "v";
+    });
+  }
+  async function openCard(id) {
+    if (!doSave()) return;
+    o.close();
+    await api.openNote(id);
+  }
   function fit() {
     const r = root.getBoundingClientRect(), b = bounds(geo(), 40);
     const k = Math.min(2, Math.max(0.1, Math.min(r.width / b[2], r.height / b[3])));
@@ -352,6 +375,10 @@ export function openDrawEditor(api, initial, onSave) {
       const h = e.target.closest?.("[data-handle]");
       if (h) { snapshot(); drag = { type: "resize", handle: h.dataset.handle, b: selBox(geo()), orig: picked().map(clone) }; return; }
       const e0 = pick(pt);
+      // a second press on a card opens its note (the scene is redrawn between the two, so no dblclick event arrives)
+      const twice = !!e0 && lastPress.id === e0.id && e.timeStamp - lastPress.at < 400 && !e.shiftKey;
+      lastPress = { id: e0?.id, at: e.timeStamp };
+      if (twice && cardOf(e0)) { drag = null; cards.open(e0); return; }
       if (e0) {
         if (e.shiftKey) { const ids = selectWithGroup(e0); const all = ids.every((i) => S.sel.has(i)); for (const i of ids) all ? S.sel.delete(i) : S.sel.add(i); }
         else if (!S.sel.has(e0.id)) S.sel = new Set(selectWithGroup(e0));
@@ -423,7 +450,10 @@ export function openDrawEditor(api, initial, onSave) {
     try { root.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
     if (d.type === "pan") return;
     if (d.type === "move") { if (!d.moved) S.undo.pop(); else mark(); draw(); return; }
-    if (d.type === "resize") { mark(); draw(); return; }
+    if (d.type === "resize") {
+      for (const e1 of picked()) if (cardOf(e1)) { const b = box(e1.p); e1.p = [[b.x, b.y], [b.x + Math.max(CARD.minWidth, b.width), b.y + Math.max(CARD.minHeight, b.height)]]; }
+      mark(); draw(); return;
+    }
     if (d.type === "marquee") { drag = null; draw(); return; }
     if (d.type === "erase") { if (!d.n) S.undo.pop(); return; }
     if (d.type === "create") {
@@ -438,7 +468,7 @@ export function openDrawEditor(api, initial, onSave) {
   };
   root.addEventListener("pointerup", end);
   root.addEventListener("pointercancel", end);
-  root.addEventListener("dblclick", (e) => { const t = pick(toScene(e)); if (t?.k === "t") editText([t.p[0][0], t.p[0][1]], t); else if (!t && S.tool === "v") editText(toScene(e)); });
+  root.addEventListener("dblclick", (e) => { const t = pick(toScene(e)); if (t && cardOf(t)) return; if (t?.k === "t") editText([t.p[0][0], t.p[0][1]], t); else if (!t && S.tool === "v") editText(toScene(e)); });
   root.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = root.getBoundingClientRect();
@@ -475,7 +505,7 @@ export function openDrawEditor(api, initial, onSave) {
   const outside = (e) => { if (!menu.hidden && !topLeft.contains(e.target)) setMenu(false); };
   document.addEventListener("pointerdown", outside, true);
   const chained = o.onClose;
-  o.onClose = () => { document.removeEventListener("pointerdown", outside, true); clearTimeout(saveTimer); chained?.(); };
+  o.onClose = () => { document.removeEventListener("pointerdown", outside, true); clearTimeout(saveTimer); cards.destroy(); chained?.(); };
   o.el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { e.preventDefault(); e.stopPropagation(); setMenu(false); menuBtn.focus(); } }, true);
 
   async function exportAs(kind) {
@@ -499,7 +529,7 @@ export function openDrawEditor(api, initial, onSave) {
 
   // ── keyboard ──
   const TOOL_KEYS = new Set(Object.keys(tools()));
-  o.keepEsc = () => !!textInput || S.sel.size > 0 || !!drag || !menu.hidden;
+  o.keepEsc = () => !!textInput || cards.isOpen() || S.sel.size > 0 || !!drag || !menu.hidden;
   o.beforeClose = () => {
     if (doSave() || S.armed) return true; // only a drawing over the size limits can fail: the second Close discards it
     S.armed = true; say(TEXT.discard); return false;
@@ -508,6 +538,7 @@ export function openDrawEditor(api, initial, onSave) {
     if (e.target.matches?.("input, select, textarea")) return;
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (e.key === " ") { S.space = true; syncBar(); e.preventDefault(); return; }
+    if (e.key === "Escape" && cards.isOpen()) { cards.toggle(false); return; }
     if (e.key === "Escape") { if (drag) { drag = null; } S.sel.clear(); draw(); return; }
     if (mod && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && k === "y") { e.preventDefault(); redo(); }
@@ -527,6 +558,7 @@ export function openDrawEditor(api, initial, onSave) {
     } else if (!mod && !e.altKey && TOOL_KEYS.has(k)) { S.tool = k; if (k !== "v") S.sel.clear(); draw(); }
     else if (!mod && k === "g") { S.grid = !S.grid; draw(); }
     else if (!mod && k === "f") fit();
+    else if (!mod && k === "n") { e.preventDefault(); cards.toggle(true); }
   });
   o.el.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; syncBar(); } });
 

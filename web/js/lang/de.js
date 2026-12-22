@@ -1965,4 +1965,12 @@ export default {
   "time-travel.mode": "Hervorheben",
   "time-travel.position": "{0} von {1}",
   "time-travel.failed": "Vorgang konnte nicht abgeschlossen werden",
+  "draw-cards.add": "Notiz hinzufügen (N)",
+  "draw-cards.title": "Notiz hinzufügen",
+  "draw-cards.search": "Notizen suchen",
+  "draw-cards.close": "Schließen",
+  "draw-cards.none": "Keine Notizen gefunden",
+  "draw-cards.missing": "Notiz nicht verfügbar",
+  "draw-cards.all": "Alle Notizen",
+  "draw-cards.tasks": "{0} von {1} Aufgaben erledigt",
 };

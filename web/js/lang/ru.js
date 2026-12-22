@@ -2027,4 +2027,12 @@ export default {
   "time-travel.mode": "Подсветка",
   "time-travel.position": "{0} из {1}",
   "time-travel.failed": "Не удалось выполнить операцию",
+  "draw-cards.add": "Добавить заметку (N)",
+  "draw-cards.title": "Добавить заметку",
+  "draw-cards.search": "Поиск заметок",
+  "draw-cards.close": "Закрыть",
+  "draw-cards.none": "Заметки не найдены",
+  "draw-cards.missing": "Заметка недоступна",
+  "draw-cards.all": "Все заметки",
+  "draw-cards.tasks": "Выполнено {0} из {1} задач",
 };

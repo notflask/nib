@@ -36,7 +36,7 @@ const glass = { name: "glass-blur", setup(b) {
   }));
 } };
 // stylesheets loaded when their feature first opens (web/js/load-style.js)
-const lazyStyles = Object.fromEntries(["time-travel"].map((n) => [n, `web/css/${n}.css`]));
+const lazyStyles = Object.fromEntries(["time-travel", "note-cards"].map((n) => [n, `web/css/${n}.css`]));
 const opts = {
   define: { __APP_VERSION__: JSON.stringify(appVersion), __WEB__: String(web) },   // version shown on the About page; true in the browser build
   plugins: [noEval, glass],

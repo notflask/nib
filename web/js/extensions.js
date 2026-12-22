@@ -228,6 +228,9 @@ function makeApi(def, bag) {
     toast: (m) => host.toast?.(m),
     /** Follow a [[title]] link / a web or mail address. */
     openWiki: (title) => host.openWiki?.(title),
+    /** The notes of the vault as the list shows them, and opening one. */
+    notes: () => host.notes?.() ?? [],
+    openNote: (id) => host.openNote?.(id),
     openUrl: (url) => host.openUrl?.(url),
     noteTitles: () => host.noteTitles?.() ?? [],
     openSettings: (cat) => host.openSettings?.(cat),

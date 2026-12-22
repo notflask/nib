@@ -2027,4 +2027,12 @@ export default {
   "time-travel.mode": "Підсвічування",
   "time-travel.position": "{0} з {1}",
   "time-travel.failed": "Не вдалося виконати операцію",
+  "draw-cards.add": "Додати нотатку (N)",
+  "draw-cards.title": "Додати нотатку",
+  "draw-cards.search": "Пошук нотаток",
+  "draw-cards.close": "Закрити",
+  "draw-cards.none": "Нотаток не знайдено",
+  "draw-cards.missing": "Нотатка недоступна",
+  "draw-cards.all": "Усі нотатки",
+  "draw-cards.tasks": "Виконано {0} з {1} завдань",
 };
