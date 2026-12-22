@@ -1,4 +1,4 @@
-//! Commands behind the properties strip and the editable hover card. The front matter itself is read and changed by
+//! Commands behind the properties strip. The front matter itself is read and changed by
 //! the frontend with web/web/front-core.js; here it is only swapped when it is still what the frontend read.
 
 use crate::{check, err, files, meta, sync::PROPERTIES, with, App, NoteMeta};
@@ -17,21 +17,6 @@ pub(crate) fn set_front(app: State<App>, id: usize, expect: String, front: Strin
     with(&app, |v| {
         check(v, id)?;
         v.set_front(id, &expect, front).map_err(err)?;
-        Ok(meta(id, &v.notes[id]))
-    })
-}
-
-/// Saves a body only over the text it was edited from (a second editor must never overwrite silently).
-#[tauri::command]
-pub(crate) fn write_if(app: State<App>, id: usize, base: String, body: String) -> Result<NoteMeta, String> {
-    with(&app, |v| {
-        check(v, id)?;
-        if v.notes[id].body != base {
-            return Err("save conflict: the note changed".into());
-        }
-        if body != base {
-            v.write_body(id, body).map_err(err)?;
-        }
         Ok(meta(id, &v.notes[id]))
     })
 }

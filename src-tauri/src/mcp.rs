@@ -86,6 +86,8 @@ pub struct Entry {
     action: &'static str,
     note: Option<String>,
     note_id: Option<usize>,
+    /// Characters of new text when the call changed a note body; the editor plays such edits back.
+    chars: Option<usize>,
     at: u64,
 }
 #[derive(Default)]
@@ -179,6 +181,11 @@ fn tools() -> V {
         "replace_note_body",
         "Replace the entire Markdown body, preserving metadata.",
         "@ body",
+    );
+    add(
+        "edit_note",
+        "Replace one exact passage of the body. old_text must occur exactly once; include surrounding lines to make it unique. To insert after a heading, repeat the heading in new_text followed by the addition. Preferred over replace_note_body.",
+        "@ old_text new_text",
     );
     add(
         "set_note_meta",
@@ -414,13 +421,16 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
             match name {
                 "append_to_note" => v.notes[id].body.push_str(string(a, "text")?),
                 "replace_note_body" => v.notes[id].body = string(a, "body")?.into(),
-
+                "edit_note" => {
+                    v.notes[id].body = replace_once(&before, string(a, "old_text")?, string(a, "new_text")?)?
+                }
                 _ => (),
             }
             let saved = v.update_meta(id, tags.as_deref(), a["pinned"].as_bool());
             if saved.is_ok() && v.notes[id].body != before {
                 // Agent edits go into the note's history like editor edits, so they can be undone from there.
                 crate::history::report(crate::history::changed(&v.root, &v.notes[id].path, &before, &v.notes[id].body));
+                e.chars = Some(inserted(&before, &v.notes[id].body));
             }
             saved
         }
@@ -429,7 +439,32 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
         v.notes[id] = old;
         return Err(err(error));
     }
+    if name == "create_note" && !v.notes[id].body.is_empty() {
+        e.chars = Some(v.notes[id].body.chars().count());
+    }
     Ok(json!(meta(base_id + id, &v.notes[id])))
+}
+
+/// The body with its single occurrence of `old` replaced. Overlapping matches count as several.
+fn replace_once(body: &str, old: &str, new: &str) -> Result<String> {
+    let Some(first) = old.chars().next() else {
+        return Err("old_text is empty. Use append_to_note to add text".into());
+    };
+    let at = body
+        .find(old)
+        .ok_or("old_text was not found. Read the note again and copy the passage exactly")?;
+    if body[at + first.len_utf8()..].contains(old) {
+        return Err("old_text matches more than once. Include more surrounding text".into());
+    }
+    Ok(format!("{}{new}{}", &body[..at], &body[at + old.len()..]))
+}
+
+/// Roughly how much text is new: what lies between the common start and end.
+fn inserted(before: &str, after: &str) -> usize {
+    let start = before.chars().zip(after.chars()).take_while(|(a, b)| a == b).count();
+    let (b, a) = (before.chars().count(), after.chars().count());
+    let end = before.chars().rev().zip(after.chars().rev()).take_while(|(a, b)| a == b).count();
+    a - start - end.min(a.min(b) - start)
 }
 
 fn error(id: &V, code: i32, message: &str) -> V {
@@ -510,7 +545,7 @@ fn handle(
                     "read_note" | "get_template" => "read",
                     "search_notes" => "search",
                     "create_note" => "create",
-                    "append_to_note" | "replace_note_body" | "move_note" | "set_note_meta" => {
+                    "append_to_note" | "replace_note_body" | "edit_note" | "move_note" | "set_note_meta" => {
                         "write"
                     }
                     "trash_note" => "delete",
@@ -527,6 +562,7 @@ fn handle(
                     action,
                     note: None,
                     note_id: None,
+                    chars: None,
                 };
                 let outcome = if write && denied {
                     Err("Write denied by Notes permissions".into())
@@ -805,6 +841,10 @@ pub fn start(app: AppHandle) {
                         req,
                         |changed, e| {
                             if changed {
+                                if e.chars.is_some() {
+                                    // before "vault-changed", so the editor knows who wrote when it reloads
+                                    let _ = app.emit("agent-edit", &e);
+                                }
                                 let _ = app.emit("vault-changed", ());
                             }
                             let _ = app.emit("agent-activity", e);
@@ -1345,7 +1385,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            13
+            14
         );
         let create = call(
             "create_note",
@@ -1451,6 +1491,47 @@ mod tests {
             let raw = fs::read_to_string(&file).unwrap();
             assert!(raw.contains("existing") && !raw.contains("--mcp"));
         }
+    }
+    #[test]
+    fn edit_note_replaces_exactly_one_passage() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Vault::load(dir.path()).unwrap();
+        v.create_with_content("", "Doc", "# Title\nalpha\nbeta\nbeta\naaa\n", None).unwrap();
+        let mut s = settings();
+        let mut l = Log::default();
+        let mut run = |s: &Settings, old: &str, new: &str| {
+            let r = call("edit_note", json!({"title":"Doc","old_text":old,"new_text":new}));
+            let reply = handle(&mut v, s, &mut l, r.as_bytes(), "", "codex");
+            let body = reply.body.unwrap()["result"].clone();
+            (body["isError"] == true, body["content"][0]["text"].as_str().unwrap().to_owned(), reply.entry, v.notes[0].body.clone())
+        };
+        let original = "# Title\nalpha\nbeta\nbeta\naaa\n";
+        for (old, why) in [("", "empty"), ("gamma", "not found"), ("beta", "more than once"), ("aa", "more than once")] {
+            let (failed, message, entry, body) = run(&s, old, "x");
+            assert!(failed && message.contains(why), "{old}: {message}");
+            assert!(entry.is_none());
+            assert_eq!(body, original);
+        }
+        s.config.read_only = true;
+        assert!(run(&s, "alpha", "x").1.contains("denied"));
+        s.config.read_only = false;
+        s.config.agents.insert("codex".into(), Permission { write: false });
+        assert!(run(&s, "alpha", "x").1.contains("denied"));
+        s.config.agents.clear();
+        let (failed, _, entry, body) = run(&s, "# Title\n", "# Title\n\ninserted\n");
+        assert!(!failed);
+        assert_eq!(body, "# Title\n\ninserted\nalpha\nbeta\nbeta\naaa\n");
+        let entry = entry.unwrap();
+        assert_eq!((entry.action, entry.chars), ("write", Some(10)));
+        assert!(v.notes[0].unread);
+        assert_eq!(Vault::load(dir.path()).unwrap().notes[0].body, body);
+    }
+    #[test]
+    fn inserted_counts_only_new_text() {
+        assert_eq!(inserted("abc", "abXc"), 1);
+        assert_eq!(inserted("aaaa", "aaaaaa"), 2);
+        assert_eq!(inserted("hello", "hell"), 0);
+        assert_eq!(inserted("", "äöü"), 3);
     }
     #[test]
     fn unknown_tool_is_invalid_params() {

@@ -269,7 +269,7 @@ export function createProperties(host) {
     root.classList.remove("open");
     if (!meta || meta.id !== id) return;
     const { ok, list } = shown();
-    const editable = !meta.trashed;
+    const editable = !meta.trashed && !host.readOnly?.();
     root.setAttribute("aria-label", TEXT.strip);
     if (!ok) {
       const s = h("span", { className: "prop readonly", title: TEXT.locked });

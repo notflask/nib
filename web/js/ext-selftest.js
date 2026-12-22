@@ -11,6 +11,14 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   (await import("./ext/draw-model.js")).selftestDraw(check);
   (await import("./ext/ink-model.js")).selftestInk(check);
   (await import("./ext/present.js")).selftestPresent(check);
+  const tables = await import("./ext/table-model.js");
+  {
+    const src = ['{"table":1,"name":"T","later":1}', '{"col":"a","name":"Item","type":"text"}', '{"col":"b","name":"Cost","type":"number"}', '{"a":"x","b":2}', '{"a":"y","b":5}'].join("\n");
+    check("table: parse and serialize keep the block and unknown fields", tables.serializeTable(tables.parseTable(src).model) === src);
+    check("table: a broken block is reported, not guessed at", tables.parseTable('{"table":1}\n{oops').error === "syntax");
+    check("table: tableData returns typed rows", tables.tableData(src).rows.reduce((n, r) => n + r.values.b, 0) === 7);
+    check("table: only web and mail addresses become links", !tables.safeUrl("javascript:alert(1)") && !!tables.safeUrl("https://example.org"));
+  }
 
   const host = $("preview");
   const md = ["Inline $a^2$ here.", "", "$$", "x = 1", "$$", "", "```mermaid", "graph LR", "  A --> B", "```", "", "```nib-draw", `[{"id":1,"k":"r","p":[[0,0],[100,60]],"c":0,"w":2}]`, "```"].join("\n");
@@ -33,7 +41,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   // Settings page
   openSettings(); setCat("plugins"); await sleep(600);
   const rows = document.querySelectorAll(".ext-row");
-  check("settings Plugins page lists the built-in extensions with a row per extension", rows.length === 6 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
+  check("settings Plugins page lists the built-in extensions with a row per extension", rows.length === 7 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(250);
   check("settings toggle disables an extension and its toolbar button", !ext.isEnabled("present") && !ext.commands().some((c) => c.ext === "present") && !document.querySelector('[data-ext-btn="present"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(400);
@@ -116,6 +124,26 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
       check("a finger does not draw, undo takes back the last stroke", count() === 1);
       check("the editor shows the handwriting instead of its data", !!document.querySelector(".cm-ext-widget .nd-ink-svg") && !document.querySelector(".cm-content").textContent.includes('"ink"'));
     }
+  }
+
+  // Database table: grid in the editor, edits go through the note, static table in the preview
+  {
+    setMode("source");
+    const block = ['{"table":1,"name":"Costs"}', '{"col":"a","name":"Item","type":"text"}', '{"col":"b","name":"Cost","type":"number"}', '{"a":"Rent","b":2}'].join("\n");
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "# Table\n\n```nib-table\n" + block + "\n```\n\nafter\n" }, selection: { anchor: 0 } });
+    await sleep(900);
+    const cell = () => document.querySelector('.cm-content .nt-cell[data-r="0"][data-c="0"]');
+    check("table shows a grid instead of its source", cell()?.textContent === "Rent" && !document.querySelector(".cm-content").textContent.includes('"table":1'));
+    cell()?.click(); await sleep(150);
+    const input = document.querySelector(".nt-edit");
+    if (input) { input.value = "Food"; input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }
+    await sleep(400);
+    check("editing a cell rewrites its row in the note", editor.getDoc().includes('{"a":"Food","b":2}') && editor.getDoc().endsWith("after\n"));
+    editor.undo(); await sleep(400);
+    check("undo takes the cell edit back", editor.getDoc().includes('{"a":"Rent","b":2}') && cell()?.textContent === "Rent");
+    setMode("preview"); await sleep(900);
+    check("preview shows a static table with an edit button", !!$("preview").querySelector(".nt-static td") && !!$("preview").querySelector(".nt-preview button"));
+    setMode("source");
   }
 
   // Kanban: board view, card operations, and the file stays Markdown

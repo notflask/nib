@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { icon } from "./icons.js";
 import { tx, txn } from "./i18n.js";
+import * as settings from "./settings.js";
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $ = (id) => document.getElementById(id);
@@ -99,10 +100,15 @@ export async function agentsPageHtml() {
   const rows = clients.map((c) => `<div class="s-row"><div class="s-label">${agentGlyph(c.label, 22)}<span class="ag-lbl">${esc(c.label)}<span class="s-hint">${c.installed ? tx("Connected in its config file") : c.found ? tx("Found on this computer") : tx("Not found")}</span></span></div>
       <button class="btn ${c.installed ? "quiet" : "primary"}" data-ag-client="${esc(c.client)}" data-ag-do="${c.installed ? "uninstall" : "install"}">${c.installed ? tx("Remove") : tx("Add")}</button></div>`).join("");
   const showHint = !connected;
+  const look = settings.get();
+  const writing = `<div class="s-section">${tx("Writing")}</div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("edit", 16)}</span><span class="s-text">${tx("Show agents writing")}<span class="s-hint">${tx("A second cursor types an agent's changes in the open note. The note is saved at once either way.")}</span></span></div><button class="switch" role="switch" data-ag-show aria-checked="${look.agentWrite}" aria-label="${tx("Show agents writing")}"></button></div>
+    ${look.agentWrite ? `<div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-4)">${icon("sparkle", 16)}</span><span class="s-text">${tx("Writing speed")}</span></div><div class="segmented text" role="group" aria-label="${tx("Writing speed")}">${[["calm", tx("Calm")], ["normal", tx("Normal")], ["instant", tx("Instant")]].map(([k, l]) => `<button data-ag-speed="${k}" aria-selected="${look.agentSpeed === k}">${l}</button>`).join("")}</div></div>` : ""}`;
   return `<div class="s-section">${tx("Server")}</div>
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("info", 16)}</span><span class="s-text">${tx("Status")}<span class="s-hint">${tx("Local only. Agents authenticate with a private token.")}</span></span></div><span class="s-value ag-status">${status}</span></div>
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("eye", 16)}</span><span class="s-text">${tx("Read-only")}<span class="s-hint">${tx("Agents can read and search, but not change notes.")}</span></span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="${tx("Read-only")}"></button></div>
     <div class="s-section">${tx("Agents")}</div>${rows}
+    ${writing}
     ${showHint ? `<div class="s-block ag-hint"><p>${tx("Add an agent above and restart it. This hint disappears once an agent connects.")}</p><p>${tx("Another client? Copy the connection details:")}</p>
       <div class="ag-copy"><button class="btn quiet" data-ag-copy="cmd">${tx("Copy Claude Code command")}</button><button class="btn quiet" data-ag-copy="url">${tx("Copy URL")}</button><button class="btn quiet" data-ag-copy="token">${tx("Copy token")}</button></div></div>` : ""}
     ${settingsFeed(activityHtml())}
@@ -135,6 +141,9 @@ export function wireAgentsPage(root, rerender) {
       c.dataset.orig ??= c.textContent; c.textContent = tx("Copied"); clearTimeout(c._t); c._t = setTimeout(() => (c.textContent = c.dataset.orig), 1200);
       return;
     }
+    if (e.target.closest("[data-ag-show]")) { settings.set({ agentWrite: !settings.get().agentWrite }); return rerender(); }
+    const speed = e.target.closest("[data-ag-speed]");
+    if (speed) { settings.set({ agentSpeed: speed.dataset.agSpeed }); return rerender(); }
     const ro = e.target.closest("[data-ag-readonly]");
     if (ro) { await save({ readOnly: ro.getAttribute("aria-checked") !== "true" }); return rerender(); }
     const w = e.target.closest("[data-ag-write]");

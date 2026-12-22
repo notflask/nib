@@ -1,0 +1,46 @@
+/* An agent writing in a note (web/js/agent-writer.js). Each agent has one colour, as --aw. */
+:root { --aw-claude: #b85c33; --aw-codex: #13806a; --aw-cursor: #2f66c4; --aw-gemini: #6d4fc4; --aw-other: #76624f; --aw-ink: #fff; }
+:root[data-theme="dark"] { --aw-claude: #e8946b; --aw-codex: #4fc3a7; --aw-cursor: #7aa7ee; --aw-gemini: #ab93f5; --aw-other: #c3ab93; --aw-ink: #17130f; }
+[data-aw="claude"] { --aw: var(--aw-claude); }
+[data-aw="codex"] { --aw: var(--aw-codex); }
+[data-aw="cursor"] { --aw: var(--aw-cursor); }
+[data-aw="gemini"] { --aw: var(--aw-gemini); }
+[data-aw="other"] { --aw: var(--aw-other); }
+
+/* The second cursor: takes no room in the line, its name sits above (below on the first line). */
+.cm-aw-caret { position: relative; display: inline-block; width: 0; height: 1.25em; vertical-align: text-bottom; box-shadow: -1px 0 0 var(--aw), 1px 0 0 var(--aw); pointer-events: none; }
+.cm-aw-flag { position: absolute; z-index: 5; left: -2px; bottom: 100%; display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: var(--r-sm) var(--r-sm) var(--r-sm) 0; background: var(--aw); color: var(--aw-ink); font-family: var(--font-ui); font-size: 11px; font-weight: var(--fw-medium); font-style: normal; line-height: 1; letter-spacing: 0; white-space: nowrap; text-indent: 0; user-select: none; }
+.cm-aw-flag svg { flex: none; display: block; }
+.cm-aw-flag.flip { left: auto; right: -2px; border-radius: var(--r-sm) var(--r-sm) 0 var(--r-sm); }
+.cm-aw-caret.below .cm-aw-flag { bottom: auto; top: 100%; border-radius: 0 var(--r-sm) var(--r-sm) var(--r-sm); }
+.cm-aw-caret.below .cm-aw-flag.flip { border-radius: var(--r-sm) 0 var(--r-sm) var(--r-sm); }
+
+/* Text: what goes, what is new. */
+.cm-aw-old { white-space: pre-wrap; }
+.cm-aw-del { background: color-mix(in srgb, var(--status-4) 20%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--status-4) 70%, transparent); border-radius: var(--r-xs); }
+.cm-aw-new { background-color: color-mix(in srgb, var(--aw) 18%, transparent); border-radius: 2px; }
+.cm-aw-fade { border-radius: 2px; animation: aw-fade 1.7s var(--ease) both; }
+@keyframes aw-fade { from { background-color: color-mix(in srgb, var(--aw) 18%, transparent); } to { background-color: transparent; } }
+
+/* "Claude is writing": a small glass island above the bottom of the editor. */
+.aw-pill { position: fixed; z-index: 40; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 6px; border-radius: var(--r-pill); background: var(--raised-glass, var(--raised)); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 8px 24px var(--shadow-ambient); color: var(--ink); font-size: var(--fs-caption); white-space: nowrap; animation: aw-in var(--t-base) var(--ease); }
+button.aw-pill:hover { background: var(--raised); }
+.aw-pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.aw-badge { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--aw); color: var(--aw-ink); }
+.aw-badge svg, .aw-go svg { display: block; }
+.aw-go { display: inline-flex; color: var(--ink-faint); }
+.aw-go.up { transform: rotate(180deg); }
+.aw-read { padding-right: 12px; pointer-events: none; animation: aw-in var(--t-base) var(--ease), aw-out 400ms var(--ease) 1.6s forwards; }
+@keyframes aw-in { from { opacity: 0; transform: translate(-50%, 4px); } }
+@keyframes aw-out { to { opacity: 0; } }
+
+/* Note list: the row of a note being written into. */
+.aw-live { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--aw); color: var(--aw-ink); animation: aw-pulse 1.2s ease-in-out infinite; }
+.aw-live svg { display: block; }
+@keyframes aw-pulse { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw) 30%, transparent); } }
+
+.aw-sr { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+:root[data-glass="off"] .aw-pill { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-motion="off"] :is(.aw-pill, .aw-live, .cm-aw-fade) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .aw-pill, .aw-live, .cm-aw-fade { animation: none; } }

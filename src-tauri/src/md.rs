@@ -1,14 +1,14 @@
 /// First readable line of the body, markers stripped.
 pub fn excerpt(body: &str) -> String {
-    let mut scene = false; // drawings and handwriting are data, not text
+    let mut data = false; // drawings, handwriting and database tables are data, not text
     for line in body.lines() {
         let fence = line.trim();
-        if scene {
-            scene = !(fence.starts_with("```") && fence.trim_start_matches('`').is_empty());
+        if data {
+            data = !(fence.starts_with("```") && fence.trim_start_matches('`').is_empty());
             continue;
         }
-        if fence.starts_with("```") && fence.trim_start_matches('`').trim() == "nib-draw" {
-            scene = true;
+        if fence.starts_with("```") && matches!(fence.trim_start_matches('`').split_whitespace().next(), Some("nib-draw" | "nib-table")) {
+            data = true;
             continue;
         }
         if line.trim_start().starts_with('#') {
@@ -87,5 +87,6 @@ mod tests {
         assert_eq!(excerpt("```nib-draw\n{\"ink\":1}\n```\nAfter\n"), "After");
         assert_eq!(excerpt(&"é".repeat(200)), "é".repeat(160));
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
+        assert_eq!(excerpt("```nib-table\n{\"table\":1}\n```\nAfter"), "After");
     }
 }

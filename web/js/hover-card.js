@@ -15,6 +15,8 @@
 //   openUrl(url)
 //   isOpen(id)         an app editor shows this note
 //   focusEditor(id, fragment)   brings that editor forward
+//   openNewTab(id, fragment), openSide(id, fragment), canSplit()
+//   readOnly()         this window may not write
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap, drawSelection } from "@codemirror/view";
 import { history, historyKeymap, defaultKeymap, indentWithTab } from "@codemirror/commands";
@@ -22,6 +24,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { createPreview } from "./preview.js";
 import { sourceStyle } from "./editor.js";
+import { TEXT as PANES } from "./tabs.js";
 import { parseRef, headings, blocks, slug, uniqueSlugs } from "./refs.js";
 import { refLabel } from "./embeds.js";
 import { icon } from "./icons.js";
@@ -109,7 +112,8 @@ export function installHoverCards({ preview, view, host }) {
     if (!node?.closest) return null;
     const card = cardOf(node);
     const wiki = node.closest("a.wikilink[data-wiki]");
-    if (wiki && !wiki.classList.contains("embed-src") && (card || preview.contains(wiki) || wiki.closest("#backlinks"))) {
+    const side = wiki?.closest(".peer .preview") && !/^[#^]/.test(wiki.dataset.wiki);   // the pane beside
+    if (wiki && !wiki.classList.contains("embed-src") && (card || side || preview.contains(wiki) || wiki.closest("#backlinks"))) {
       return { el: wiki, key: wiki, rect: () => wiki.getBoundingClientRect(), target: wiki.dataset.wiki, parent: card };
     }
     if (card) return null;
@@ -198,7 +202,11 @@ export function installHoverCards({ preview, view, host }) {
     };
     card.tools.pin.setAttribute("aria-pressed", "false");
     if (card.sheet) card.tools.pin.hidden = true;
-    tools.append(card.tools.edit, card.tools.pin, card.tools.open, card.tools.close);
+    else {
+      card.tools.tab = button("plus", PANES.openNew, () => openBeside(card, host.openNewTab));
+      card.tools.side = button("split", PANES.openSide, () => openBeside(card, host.openSide));
+    }
+    tools.append(...[card.tools.edit, card.tools.pin, card.tools.open, card.tools.tab, card.tools.side, card.tools.close].filter(Boolean));
     head.append(name, tools);
     card.body = el("div", "hc-body");
     node.append(head, card.body);
@@ -225,7 +233,10 @@ export function installHoverCards({ preview, view, host }) {
 
   async function fill(card) {
     const { note } = card;
-    card.tools.edit.hidden = card.tools.open.hidden = !note || note.trashed;
+    card.tools.open.hidden = !note || note.trashed;
+    card.tools.edit.hidden = !note || note.trashed || !!host.readOnly?.();
+    if (card.tools.tab) card.tools.tab.hidden = !note || note.trashed;
+    if (card.tools.side) card.tools.side.hidden = !note || note.trashed || !host.canSplit?.();
     if (!note) {
       const create = el("button", "btn primary", TEXT.create);
       create.type = "button";
@@ -355,6 +366,16 @@ export function installHoverCards({ preview, view, host }) {
     closeTransient();
     if (cards.includes(card) && !card.pinned) await close(card);
     host.open(note.title + (ref.block ? "^" + ref.block : ref.heading ? "#" + ref.heading : ""), note.id);
+  }
+
+  async function openBeside(card, how) {
+    const note = card.note;
+    if (!note) return;
+    if (card.edit && !(await stopEdit(card))) return;
+    const { ref } = card;
+    closeTransient();
+    if (cards.includes(card) && !card.pinned) await close(card);
+    how(note.id, ref.block ? "^" + ref.block : ref.heading || "");
   }
 
   async function openTarget(card, target) {
