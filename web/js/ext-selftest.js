@@ -204,4 +204,26 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("Esc leaves the presentation", !document.querySelector(".pr-overlay"));
 
   await openNote(S.current);
+
+  // Language check, with no server: nothing may leave, the built-in rules still work.
+  {
+    const was = ext.isEnabled("langcheck"), local = localStorage.getItem("ext.local.v1");
+    localStorage.removeItem("ext.local.v1");
+    setMode("source");
+    await ext.setEnabled("langcheck", true); await ext.ensureLoaded("langcheck");
+    editor.view.dispatch({ changes: { from: 0, to: editor.getDoc().length, insert: "The the cat.\n\n`the the`" }, selection: { anchor: 0 } });
+    await sleep(1200);
+    const marks = () => editor.view.dom.querySelectorAll(".lc-mark");
+    check("language check marks a doubled word, not code", marks().length === 1 && marks()[0].textContent === "The the");
+    ext.commands().find((c) => c.id === "langcheck:next").run(); await sleep(200);
+    check("language check opens its popover from the keyboard command", !!document.querySelector(".lc-pop .lc-fix"));
+    ext.commands().find((c) => c.id === "langcheck:accept").run(); await sleep(900);
+    check("language check applies the first suggestion", editor.getDoc().startsWith("The cat."));
+    editor.undo(); await sleep(900);
+    check("language check: the suggestion is one undo step", editor.getDoc().startsWith("The the cat."));
+    await ext.setEnabled("langcheck", false); await sleep(200);
+    check("language check off removes underlines and its button", marks().length === 0 && !document.querySelector('[data-ext-btn="langcheck"]'));
+    if (was) await ext.setEnabled("langcheck", true);
+    if (local != null) localStorage.setItem("ext.local.v1", local);
+  }
 }

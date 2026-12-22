@@ -17,6 +17,7 @@ mod agent_activity;
 mod note_links;
 mod tray;
 mod plugins;
+mod langcheck;
 mod md;
 mod vault;
 mod vaults;
@@ -414,6 +415,8 @@ pub fn run() {
             plugins::plugins_settings_get,
             plugins::plugins_settings_set,
             plugins::plugins_fetch,
+            langcheck::langcheck_request,
+            langcheck::langcheck_cancel,
             plugins::plugins_scaffold,
             plugins::plugins_proc_start,
             plugins::plugins_proc_call,

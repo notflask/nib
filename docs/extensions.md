@@ -1,6 +1,6 @@
 # Extensions
 
-Extensions are first-party, optional modules: **Mermaid**, **Math**, **Kanban**, **Drawing** and **Presentations**.
+Extensions are first-party, optional modules: **Mermaid**, **Math**, **Kanban**, **Drawing**, **Presentations** and **Language check** (off until you turn it on, see [language-check.md](language-check.md)).
 They are not plugins. Plugins (`docs/plugins.md`) are third-party code in a sandboxed iframe. Extensions run inside the app
 behind one small internal API, so they can use heavy libraries (Mermaid is about 2.7 MB) and call the editor directly.
 
@@ -66,6 +66,9 @@ Every `register*` returns an unregister function. All user-visible strings live 
   (select/move/resize, shapes, arrows bound to shapes, pen, text, eraser, pan/zoom, colours, fill, dashes, sketch style, order, group, duplicate, align, grid snap, undo/redo, copy/paste, export SVG/PNG via the native save dialog).
 * **Presentations** (`ext/present.js`): *Present note* (palette + toolbar). Slides split at `---` lines, else at H1/H2 (front matter or
   `<!-- layout: center -->` sets a layout). ←/→/Space/PageUp/PageDown, Home/End, digits + Enter, O overview, F full screen, P print/PDF, Esc.
+
+Settings can also be `type: "input"` (a text field; `note(value)` returns a line shown below it) or `type: "list"` (removable chips). A setting marked `local: true` is kept on this device (`ext.local.v1`) and not synced.
+`registerEditorExtension(cm)` adds a CodeMirror extension to every note editor; `setConfig(key, value)`, `onConfigChange(fn)` and `showEditor()` help with it.
 
 ## Tests
 
