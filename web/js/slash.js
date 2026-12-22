@@ -1,11 +1,12 @@
 // The slash menu: "/" at the start of a line or after a space offers blocks to insert.
 // Entries of an extension are listed only while it is on. Not offered in code or formulas.
 import { startCompletion } from "@codemirror/autocomplete";
-import { i18nObject } from "./i18n.js";
+import { i18nObject, f } from "./i18n.js";
 import { isEnabled, commands } from "./extensions.js";
 import { extSlashOptions } from "./ext-editor.js";
 import { mathConfig } from "./math-render.js";
 import { inCode, mathAt } from "./math-context.js";
+import { CALLOUTS, TEXT as CALLOUT } from "./md-ext.js";
 
 export const TEXT = i18nObject("slash", {
   h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", h4: "Heading 4",
@@ -13,6 +14,9 @@ export const TEXT = i18nObject("slash", {
   code: "Code block", math: "Math block", inline: "Inline formula", table: "Table", rule: "Horizontal rule",
   image: "Image", wiki: "Note link", date: "Today’s date", time: "Current time", template: "Template",
   plot: "Plot", mermaid: "Mermaid diagram", kanban: "New kanban board", header: "Header", value: "Value",
+  callout: f("Callout: {0}"), fold: "Foldable callout", details: "Collapsible section", deflist: "Definition list",
+  footnote: "Footnote", toc: "Table of contents", highlight: "Highlight", kbd: "Keyboard key", due: "Due date",
+  summary: "Summary", term: "Term", definition: "Definition",
 });
 
 let host = {};   // { openTemplates } — set by main.js
@@ -33,6 +37,19 @@ function entries() {
     { id: "task", kind: "line", text: "- [ ] ", words: "task todo checkbox list" },
     { id: "quote", kind: "line", text: "> ", words: "block quote citation" },
     { id: "alert", kind: "block", text: "> [!NOTE]\n> ¦", hint: "> [!", words: "callout alert note tip warning" },
+    // one per type, offered once something is typed; "Callout" alone stands for Note
+    ...CALLOUTS.slice(1).map((type, i) => {
+      const word = i < 4 ? type.toUpperCase() : type;
+      return { id: "callout-" + type, label: TEXT.callout(CALLOUT[type]), kind: "block", text: `> [!${word}]\n> ¦`, hint: `> [!${word}]`, words: "callout " + type, quiet: true };
+    }),
+    { id: "fold", kind: "block", text: "> [!tip]- ¦\n> ", hint: "> [!tip]-", words: "foldable collapsible callout toggle spoiler" },
+    { id: "details", kind: "block", text: `<details>\n<summary>¦${TEXT.summary}</summary>\n\n\n\n</details>`, hint: "<details>", words: "details collapsible toggle spoiler" },
+    { id: "deflist", kind: "block", text: `¦${TEXT.term}\n: ${TEXT.definition}`, hint: ": …", words: "definition list term glossary" },
+    { id: "toc", kind: "block", text: "[toc]\n¦", hint: "[toc]", words: "toc contents outline headings" },
+    { id: "footnote", kind: "text", text: "^[¦]", hint: "^[ ]", words: "footnote reference note" },
+    { id: "highlight", kind: "text", text: "==¦==", hint: "== ==", words: "highlight mark marker" },
+    { id: "kbd", kind: "text", text: "<kbd>¦</kbd>", hint: "<kbd>", words: "kbd key keyboard shortcut" },
+    { id: "due", kind: "text", text: "@" + today(), hint: "@" + today(), words: "due date deadline" },
     { id: "code", kind: "block", text: "```¦\n\n```", hint: "```", words: "code block fence", complete: true },
     isEnabled("math") && { id: "math", kind: "block", text: typst ? "$\n¦\n$" : "$$\n¦\n$$", hint: typst ? "$" : "$$", words: "math block formula equation latex typst" },
     isEnabled("math") && { id: "inline", kind: "text", text: "$¦$", hint: "$x$", words: "inline math formula" },
@@ -105,8 +122,10 @@ export function slashComplete({ state, pos }) {
   const query = m[1].toLowerCase();
   const options = [];
   for (const e of entries()) {
-    const rank = score(query, [e.id, TEXT[e.id], ...e.words.split(" "), e.words]);
-    if (rank) options.push({ rank, label: TEXT[e.id], detail: e.hint ?? e.text?.trim(), apply: (view, _, from, to) => insert(view, e, from - 1, to) });
+    if (e.quiet && !query) continue;
+    const label = e.label ?? TEXT[e.id];
+    const rank = score(query, [e.id, label, ...e.words.split(" "), e.words]);
+    if (rank) options.push({ rank, label, detail: e.hint ?? e.text?.trim(), apply: (view, _, from, to) => insert(view, e, from - 1, to) });
   }
   for (const o of extSlashOptions()) {
     const rank = score(query, [o.label, o.detail || ""]);

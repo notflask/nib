@@ -28,6 +28,11 @@ const LIB = `
     },
   )
 }
+// a callout or a collapsible section: titled, never numbered (theorem-like words get nib-box)
+#let nib-callout(title, body) = block(
+  width: 100%, breakable: true, above: 1.3em, below: 1.3em, inset: (left: 9pt, y: 3pt), stroke: (left: 1.2pt + nib-line),
+  { block(sticky: true, below: 0.75em, strong(title)); body },
+)
 #let nib-rule() = align(center, line(length: 30%, stroke: 0.5pt + nib-line))
 #let nib-task(done) = {
   box(width: 0.75em, height: 0.75em, stroke: 0.6pt + nib-ink, baseline: 0.05em,
