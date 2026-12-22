@@ -6,7 +6,8 @@ export const api = {
   list: (query = "") => invoke("list", { query }),
   graph: () => invoke("note_graph"),
   read: (id, opened = false) => invoke("read", { id, opened }),
-  write: (id, body) => invoke("write", { id, body }),
+  // base: the text the edit started from; the write is refused when the vault has moved on since
+  write: (id, body, base = null) => invoke("write", { id, body, base }),
   create: (folder, title = null) => invoke("create", { folder, title }),
   rename: (id, title) => invoke("rename", { id, title }),
   setStatus: (id, status) => invoke("set_status", { id, status }),

@@ -14,6 +14,7 @@ export const TEXT = i18nObject("extensions", {
   off: "Off",
   loadFailed: f("Could not load the {0} extension"),
   toggleLabel: f("Enable {0}"),
+  removeItem: f("Remove {0}"),
   overlayClose: "Close",
 });
 
@@ -70,13 +71,19 @@ const readCfg = () => {
   try { const v = JSON.parse(raw || "{}"); cfgVal = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { cfgVal = {}; }
   return cfgVal;
 };
+// Settings marked `local` (e.g. a server address) stay on this device: they are not part of the synced settings.
+const LOCAL_KEY = "ext.local.v1";
+const readLocal = () => { try { const v = JSON.parse(localStorage.getItem(LOCAL_KEY) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+
 /** Current values of an extension's settings (defaults filled in, unknown or wrongly typed values ignored). */
 export function extConfig(id) {
-  const d = defs.get(id), saved = readCfg()[id] || {};
+  const d = defs.get(id), shared = readCfg()[id] || {}, local = d?.settings?.some((s) => s.local) ? readLocal()[id] || {} : {};
   const out = {};
   for (const s of d?.settings || []) {
-    const v = saved[s.key];
+    const v = (s.local ? local : shared)[s.key];
     out[s.key] = s.type === "switch" ? (typeof v === "boolean" ? v : s.default)
+      : s.type === "list" ? (Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 2000) : [])
+      : s.type === "input" ? (typeof v === "string" ? v.slice(0, 500) : s.default || "")
       : s.type === "text" ? (typeof v === "string" ? v.slice(0, 20000) : s.default || "")
       : (s.options || []).some(([k]) => k === v) ? v : s.default;
   }
@@ -88,13 +95,14 @@ export function applyExtConfig() {
   for (const d of defs.values()) {
     if (!d.settings?.length) continue;
     const cfg = extConfig(d.id);
-    for (const [k, v] of Object.entries(cfg)) document.documentElement.dataset["x" + cap(d.id) + cap(k)] = String(v);
+    for (const [k, v] of Object.entries(cfg)) if (!Array.isArray(v) && !d.settings.some((s) => s.key === k && s.type === "input")) document.documentElement.dataset["x" + cap(d.id) + cap(k)] = String(v);
   }
 }
 export function setExtConfig(id, key, value) {
-  const all = { ...readCfg() };
+  const local = defs.get(id)?.settings?.some((s) => s.key === key && s.local);
+  const all = { ...(local ? readLocal() : readCfg()) };
   all[id] = { ...(all[id] || {}), [key]: value };
-  try { localStorage.setItem(CFG_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
+  try { localStorage.setItem(local ? LOCAL_KEY : CFG_KEY, JSON.stringify(all)); } catch { /* storage blocked */ }
   applyExtConfig();
   emit({ type: "config", id });
 }
@@ -186,6 +194,8 @@ function makeApi(def, bag) {
     registerSyntax: (s) => add(bag.syntaxes, { ...s, ext: def.id }),
     /** { afterRender(host, state, { isCurrent }) } called after each preview render. */
     registerPreviewHook: (h) => add(bag.hooks, { ...h, ext: def.id }),
+    /** Show the editor when only the preview is visible. */
+    showEditor: () => host.showEditor?.(),
     /** Glass overlay window. Returns { el, body, close }. Closed automatically when the extension is turned off. */
     createOverlay(opts) {
       const o = createOverlay(opts);
@@ -209,12 +219,22 @@ function makeApi(def, bag) {
       insertAtCursor: (text, cursor) => host.insertAtCursor?.(text, cursor),
       /** Replace the source of the n-th fenced block of `lang` in the current note. */
       replaceBlock: (lang, index, source) => replaceBlock(host.getBody?.() ?? "", lang, index, source, (f, t, s) => host.replaceRange?.(f, t, s)),
+      /** Make sure the note is shown as Markdown; with a position, put the caret there. */
+      reveal: (pos) => host.reveal?.(pos),
+      undo: () => host.undo?.(),
+      redo: () => host.redo?.(),
       onChange: (fn) => { const off = host.onBodyChange?.(fn); if (off) bag.disposers.push(off); return off; },
     },
     settings: { get: () => host.settings?.() ?? {} },
     /** This extension's own settings (see `settings` in its definition). */
     config: () => extConfig(def.id),
+    setConfig: (key, value) => setExtConfig(def.id, key, value),
+    onConfigChange: (fn) => { bag.disposers.push(onChange((e) => { if (e.type === "config" && e.id === def.id) fn(); })); },
     toast: (m) => host.toast?.(m),
+    /** Follow a [[title]] link / a web or mail address. */
+    openWiki: (title) => host.openWiki?.(title),
+    openUrl: (url) => host.openUrl?.(url),
+    noteTitles: () => host.noteTitles?.() ?? [],
     openSettings: (cat) => host.openSettings?.(cat),
     /** Show or hide this note's registered note view (the host decides which one matches). */
     toggleNoteView: (id) => host.toggleNoteView?.(id),
@@ -233,9 +253,9 @@ export const toolbarButtons = () => bags().flatMap((b) => b.buttons);
 export const slashItems = () => bags().flatMap((b) => b.slash);
 export const syntaxes = (level) => bags().flatMap((b) => b.syntaxes).filter((s) => s.level === level);
 export const previewHooks = () => bags().flatMap((b) => b.hooks);
-export const editorExtensions = () => bags().flatMap((b) => b.editor);
 export const exportOptions = () => bags().flatMap((b) => b.exports);
 export const noteViews = () => bags().flatMap((b) => b.views);
+export const editorExtensions = () => bags().flatMap((b) => b.editor);
 
 export function blockRenderer(lang) {
   const l = String(lang || "").toLowerCase();

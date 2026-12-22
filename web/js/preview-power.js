@@ -6,6 +6,8 @@ import { reveal } from "./smooth-scroll.js";
 
 import { highlightInto, guessLanguage } from "./editor.js";
 import { icon } from "./icons.js";
+import { extractFootnotes, inlineFootnote, renderSafeHtml, subscript, superscript } from "./md-ext.js";
+export { extractFootnotes, renderSafeHtml };
 import { blockRenderer, claimedLang, ensureLoaded, previewHooks, syntaxes } from "./extensions.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
 // Mermaid diagrams and KaTeX math are extensions (ext/mermaid.js, ext/math.js) that plug into the hooks below.
@@ -148,62 +150,6 @@ export function isCssColor(text) {
   return HEX_RE.test(t) || RGB_RE.test(t) || HSL_RE.test(t);
 }
 
-// ── Safe HTML token handling (<mark>, <sub>, <sup>, hidden <!-- -->) ─────────
-const SAFE_TAG_RE = /^<\/?(mark|sub|sup)>$/i;
-const COMMENT_RE = /<!--[\s\S]*?-->/g;
-
-export function renderSafeHtml(raw) {
-  // Strip HTML comments completely so they stay hidden.
-  const withoutComments = raw.replace(COMMENT_RE, "");
-  if (!withoutComments) return "";
-  // Only permit bare <mark>, </mark>, <sub>, </sub>, <sup>, </sup> with zero attributes.
-  if (SAFE_TAG_RE.test(withoutComments.trim())) {
-    return withoutComments.trim().toLowerCase();
-  }
-  // If a block contains only safe tags and plain text, allow the safe tags and escape everything else.
-  return withoutComments
-    .split(/(<\/?(?:mark|sub|sup)>)/gi)
-    .map((chunk) => (SAFE_TAG_RE.test(chunk) ? chunk.toLowerCase() : esc(chunk)))
-    .join("");
-}
-
-// ── GFM Footnotes pre-processor (code-fence aware) ───────────────────────────
-export function extractFootnotes(md) {
-  const defs = new Map();
-  const lines = md.split("\n");
-  const out = [];
-  let inFence = false;
-  let fenceChar = "";
-  let fenceLen = 0;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const fMatch = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(line);
-    if (fMatch) {
-      const ch = fMatch[1][0], len = fMatch[1].length;
-      if (!inFence) { inFence = true; fenceChar = ch; fenceLen = len; }
-      else if (ch === fenceChar && len >= fenceLen) { inFence = false; }
-      out.push(line);
-      continue;
-    }
-    if (!inFence) {
-      const def = /^\[\^([^\s\]]+)\]:[ \t]*(.*)$/.exec(line);
-      if (def) {
-        const id = def[1];
-        const body = [def[2]];
-        while (i + 1 < lines.length && (/^(?:[ \t]{2,}|\t)/.test(lines[i + 1]) || (lines[i + 1].trim() === "" && i + 2 < lines.length && /^(?:[ \t]{2,}|\t)/.test(lines[i + 2])))) {
-          i++;
-          body.push(lines[i].replace(/^(?: {2,4}|\t)/, ""));
-        }
-        defs.set(id, body.join("\n").trim());
-        continue;
-      }
-    }
-    out.push(line);
-  }
-  return { body: out.join("\n"), defs };
-}
-
 // ── GitHub standalone line-range URL matcher ─────────────────────────────────
 const GH_LINE_RE = /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/blob\/([A-Za-z0-9._-]+)\/([^\s#?]+)#L(\d+)(?:-L?(\d+))?[ \t]*(?:\n|$)/;
 
@@ -215,6 +161,7 @@ export function beginParse(defs) {
     defs,
     fnOrder: [],
     fnIndex: new Map(),
+    inline: 0,       // inline ^[footnotes] seen so far
     extBlocks: [],   // fenced blocks handed to extensions: { lang, text }
     ext: {},         // per-parse scratch space for extension syntaxes
     // asked for on every inline token: gathered once per parse
@@ -247,7 +194,10 @@ export const previewPowerRenderer = {
     const meta = parseCodeMeta(lang);
     if (parseCtx && claimedLang(meta.lang)) {
       const idx = parseCtx.extBlocks.push({ lang: meta.lang.toLowerCase(), text }) - 1;
-      return `<div class="pv-ext-block" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
+      // The hash makes an edited block count as changed, so the next render draws it again instead of keeping the old node.
+      let h = 0;
+      for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+      return `<div class="pv-ext-block" data-ext-hash="${h}" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
     }
 
     const info = langInfo(meta.lang, text);
@@ -290,6 +240,16 @@ export const previewPowerRenderer = {
 };
 
 /** Syntax contributed by extensions (e.g. math). Dispatches to whatever is registered right now. */
+function fnRef(id) {
+  let num = parseCtx.fnIndex.get(id);
+  if (!num) {
+    num = parseCtx.fnOrder.push(id);
+    parseCtx.fnIndex.set(id, num);
+  }
+  const safeId = encodeURIComponent(id);
+  return `<sup class="pv-fn-ref"><a href="#" id="pv-fnref-${safeId}" data-fn-jump="pv-fn-${safeId}">[${num}]</a></sup>`;
+}
+
 function dispatcher(level) {
   return {
     name: level === "block" ? "extBlock" : "extInline",
@@ -373,45 +333,20 @@ export const previewPowerExtensions = [
       if (!m || !parseCtx?.defs.has(m[1])) return undefined;
       return { type: "footnoteRef", raw: m[0], id: m[1] };
     },
-    renderer(t) {
-      let num = parseCtx.fnIndex.get(t.id);
-      if (!num) {
-        num = parseCtx.fnOrder.push(t.id);
-        parseCtx.fnIndex.set(t.id, num);
-      }
-      const safeId = encodeURIComponent(t.id);
-      return `<sup class="pv-fn-ref"><a href="#" id="pv-fnref-${safeId}" data-fn-jump="pv-fn-${safeId}">[${num}]</a></sup>`;
-    },
+    renderer: (t) => fnRef(t.id),
   },
 
-  // Superscript: ^text^
-  {
-    name: "superscript",
-    level: "inline",
-    start: (src) => src.indexOf("^"),
-    tokenizer(src) {
-      const m = /^\^([^\s^]+)\^/.exec(src);
-      if (!m) return undefined;
-      return { type: "superscript", raw: m[0], text: m[1] };
-    },
-    renderer(t) {
-      return `<sup>${esc(t.text)}</sup>`;
-    },
-  },
+  superscript,
+  subscript,
 
-  // Subscript: ~text~ (does not match GFM ~~strikethrough~~)
+  // Inline footnote ^[text]; after superscript, so it is tried first
   {
-    name: "subscript",
-    level: "inline",
-    start: (src) => src.indexOf("~"),
-    tokenizer(src) {
-      if (src.startsWith("~~")) return undefined;
-      const m = /^~([^\s~](?:[^~\n]*?[^\s~])?)~(?!~)/.exec(src);
-      if (!m) return undefined;
-      return { type: "subscript", raw: m[0], text: m[1] };
-    },
+    ...inlineFootnote,
     renderer(t) {
-      return `<sub>${esc(t.text)}</sub>`;
+      if (!parseCtx) return esc(t.raw);
+      const id = "\u00a7" + parseCtx.inline++;
+      parseCtx.defs.set(id, t.text);
+      return fnRef(id);
     },
   },
 ];
@@ -1036,6 +971,25 @@ export async function selftestPreviewPower({ preview, host, setMode, check, slee
   preview.find.close();
   check("preview-power find-in-preview across elements + code blocks",
     crossHits >= 1 && codeHits >= 2 && hitInCode && nextActive === 1 && prevActive === 0 && !host.querySelector("mark.pv-find-hit"));
+
+  // Markdown extras; hostile variants of each stay text
+  preview.set([
+    "> [!tip]- <img src=x onerror=\"window.__pvXss=4\">", "> ==marked== <kbd onclick=\"window.__pvXss=5\">k</kbd>",
+    "", "<details ontoggle=\"window.__pvXss=6\" open>", "<summary>no</summary>", "</details>",
+    "", "<details open>", "<summary><script>window.__pvXss=7</script></summary>", "", "[x](javascript:window.__pvXss=8) ^[<svg onload=window.__pvXss=9>]", "", "</details>",
+    "", "Term", ": definition <iframe src=javascript:1>", "", "- [ ] not the open note", "", "| a |", "|---|", "| 1 |", "| 2 |",
+  ].join("\n"), true);
+  await sleep(200);
+  check("preview-power callouts, highlight, details, definition list",
+    !!host.querySelector("details.callout-tip mark") && !!host.querySelector("details.pv-details[open]") && !!host.querySelector("dl dd"));
+  check("preview-power extras keep hostile HTML inert",
+    !window.__pvXss && !host.querySelector("script, iframe, svg[onload], [onclick], [ontoggle], [onerror], a[href^=javascript]"));
+  // before the click: a refused click redraws the preview from the editor
+  check("preview-power tables can be copied", host.querySelectorAll(".pv-table-copy").length === 2);
+  const box = host.querySelector("input[data-task]");
+  box?.click();
+  await sleep(100);
+  check("preview-power a box that is not in the editor writes nothing", !!box && !box.checked);
 
   // Performance: 500-line note renders fast synchronously
   const bigLines = [];

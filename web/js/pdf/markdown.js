@@ -4,8 +4,10 @@
 // (#"…"), so nothing in a note is ever read as markup. Only two things are written as source: math, after it has
 // been checked (latex.js), and the fixed function names below. Formulas are left as placeholders until assemble(),
 // because the caller first has to find out which of them Typst accepts.
+import { formatDate, formatNumber, parseTable, safeUrl, tableData } from "../ext/table-model.js";
 import { Marked } from "marked";
 import { blockStart, blockMath, inlineMath } from "../math-syntax.js";
+import { arrange, blockExtensions, inlineExtensions, inlineFootnote, TEXT as CALLOUT } from "../md-ext.js";
 import { latexToTypst, typstMathProblem, typstString as str, Unsupported } from "./latex.js";
 
 // ── theorem-like boxes: the words that open one, in a heading or a callout ──
@@ -41,10 +43,12 @@ function lexer(typstMode) {
       { name: "sup", level: "inline", start: (src) => { const i = src.indexOf("^"); return i < 0 ? undefined : i; },
         tokenizer(src) { const t = /^\^([^\s^]+)\^/.exec(src); return t ? { type: "sup", raw: t[0], text: t[1] } : undefined; } },
       { name: "sub", level: "inline", start: (src) => { const i = src.indexOf("~"); return i < 0 ? undefined : i; },
-        tokenizer(src) { if (src.startsWith("~~")) return undefined; const t = /^~([^\s~](?:[^~\n]*?[^\s~])?)~(?!~)/.exec(src); return t ? { type: "sub", raw: t[0], text: t[1] } : undefined; } },
+        tokenizer(src) { const t = /^~([^\s~]+)~(?!~)/.exec(src); return t ? { type: "sub", raw: t[0], text: t[1] } : undefined; } },
+      // the preview's extras (md-ext.js); emoji stay :shortcodes: since the lecture fonts have no emoji
+      ...blockExtensions, ...inlineExtensions.filter((x) => x.name !== "emoji"), inlineFootnote,
     ],
   });
-  return (src) => m.lexer(src);
+  return (src) => arrange(m.lexer(src));
 }
 
 /** Takes the footnote definitions out of the text (not inside code fences). */
@@ -79,7 +83,7 @@ function words(s) {
 
 const ATTACHMENT = /^(?:\.\.\/)*\.attachments\/([a-f0-9]{64}\.(?:png|jpg|gif|webp|svg))$/;
 const SIZE = /^(?:w:(\d{1,5}%?)(?:\s+h:\d{1,5})?|h:\d{1,5})$/;
-const HL = { "<mark>": "#highlight[", "<sub>": "#sub[", "<sup>": "#super[" };
+const HL = { "<mark>": "#highlight[", "<sub>": "#sub[", "<sup>": "#super[", "<kbd>": "#box(stroke: 0.5pt + nib-line, inset: (x: 2pt), outset: (y: 2pt), radius: 2pt)[" };
 
 const textOf = (tokens) => (tokens || []).map((t) => (t.tokens ? textOf(t.tokens) : t.label || (t.type === "math" ? t.raw : t.text || ""))).join("");
 
@@ -104,7 +108,7 @@ export function convert(notes, options = {}) {
     if (found && !typstMode) { tag = found[1]; expr = src.replace(found[0], ""); }
     const num = display && options.numberedEquations && !t.unnumbered && !tag && !/\\nonumber\b|\\notag\b/.test(src);
     if (typstMode) {
-      problem = typstMathProblem(expr);
+      problem = typstMathProblem(expr, options.preamble);
       if (!problem) typ = expr;
     } else {
       try { typ = latexToTypst(expr, options.macros); } catch (e) {
@@ -151,6 +155,14 @@ export function convert(notes, options = {}) {
         case "image": out += image(t); break;
         case "wikilink": out += words(t.label); break;
         case "math": out += formula(t, false); break;
+        case "highlight": out += `#highlight[${inline(t.tokens, ctx)}];`; break;
+        case "dueDate": out += words("@" + t.date); break;
+        case "inlineFootnote": {
+          const inside = inline(lex(t.text)[0]?.tokens, { ...ctx, defs: new Map() });
+          footnotes++;
+          out += `#footnote[${inside}];`;
+          break;
+        }
         case "sup": out += `#super[${words(t.text)}];`; break;
         case "sub": out += `#sub[${words(t.text)}];`; break;
         case "fnref": {
@@ -189,6 +201,10 @@ export function convert(notes, options = {}) {
         return `#nib-image(${str(path)}, auto, "");`;
       }
     }
+    if (lang === "nib-table") {
+      const out = database(t.text);
+      if (out) return out;
+    }
     if (["mermaid", "nib-draw", "plot", "nib-plot", "plot3d"].includes(lang)) doc.unrendered.add(lang);
     return `#raw(${str(t.text)}, block: true${/^[\w+#.-]+$/.test(lang) ? `, lang: ${str(lang)}` : ""});`;
   }
@@ -206,7 +222,28 @@ export function convert(notes, options = {}) {
   function table(t, ctx) {
     const align = t.align.map((a) => a || "left");
     const cells = (row) => row.map((c) => `[${inline(c.tokens, ctx)}]`).join(", ");
-    return `#nib-table((${align.join(", ")},), (${cells(t.header)},), (${t.rows.map((r) => cells(r)).join(", ")}${t.rows.length ? "," : ""}));`;
+    const caption = t.caption ? `\n#align(center, text(0.9em)[${inline(t.caption, ctx)}]);` : "";
+    return `#nib-table((${align.join(", ")},), (${cells(t.header)},), (${t.rows.map((r) => cells(r)).join(", ")}${t.rows.length ? "," : ""}));${caption}`;
+  }
+
+  /** A ```nib-table block as a real table: visible columns, every row, in the view's sort order. */
+  function database(source) {
+    const r = parseTable(source);
+    if (r.error || r.blank) return null;
+    const m = { ...r.model, view: r.model.view && { sort: r.model.view.sort } };
+    const data = tableData(m);
+    const cols = data.columns.filter((c) => !c.hidden);
+    if (!cols.length) return null;
+    const show = (col, v) => {
+      if (col.type === "checkbox") return `#nib-task(${v});`;
+      if (v === null) return "";
+      if (col.type === "number") return words(formatNumber({ fmt: col.format, dec: col.decimals ?? undefined }, v));
+      if (col.type === "url" && safeUrl(v)) return `#link(${str(safeUrl(v))})[${words(v)}];`;
+      return words(col.type === "date" ? formatDate(v) : [].concat(v).join(", "));
+    };
+    const row = (cells) => `(${cells.map((c) => `[${c}]`).join(", ")},)`;
+    const name = data.name ? `#block(sticky: true)[#strong[${words(data.name)}];];` : "";
+    return `${name}#nib-table((${cols.map((c) => (c.type === "number" ? "right" : "left")).join(", ")},), ${row(cols.map((c) => words(c.name)))}, (${data.rows.map((x) => cols.map((c) => `[${show(c, x.values[c.id])}]`).join(", ")).join(", ")}${data.rows.length ? "," : ""}));`;
   }
 
   const boxed = (box, title, body) =>
@@ -235,6 +272,13 @@ export function convert(notes, options = {}) {
       case "text": return inline(t.tokens || [t], ctx);
       case "code": return code(t);
       case "blockquote": return quote(t, ctx);
+      case "callout": case "details": {
+        const given = t.type === "callout" ? t.titleTokens : t.summaryTokens;
+        const title = given.length ? inline(given, ctx) : words(t.type === "callout" ? CALLOUT[t.kind] : CALLOUT.details);
+        return `#nib-callout([${title}])[\n${blocks(t.tokens, { ...ctx, nested: true })}\n];`;
+      }
+      case "deflist": return `#terms(${t.items.map((x) => `terms.item([${inline(x.term, ctx)}], [${x.defs.map((d) => inline(d, ctx)).join("#parbreak();")}])`).join(", ")});`;
+      case "toc": return "#outline(depth: 3, indent: auto);";
       case "list": return list(t, ctx);
       case "table": return table(t, ctx);
       case "hr": return "#nib-rule();";

@@ -10,6 +10,8 @@ const FOLDER = "application/vnd.google-apps.folder";
 const MAX_FILE = 50 * 1024 * 1024;
 const DELETE_FLOOR = 10;
 export const CONFIG = ".nib/config.json";
+export const PROPERTIES = ".nib/properties.json";   // types and select colours of note properties
+const shared = (path) => path === CONFIG || path === PROPERTIES;   // last writer wins, no conflict copy
 
 /** Tests (and local development) can point the Drive calls at a mock server. */
 const devUrls = () => {
@@ -22,7 +24,7 @@ const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Notes, image attachments and the shared settings file. Everything else stays local. */
 export function wanted(rel) {
-  if (rel === CONFIG || isPath(rel)) return true;
+  if (shared(rel) || isPath(rel)) return true;
   const parts = rel.split("/");
   if (parts.some((p) => !p || !component(p) || p === "." || p === ".." || /[\\:\0]/.test(p))) return false;
   const name = parts[parts.length - 1].toLowerCase();
@@ -184,7 +186,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
           break;
         }
         case "conflict": {
-          if (a.path === CONFIG) {
+          if (shared(a.path)) {
             // settings: last writer wins, no conflict copy
             const data = await local.read(a.path);
             const f = await remote.update(a.file.id, data);
@@ -268,11 +270,13 @@ export class GoogleAuth {
 }
 
 export class Drive {
-  constructor(auth) { this.auth = auth; this.root = ""; this.dirs = new Map(); }
+  // `guard` runs before every request and throws when this tab must not touch Drive any more.
+  constructor(auth, guard = null) { this.auth = auth; this.guard = guard; this.root = ""; this.dirs = new Map(); }
 
   async send(url, init = {}) {
     let wait = 500;
     for (let attempt = 0; attempt < 4; attempt++) {
+      await this.guard?.();
       let r;
       try {
         r = await fetch(url, { ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${await this.auth.access()}` } });

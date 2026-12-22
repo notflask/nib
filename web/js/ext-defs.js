@@ -2,6 +2,8 @@
 import { T as plotText } from "./ext/plot/strings.js";
 import { defineExtension, applyExtConfig } from "./extensions.js";
 import { i18nObject, f, tx, txn } from "./i18n.js";
+import { T as langText } from "./ext/lang-check-strings.js";
+import { parseServer } from "./ext/lang-check-core.js";
 
 export const EXT_TEXT = i18nObject("ext-defs", {
   mermaidName: "Mermaid diagrams", mermaidDescription: "Draw flowcharts, sequence and other diagrams from ```mermaid blocks.",
@@ -16,6 +18,7 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   mathHintSnippets: "Inside a formula, // makes a fraction and Tab expands sum, int, lim, sqrt, matrix, cases and more. Add your own, one per line: trigger -> text (on Tab) or trigger => text (as you type). $1, $2 are fields, $0 the end.",
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",
   drawName: "Drawing", drawDescription: "Sketch diagrams on a whiteboard stored inside the note.",
+  tableName: "Database table", tableDescription: "Tables with column types, views and totals, stored inside the note.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
   annotName: "Annotations", annotDescription: "Highlight passages and comment on them in the margin. Your note's text stays unchanged.",
   annotMargin: "Comment cards in the margin",
@@ -29,10 +32,11 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   presentTransition: "Slide transition", trNone: "None", trFade: "Fade", trSlide: "Slide", trZoom: "Zoom",
   presentCenter: "Center slide content", presentProgress: "Show progress bar", presentCount: "Show slide counter",
 });
+const OWN = { plot: plotText, langcheck: langText };   // extensions that keep their strings in their own file
 // name/description stay getters so they follow the language.
 const text = (id) => ({
-  get name() { return id === "plot" ? plotText.name : EXT_TEXT[id + "Name"]; },
-  get description() { return id === "plot" ? plotText.description : EXT_TEXT[id + "Description"]; },
+  get name() { return OWN[id]?.name ?? EXT_TEXT[id + "Name"]; },
+  get description() { return OWN[id]?.description ?? EXT_TEXT[id + "Description"]; },
 });
 
 const def = (id, rest) => defineExtension(Object.defineProperties({ id, ...rest }, Object.getOwnPropertyDescriptors(text(id))));
@@ -72,6 +76,14 @@ const TYPST_STARTER = `// Shorthands. Use them as #ul[text] or inside formulas: 
 #let limn = $lim_(n -> oo)$
 #let rank = math.op("rank")
 #let tr = math.op("tr")`;
+
+/** What the typed address means, shown below the field. */
+function serverNote(value) {
+  const s = parseServer(value);
+  if (!s) return "";
+  if (s.error) return s.error === "insecure" ? langText.serverInsecure : langText.serverInvalid;
+  return s.public ? langText.serverPublic : s.local ? "" : langText.serverRemote;
+}
 
 export function defineBuiltinExtensions() {
   def("plot", { icon: "chart", size: "≈ 580 KB", lazy: true, langs: ["plot"], load: () => import("./ext/plot.js"), settings: [
@@ -117,6 +129,7 @@ export function defineBuiltinExtensions() {
     seg("height", "drawHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"]]),
     sw("grid", "drawGrid", false),
   ] });
+  def("table", { icon: "table", size: "≈ 75 KB", langs: ["nib-table"], load: () => import("./ext/table.js") });
   def("present", { icon: "window", size: "≈ 15 KB", load: () => import("./ext/present.js"), settings: [
     seg("theme", "presentTheme", "auto", [["auto", "sizeAuto"], ["light", "themeLight"], ["dark", "themeDark"]]),
     { key: "size", type: "seg", get label() { return EXT_TEXT.presentSize; }, default: "auto",
@@ -129,6 +142,17 @@ export function defineBuiltinExtensions() {
   ] });
   def("annot", { icon: "comment", size: "≈ 40 KB", load: () => import("./ext/annot.js"), settings: [
     sw("margin", "annotMargin", true),
+  ] });
+  // Off until the user wants it: nothing about a note is sent anywhere unless a server is entered and switched on.
+  def("langcheck", { icon: "spell", size: "≈ 20 KB", defaultEnabled: false, load: () => import("./ext/lang-check.js"), settings: [
+    { key: "server", icon: "globe", type: "input", local: true, resets: "useServer", default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
+    { key: "useServer", icon: "shield", type: "switch", local: true, default: false, get label() { return langText.useServer; }, get hint() { return langText.useServerHint; } },
+    { key: "language", icon: "spell", type: "seg", default: "auto", get label() { return langText.language; },
+      get options() { return [["auto", langText.auto], ["de", "Deutsch"], ["en", "English"], ["uk", "Українська"], ["ru", "Русский"]]; } },
+    { key: "german", icon: "type", type: "seg", default: "de-DE", get label() { return langText.german; }, options: [["de-DE", "DE"], ["de-AT", "AT"], ["de-CH", "CH"]] },
+    { key: "english", icon: "type", type: "seg", default: "en-US", get label() { return langText.english; }, options: [["en-US", "US"], ["en-GB", "GB"]] },
+    { key: "dictionary", icon: "notebook", type: "list", get label() { return langText.dictionary; }, get hint() { return langText.dictionaryEmpty; } },
+    { key: "rulesOff", icon: "eyeOff", type: "list", get label() { return langText.rulesOff; }, get hint() { return langText.rulesOffEmpty; } },
   ] });
   applyExtConfig();
 }

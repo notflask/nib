@@ -51,6 +51,8 @@ fn decode(kind: &str, data: &str) -> Option<Vec<u8>> {
             }
             Some(data.as_bytes().to_vec())
         }
+        // the database table's CSV export
+        "csv" => Some(data.as_bytes().to_vec()),
         _ => None,
     }
 }
@@ -59,7 +61,7 @@ fn decode(kind: &str, data: &str) -> Option<Vec<u8>> {
 pub async fn export_drawing(kind: String, data: String) -> Result<(), String> {
     let bytes = decode(&kind, &data).ok_or("invalid")?;
     if let Some(file) = rfd::AsyncFileDialog::new()
-        .set_file_name(format!("drawing.{kind}"))
+        .set_file_name(format!("{}.{kind}", if kind == "csv" { "table" } else { "drawing" }))
         .add_filter(kind.clone(), &[&kind])
         .save_file()
         .await

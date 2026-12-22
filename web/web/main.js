@@ -3,6 +3,7 @@ import { loadState, activeVaultName, openVault, startSync, session, currentVault
 import { launchWork, watchLaunchFiles, watchUpdates, syncThemeColor, keepStorage, canInstall, install, TEXT as PT } from "./pwa.js";
 import { runGate, done } from "./gate.js";
 import { initMobile } from "./mobile.js";
+import { listenForApp, startTabs } from "./tabs-ui.js";
 
 document.documentElement.classList.add("web", "gating");
 // Light or dark before the app has loaded, so the login page does not flash the wrong theme.
@@ -24,8 +25,10 @@ await flushVault();
 let loaded = false;
 watchLaunchFiles(currentVault, flushVault, () => loaded);
 done();
+listenForApp();
 await import("../js/main.js");
 loaded = true;
+startTabs();
 startSync();
 syncThemeColor();
 keepStorage();

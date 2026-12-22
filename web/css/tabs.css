@@ -1,0 +1,70 @@
+/* Note tabs, the phone switcher and the second pane (js/tabs.js). */
+.tabbar { display: flex; align-items: center; gap: var(--s1); height: 36px; flex: none; padding: 0 var(--s4) var(--s1); box-sizing: border-box; min-width: 0; border-bottom: 1px solid var(--hairline); }
+.tabbar[hidden] { display: none; }
+.tabstrip { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tabstrip::-webkit-scrollbar { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; height: 30px; min-width: 120px; max-width: 220px; flex: 0 1 auto; padding: 0 var(--s1) 0 var(--s3); box-sizing: border-box; border-radius: var(--r-md); font-size: var(--fs-caption); color: var(--ink-faint); cursor: default; user-select: none; -webkit-user-select: none; touch-action: pan-x; transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.tab:hover { background: var(--hover); color: var(--ink); }
+.tab[aria-selected="true"] { background: var(--selected); color: var(--ink); font-weight: var(--fw-medium); }
+.tab.peer-tab { color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.tab.dragging { opacity: 0.6; }
+.tab:focus-visible, .tab-new:focus-visible, .tab-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.tab-x { display: grid; place-items: center; width: 20px; height: 20px; flex: none; padding: 0; border-radius: var(--r-sm); color: var(--ink-faint); opacity: 0; }
+.tab-x svg, .tab-new svg, .tab-switch svg { display: block; }
+.tab:hover .tab-x, .tab[aria-selected="true"] .tab-x, .tab:focus-visible .tab-x { opacity: 1; }
+.tab-x:hover { background: var(--hover); color: var(--ink); }
+/* which half of the window a tab is shown in */
+.tab-pane { width: 12px; height: 10px; flex: none; border-radius: 3px; box-shadow: inset 0 0 0 1.25px currentColor; background: linear-gradient(currentColor 0 0) left / 50% 100% no-repeat; }
+.tab-pane[data-at="right"] { background-position: right; }
+.tabbar .tab-new { width: 28px; height: 28px; flex: none; display: grid; place-items: center; color: var(--ink-faint); }
+.tab-switch { display: none; align-items: center; gap: var(--s2); max-width: 100%; height: 32px; margin: 0 auto; padding: 0 var(--s3); border-radius: var(--r-pill); background: var(--selected); color: var(--ink); font-size: var(--fs-label); }
+.tab-switch .tab-count { color: var(--ink-faint); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+
+/* side by side: [left | divider | right]; the edited column takes the side in data-split */
+.peer, .tab-divider { display: none; }
+@media (min-width: 701px) {
+  .pane[data-split="left"], .pane[data-split="right"] { display: grid; grid-template-columns: minmax(0, var(--split-a, 1fr)) 9px minmax(0, var(--split-b, 1fr)); grid-template-rows: auto auto minmax(0, 1fr); }
+  .pane[data-split]:not([data-split=""]) > .pane-bar { grid-area: 1 / 1 / 2 / -1; }
+  .pane[data-split]:not([data-split=""]) > .tabbar { grid-area: 2 / 1 / 3 / -1; }
+  .pane[data-split="left"] > :is(.scroller, .ext-view), .pane[data-split="right"] > .peer { grid-area: 3 / 1 / 4 / 2; }
+  .pane[data-split="right"] > :is(.scroller, .ext-view), .pane[data-split="left"] > .peer { grid-area: 3 / 3 / 4 / 4; }
+  .pane[data-split]:not([data-split=""]) > .tab-divider:not([hidden]) { display: flex; grid-area: 3 / 2 / 4 / 3; }
+  .pane[data-split]:not([data-split=""]) > .peer:not([hidden]) { display: flex; }
+  /* the edited side carries a thin accent line */
+  .pane[data-split]:not([data-split=""]) > .scroller { box-shadow: inset 0 2px 0 var(--accent-line); }
+  .pane[data-split]:not([data-split=""]) .column { max-width: none; margin: 0; padding-inline: var(--s5); }
+  /* half a window has no room for editor and preview next to each other: stack them */
+  .pane[data-split]:not([data-split=""]) .column[data-mode="split"] .body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
+  .pane[data-split]:not([data-split=""]) .column[data-mode="split"] .preview { border-left: 0; border-top: 1px solid var(--hairline); padding-left: 0; }
+}
+.tab-divider { justify-content: center; cursor: col-resize; touch-action: none; }
+.tab-divider::before { content: ""; width: 1px; background: var(--hairline-strong); transition: background var(--t-fast) var(--ease); }
+.tab-divider:hover::before, .tab-divider:focus-visible::before { width: 3px; border-radius: 2px; background: var(--accent-line); }
+.tab-divider:focus-visible { outline: none; }
+.peer { flex-direction: column; min-width: 0; min-height: 0; cursor: text; }
+.peer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.peer-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+.peer .column > * { opacity: 0.68; transition: opacity var(--t-fast) var(--ease); }
+.peer:hover .column > *, .peer:focus-visible .column > * { opacity: 0.85; }
+.peer .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.peer .meta .meta-btn { cursor: text; }
+.peer .meta .meta-btn:hover { background: none; color: inherit; }
+.tab-drop { position: absolute; right: var(--s2); bottom: var(--s2); width: 34%; border-radius: var(--r-lg); background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-line); pointer-events: none; z-index: 8; }
+.tab-drop[hidden] { display: none; }
+/* the empty state sits below the strip */
+.pane.has-tabs > .empty { top: calc(var(--toolbar-h) + 36px); }
+
+@media (max-width: 700px) {
+  .tabbar { height: 42px; padding-inline: var(--s3); }
+  .tabstrip, .tabbar .tab-new { display: none; }
+  .tab-switch { display: flex; min-width: 0; }
+  .tab-switch .tab-name { flex: 0 1 auto; }
+}
+@media (pointer: coarse) {
+  .tab-x { opacity: 1; width: 28px; height: 28px; }
+  .tabbar { height: 44px; }
+  .tab, .tabbar .tab-new { height: 36px; }
+  html.web .tabbar .tab-new { min-height: 36px; min-width: 36px; }
+}
+@media (prefers-reduced-motion: reduce) { .tab, .tab-divider::before, .peer .column > * { transition: none; } }

@@ -68,6 +68,12 @@ Fonts: every target (Interface, Editor, Code, Preview + headings) has a family d
 ## Layered glass
 Three surfaces, most see-through on the left like Inkdrop: sidebar, list, editor. `applyCss` derives their alpha from one slider (`glass`, default 55): sidebar `max(14, 85 − glass)%` (≈30), list `100 − 0.85·glass` (≈53), editor `100 − 0.3·glass` (≈84). `data-glass="off"` forces 100 % and removes blur. Every floating surface (menus, dropdowns, palette, settings sheet, agent panel, tag popover, tooltips) uses the same tokens: `--raised-glass`, `--pop-blur`, hairline ring, `--shadow-key/ambient`, `pop-in` animation, `--hover` / `--accent-soft` for hover and selection, `--focus-ring` for keyboard focus.
 
+### Panels, required for everything that floats
+- **Glass, never a flat box.** Panels, dialogs, popovers, sheets, cards and toolbars: `background: var(--raised-glass)`, `backdrop-filter: var(--pop-blur)` (with the `-webkit-` twin), a hairline ring, a light top edge (`inset 0 1px 0`) and the two shadows. Never a fixed opacity: the slider sets `--a-pop` (`100 − 0.5·glass`, ≈72 at the default). Large panels keep the scrim light, so there is something to see through the glass.
+- **Groups inside glass** are lighter panes (`color-mix(in srgb, var(--ink) 4%, transparent)`, hairline, radius `--r-lg`, gap `--s3`), not lines and not nested blur. Content that is a page (preview, note) lies on the glass as a sheet of `--paper-c` with a radius.
+- **Every row, label, section and action has an SVG** from `web/js/icons.js` (24 grid, line style; 16 px in rows, 18 px in heads), centred on its text, `--ink-soft`; the head carries one accent badge. Counts are small pills at the end of the row, not text after a colon.
+- No gradients on controls or swatches. Reference: the share dialog (`web/css/share.css`), the whiteboard, the graph.
+
 ## Sidebar
 Order: All Notes, Templates (picker, makes a new note from a template), Pinned, Notebooks, Status, Tags, Trash. Notebooks and Tags headers carry an inline search and a fold chevron (fold state in localStorage). Tag dots and pills are a ring with a faint fill (`--hue`). Plugin panels sit below the nav in sandboxed frames.
 
@@ -78,6 +84,9 @@ The notebook tree includes empty directories. Parent counts include descendants.
 
 ## Conflicts
 A conflict is a second note: `Title (Drive conflict …).md` (sync) or `Title (conflict).md` (editor recovery). `web/js/conflicts-ui.js` shows a banner above the list and on the note, a `↑ n` chip for changes waiting to sync, and the merge view (`web/js/merge.js`): two columns, stacked on phones, word highlights, current / copy / both per difference. Sync keeps the last synced text of each note in `<vault>/.nib/merge-base/` (never uploaded) as the common ancestor. Applying writes the result to the original and moves both earlier versions to the Trash (`conflicts.rs`, `web/web/conflicts.js`).
+
+## Tabs and side by side
+`tabs-model.js` (data), `tabs.js` (strip, second pane, the `panes` interface for other modules), `tabs-actions.js`. A note is in at most one tab and only the focused one is editable: there is one editor, one save chain. The other pane is a read-only view of a second tab; clicking it swaps the editor over to that side. Every change of the shown note goes through `openNote` (main.js), which saves first and re-reads if something was typed meanwhile. With one tab the strip is hidden; windows up to 700 px get a switcher and no second pane. Tabs are remembered per vault (folder + title, ids change each run).
 
 ## Editor geometry
 Side padding lives on `.cm-content`, never on `.cm-line`, so the selection layer, active-line band and line box share one left/right edge (the selftest asserts it).

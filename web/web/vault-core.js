@@ -1,6 +1,8 @@
 // Pure note logic for the web version: a port of the Rust vault (front matter, tags, links, titles, excerpts, tasks, search).
 // No DOM, no storage: everything here is testable in Node (see scripts/web-core-test.mjs).
 
+import { pairs, matches } from "./front-core.js";
+
 const enc = new TextEncoder();
 
 /** Rust `str::split_inclusive('\n')`. */
@@ -108,7 +110,7 @@ export function tags(front) {
     else if (flow) value = item.endsWith("]") ? item.slice(0, -1) : item;
     else value = item;
     for (const t of value.split(",")) {
-      const c = t.trim().replace(/^#+/, "");
+      const c = t.trim().replace(/^(["'])([^"'\\]*)\1$/, "$2").trim().replace(/^#+/, "");   // "two words" is the tag two words
       if (c) out.push(c);
     }
   }
@@ -162,6 +164,24 @@ export function validFolder(folder, exists = () => false) {
 
 // ───────────────────────────── links ─────────────────────────────
 
+/**
+ * Code fences hide their links, except ```nib-table: the cells of a database table link to notes.
+ * Feed every line; true when the line holds no links.
+ */
+function fenceSkipper() {
+  let skip = false, table = false;
+  return (line) => {
+    const t = line.trimStart();
+    if (t.startsWith("```")) {
+      if (skip || table) skip = table = false;
+      else if (/^```+[ \t]*nib-table(\s|$)/i.test(t)) table = true;
+      else skip = true;
+      return true;
+    }
+    return skip;
+  };
+}
+
 /** `Title^block` without the block id, for a link target that ends in one (`^` is also legal in a title). */
 export function blockBase(target) {
   const m = /^(.*[^\s^])\s*\^[A-Za-z0-9-]+$/.exec(target) || /^(.*\^.*?)\s*\^[A-Za-z0-9-]+$/.exec(target);
@@ -177,10 +197,9 @@ export function pointsTo(target, title, isTitle = () => false) {
 /** `[[Target]]`, `[[Target|alias]]`, `[[Target#heading]]`, `[[Target^block]]` (returned with its `^block`). Skips fenced code. */
 export function wikilinks(body) {
   const out = [], seen = new Set();
-  let fenced = false;
+  const code = fenceSkipper();
   for (const line of lines(body)) {
-    if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
-    if (fenced) continue;
+    if (code(line)) continue;
     let rest = line;
     for (;;) {
       const a = rest.indexOf("[[");
@@ -198,12 +217,11 @@ export function wikilinks(body) {
 
 /** Rewrites links to `old` so they point to `neu`. null when nothing changed. */
 export function rewriteLinks(body, old, neu, isTitle) {
-  let out = "", changed = false, fenced = false;
+  let out = "", changed = false;
+  const code = fenceSkipper();
   old = old.toLowerCase();
   for (const line of splitInclusive(body)) {
-    const marker = line.trimStart().startsWith("```");
-    if (marker) fenced = !fenced;
-    if (fenced || marker) { out += line; continue; }
+    if (code(line)) { out += line; continue; }
     let rest = line;
     for (;;) {
       const a = rest.indexOf("[[");
@@ -230,10 +248,9 @@ export function rewriteLinks(body, old, neu, isTitle) {
 /** The line of `body` that links to `title`, with some context before it (for backlink previews). */
 export function snippet(body, title) {
   const target = title.toLowerCase();
-  let fenced = false;
+  const code = fenceSkipper();
   for (const line of lines(body)) {
-    if (line.trimStart().startsWith("```")) { fenced = !fenced; continue; }
-    if (fenced) continue;
+    if (code(line)) continue;
     let from = 0;
     for (;;) {
       const i = line.indexOf("[[", from);
@@ -285,14 +302,15 @@ export function mentions(notes, id) {
 // ───────────────────────────── excerpt, tasks ─────────────────────────────
 
 export function excerpt(body) {
-  let scene = false; // drawings and handwriting are data, not text
+  let data = false; // drawings, handwriting and database tables are data, not text
   for (const line of lines(body)) {
-    if (scene) { if (/^\s*```+\s*$/.test(line)) scene = false; continue; }
-    if (/^\s*```+\s*nib-draw\s*$/.test(line)) { scene = true; continue; }
+    if (data) { if (/^\s*```+\s*$/.test(line)) data = false; continue; }
+    if (/^\s*```+\s*(nib-draw|nib-table)\s*$/.test(line)) { data = true; continue; }
     if (line.trimStart().startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
-    if (!t || t.startsWith("```")) continue;
+    t = t.replace(/^\[![A-Za-z]+\][+-]*/, "").trim();   // a callout marker is not text, its title is
+    if (!t || t.startsWith("```") || /^\[toc\]$/i.test(t)) continue;
     return chars(t).filter((c) => !"`*_".includes(c)).slice(0, 160).join("");
   }
   return "";
@@ -383,10 +401,23 @@ export function parseQuery(q) {
   return out;
 }
 
+// What search needs of a note, lowercased once and kept until the note changes: search runs on every keystroke.
+const folded = new WeakMap();
+function fold(n) {
+  let c = folded.get(n);
+  if (c?.body !== n.body || c.front !== n.front || c.title !== n.title || c.folder !== n.folder) {
+    folded.set(n, (c = {
+      body: n.body, front: n.front, title: n.title, folder: n.folder,
+      lbody: n.body.toLowerCase(), ltitle: n.title.toLowerCase(), book: n.folder.toLowerCase(),
+      status: status(n.front), tags: tags(n.front).map((t) => t.toLowerCase()),
+    }));
+  }
+  return c;
+}
+
 /** Ranges are UTF-16 offsets (what the editor and the result list use). */
-function ranges(hay, needle) {
+function ranges(hay, lower, needle) {
   // case-insensitive find of the first occurrence; lowercase may change the length, so search in the original
-  const lower = hay.toLowerCase();
   const i = lower.indexOf(needle);
   if (i < 0) return null;
   if (hay.length === lower.length) return [i, i + needle.length];
@@ -397,18 +428,18 @@ function ranges(hay, needle) {
 
 function evaluate(id, n, terms) {
   const h = { id, title: [], body: [], excerpt: null, score: 0 };
-  const book = n.folder.toLowerCase();
-  const st = status(n.front);
-  const ts = tags(n.front).map((t) => t.toLowerCase());
+  const c = fold(n);
+  const { book, status: st, tags: ts, ltitle, lbody } = c;
   for (const t of terms) {
     const v = t.value;
     let weight = 1, found;
     if (t.field === "book") found = book === v || book.startsWith(v + "/");
     else if (t.field === "status") found = STATUS_NAMES[st] === v || (st === 0 && v === "none") || (st === 2 && (v === "hold" || v === "on-hold")) || (st === 3 && v === "done") || String(parseInt(v, 10)) === String(st) && /^-?\d+$/.test(v);
     else if (t.field === "tag") found = ts.includes(v);
+    else if (t.field === "any" && v.indexOf(":") > 0 && matches((c.props ??= pairs(n.front)), v)) { found = true; weight = 3; }
     else {
-      const title = t.field !== "body" ? ranges(n.title, v) : null;
-      const body = t.field !== "title" ? ranges(n.body, v) : null;
+      const title = t.field !== "body" ? ranges(n.title, ltitle, v) : null;
+      const body = t.field !== "title" ? ranges(n.body, lbody, v) : null;
       weight = title ? 9 : t.field === "any" && ts.some((x) => x.includes(v)) ? 3 : 1;
       if (!t.negative) {
         if (title) h.title.push(title);
