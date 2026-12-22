@@ -6,14 +6,14 @@ const HTML = "http://www.w3.org/1999/xhtml", SVG = "http://www.w3.org/2000/svg",
 const set = (s) => new Set(s.split(" "));
 
 const TAGS = {
-  [HTML]: set("h1 h2 h3 h4 h5 h6 p br hr ul ol li dl dt dd blockquote pre code em strong b i u del s mark sub sup small kbd a img table thead tbody tfoot tr th td caption div span section figure figcaption input"),
+  [HTML]: set("h1 h2 h3 h4 h5 h6 p br hr ul ol li dl dt dd blockquote pre code em strong b i u del s mark sub sup small kbd a img table thead tbody tfoot tr th td caption div span section figure figcaption input details summary"),
   [SVG]: set("svg g path rect circle ellipse line polyline polygon text tspan defs marker style title desc linearGradient radialGradient stop clipPath pattern mask use symbol textPath"),
   [MATH]: set("math semantics annotation mrow mi mn mo mtext mspace msup msub msubsup mfrac msqrt mroot munder mover munderover mtable mtr mtd mpadded mphantom mstyle menclose merror"),
 };
 
 const COMMON = set("class style aria-hidden aria-label role lang dir");
 const ATTRS = {
-  [HTML]: set("alt width height align colspan rowspan start value data-lang data-eq-num"),
+  [HTML]: set("alt width height align colspan rowspan start value open data-lang data-eq-num"),
   [SVG]: set("id viewBox preserveAspectRatio xmlns width height x y x1 y1 x2 y2 dx dy rx ry cx cy r d points pathLength transform " +
     "fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-miterlimit " +
     "opacity color font-family font-size font-weight font-style text-anchor dominant-baseline alignment-baseline baseline-shift letter-spacing " +

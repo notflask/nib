@@ -14,7 +14,7 @@ import { imageWidgets, resetImages } from "./images.js";
 import { agentEdit, agentWriter } from "./agent-writer.js";
 import { Compartment, EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, ViewPlugin, WidgetType, drawSelection, gutter, highlightActiveLine, keymap, placeholder, rectangularSelection } from "@codemirror/view";
-import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, undo, isolateHistory } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, markdown, markdownLanguage, pasteURLAsLink } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
@@ -511,6 +511,8 @@ export function createEditor(parent, { onChange, onOpenWiki, onOpenUrl, links = 
     },
     /** Re-scan fenced blocks for extension widgets (an extension was turned on or off). */
     refreshExt: () => refreshWidgets(view),
+    /** A change made from outside the editor (a box ticked in the preview): one undo step of its own, no scrolling. */
+    change(changes) { view.dispatch({ changes, annotations: isolateHistory.of("full"), userEvent: "input" }); },
     /** Edit through a normal transaction: autosave and undo apply. */
     replaceRange(from, to, text) { view.dispatch({ changes: { from, to, insert: text } }); },
     undo: () => undo(view),

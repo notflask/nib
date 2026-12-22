@@ -121,6 +121,9 @@ async function tidy(host, made, skipped, origin, exists) {
   }
   for (const p of host.querySelectorAll("p")) { const f = made.get(p.textContent.trim()); if (f) p.replaceWith(f); }
   plots(host, skipped);
+  // the preview's due chips are buttons and its contents list jumps by script: both become plain text here
+  for (const chip of host.querySelectorAll("button.pv-due")) chip.replaceWith(make("span", "pv-due", chip.textContent));
+  for (const nav of host.querySelectorAll("nav.pv-toc")) { const box = make("div", "pv-toc"); box.append(...nav.childNodes); nav.replaceWith(box); }
   for (const block of host.querySelectorAll(".pv-ext-block")) if (block.querySelector("iframe, canvas")) { skipped.embeds++; block.remove(); }
   for (const card of host.querySelectorAll(".pv-gh-card")) {
     const p = make("p"), a = make("a", "", card.dataset.ghPath);

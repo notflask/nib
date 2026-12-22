@@ -55,5 +55,7 @@ export function revealRect(node, rect, align) {
 }
 
 export function reveal(node, align = "nearest") {
+  // the preview opens a folded section or a closed <details> before anything scrolls into it
+  node?.dispatchEvent(new CustomEvent("pv-reveal", { bubbles: true }));
   if (node) revealRect(node, node.getBoundingClientRect(), align);
 }
