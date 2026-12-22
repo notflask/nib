@@ -9,6 +9,7 @@ const FOLDER = "application/vnd.google-apps.folder";
 const MAX_FILE = 50 * 1024 * 1024;
 const DELETE_FLOOR = 10;
 export const CONFIG = ".nib/config.json";
+export const SMART = ".nib/smart.json";
 
 /** Tests (and local development) can point the Drive calls at a mock server. */
 const devUrls = () => {
@@ -21,7 +22,7 @@ const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Notes, image attachments and the shared settings file. Everything else stays local. */
 export function wanted(rel) {
-  if (rel === CONFIG) return true;
+  if (rel === CONFIG || rel === SMART) return true;
   const parts = rel.split("/");
   if (parts.some((p) => !p || !component(p) || p === "." || p === ".." || /[\\:\0]/.test(p))) return false;
   const name = parts[parts.length - 1].toLowerCase();
@@ -183,8 +184,8 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
           break;
         }
         case "conflict": {
-          if (a.path === CONFIG) {
-            // settings: last writer wins, no conflict copy
+          if (a.path === CONFIG || a.path === SMART) {
+            // settings and smart folders: last writer wins, no conflict copy
             const data = await local.read(a.path);
             const f = await remote.update(a.file.id, data);
             base[a.path] = { md5: md5(data), id: f.id };

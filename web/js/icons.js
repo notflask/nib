@@ -1,6 +1,10 @@
 // One icon language: 24-unit grid, round caps and joins, optical weight 1.5.
 // Every glyph is an authored SVG path; colour comes from `currentColor`.
 const P = {
+  home: "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20.5V14h5v6.5",
+  star: "M12 3.8l2.5 5.1 5.6.8-4 4 .9 5.6-5-2.6-5 2.6.9-5.6-4-4 5.6-.8z",
+  flag: "M5.5 21V4.5M5.5 5h12l-2.5 4 2.5 4h-12",
+  inbox: "M4 13.5 6.5 5.5h11l2.5 8V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18zM4 13.5h4.5l1.5 2.5h4l1.5-2.5H20",
   graph: "M7 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M17.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M10 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M9.4 7l5.7 1.2 M7.6 9l1.7 6.1 M15.7 10.3L11.6 15.7",
   calendar: "M6 5.5h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z M4 10h16 M8.5 3.5v4 M15.5 3.5v4 M8 14h.01 M12 14h.01 M16 14h.01 M8 17h.01 M12 17h.01",
   chart: "M3 3v18h18 M5 16l5-7 4 4 6-9",

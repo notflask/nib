@@ -24,6 +24,9 @@ export const EXTRA_ROWS = [
     type: "switch",
   },
 
+  { cat: "general", section: N("Home") },
+  { cat: "general", key: "startView", label: N("Open at start"), hint: N("What Nib shows when it opens."), type: "seg", options: [["tabs", N("Last tabs")], ["home", N("Home")]] },
+
   { cat: "general", section: N("Calendar") },
   { cat: "general", key: "calendarNote", label: N("Note for new entries"), hint: N("Where events and tasks you add in the calendar are written."), type: "input", placeholder: "Calendar" },
   { cat: "general", key: "calendarDaily", label: N("Use the daily note instead"), hint: N("Write each entry into the daily note of its day."), type: "switch" },

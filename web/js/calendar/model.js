@@ -130,16 +130,16 @@ function findDue(text) {
   return null;
 }
 
-function parseTask(text, done) {
+function parseTask(text, done, undated = false) {
   const due = findDue(text);
-  if (!due) return null;
+  if (!due && !undated) return null;
   const tags = [], words = [];
-  for (const t of tokens(text.slice(0, due.cut) + " " + text.slice(due.end))) {
+  for (const t of tokens(due ? text.slice(0, due.cut) + " " + text.slice(due.end) : text)) {
     const tag = TAG_TOKEN.exec(t.s);
     if (tag) tags.push(tag[1]); else words.push(t.s);
   }
-  const rawTitle = words.join(" ");
-  return { kind: "task", date: due.date, end: due.date, time: null, endTime: null, repeat: "", until: null, except: [], tags, title: unescapeText(rawTitle), rawTitle, done };
+  const rawTitle = words.join(" "), date = due?.date || "";
+  return { kind: "task", date, end: date, time: null, endTime: null, repeat: "", until: null, except: [], tags, title: unescapeText(rawTitle), rawTitle, done };
 }
 
 /** One Markdown line -> event, task with a due date, or null. */
@@ -155,9 +155,8 @@ export function parseLine(line) {
 export const splitLines = (body) => body.match(/[^\n]*\n|[^\n]+$/g) || [];
 const bare = (s) => s.replace(/\r?\n$/, "");
 
-/** Every event and dated task of a note body, with its line index. Code fences and HTML comments are skipped. */
-export function scanBody(body) {
-  const out = [];
+/** Calls visit(line without its newline, index) for every line outside code fences and HTML comments. */
+function eachProseLine(body, visit) {
   let fence = null, comment = false;
   const lines = splitLines(body);
   for (let i = 0; i < lines.length; i++) {
@@ -167,21 +166,42 @@ export function scanBody(body) {
     if (t.startsWith("<!--")) { comment = !s.includes("-->"); continue; }
     const f = /^(`{3,}|~{3,})/.exec(t)?.[1];
     if (f) { fence = new RegExp("^" + f[0] + "{" + f.length + ",}[ \\t]*$"); continue; }
-    if (!s.includes("-") && !s.includes(".")) continue; // every date has one
+    visit(s, i);
+  }
+}
+
+/** Every event and dated task of a note body, with its line index. Code fences and HTML comments are skipped. */
+export function scanBody(body) {
+  const out = [];
+  eachProseLine(body, (s, i) => {
+    if (!s.includes("-") && !s.includes(".")) return; // every date has one
     const item = parseLine(s);
     if (item) out.push({ ...item, line: i, raw: s });
-  }
+  });
+  return out;
+}
+
+/** Every checkbox task of a note body; `date` is "" for a task without one. */
+export function scanTaskBody(body) {
+  const out = [];
+  eachProseLine(body, (s, i) => {
+    if (!s.includes("[")) return;
+    const m = LIST.exec(s);
+    if (!m?.[2]) return;
+    const item = parseTask(m[4], m[3] !== " ", true);
+    if (item.title || item.date) out.push({ ...item, line: i, raw: s });
+  });
   return out;
 }
 
 export const isTemplate = (folder) => folder === "Templates" || folder.startsWith("Templates/");
 
 /** notes: [{ body, folder, trashed }] in id order. The web twin of the Rust `calendar_scan`. */
-export function scanNotes(notes, cache) {
+export function scanNotes(notes, cache, scan = scanBody) {
   const out = [], used = new Map();
   notes.forEach((n, id) => {
     if (n.trashed || isTemplate(n.folder)) return;
-    const items = used.get(n.body) || cache?.get(n.body) || scanBody(n.body);
+    const items = used.get(n.body) || cache?.get(n.body) || scan(n.body);
     used.set(n.body, items);
     for (const item of items) out.push({ ...item, note: id });
   });
@@ -330,6 +350,16 @@ export function rewrite(raw, patch) {
     return reschedule(m[1] + m[2] + [words, m[4].slice(due.cut, due.end)].filter(Boolean).join(" "), next);
   }
   return formatEvent({ ...next, title }, m[1]);
+}
+/** A task line with its due date set to `date`, or without one when `date` is null. */
+export function setDue(raw, date) {
+  const m = LIST.exec(raw);
+  if (!m?.[2]) return null;
+  const rest = m[4], due = findDue(rest), head = m[1] + m[2];
+  if (date) return due ? reschedule(raw, { date }) : `${head}${rest.trimEnd()} @${date}`;
+  if (!due) return raw;
+  const before = rest.slice(0, due.cut).trimEnd(), after = rest.slice(due.end).trimStart();
+  return head + [before, after].filter(Boolean).join(" ");
 }
 export function toggleDone(raw) {
   const m = LIST.exec(raw);

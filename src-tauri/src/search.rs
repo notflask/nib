@@ -72,7 +72,7 @@ fn parse(q: &str) -> Vec<Term> {
             let (field, value) = if let Some(tag) = s.strip_prefix('#') {
                 ("tag", tag)
             } else {
-                ["book", "tag", "status", "title", "body", "any"]
+                ["book", "tag", "status", "title", "body", "modified", "any"]
                     .into_iter()
                     .find_map(|f| s.strip_prefix(f)?.strip_prefix(':').map(|v| (f, v)))
                     .unwrap_or(("any", s))
@@ -141,6 +141,10 @@ fn evaluate(id: usize, n: &Note, terms: &[Term]) -> Option<Hit> {
                     || v.parse::<i32>() == Ok(d.status)
             }
             "tag" => d.tags.iter().any(|tag| tag == v),
+            // "modified:7" or "7d": changed within the last 7 days
+            "modified" => v.strip_suffix('d').unwrap_or(v).parse::<u64>().ok().is_some_and(|days| {
+                n.modified.elapsed().map_or(true, |age| age.as_secs() <= days.saturating_mul(86400))
+            }),
             _ => {
                 let find = |s: &str| t.finder.find(s.as_bytes());
                 let title = (t.field != "body").then(|| find(&d.title)).flatten();

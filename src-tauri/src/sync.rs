@@ -389,9 +389,12 @@ fn md5_hex(data: &[u8]) -> String {
 /// App settings shared between devices (written by the frontend, see web/js/config-sync.js).
 pub const CONFIG: &str = ".nib/config.json";
 
-/// Notes, image attachments and the shared settings file. Everything else in the vault stays local.
+/// The saved searches of the sidebar (web/js/smart).
+pub const SMART: &str = ".nib/smart.json";
+
+/// Notes, image attachments, the shared settings and the smart folders. Everything else in the vault stays local.
 pub fn wanted(rel: &str) -> bool {
-    if rel == CONFIG {
+    if rel == CONFIG || rel == SMART {
         return true;
     }
     let parts: Vec<&str> = rel.split('/').collect();
@@ -534,7 +537,7 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     base.insert(path.clone(), Base { md5: file.md5.clone(), id: file.id.clone() });
                     rep.downloaded += 1;
                 }
-                Action::Conflict { path, file } if path == CONFIG => {
+                Action::Conflict { path, file } if path == CONFIG || path == SMART => {
                     // Settings: last writer wins, no conflict copy.
                     let data = read_local(root, path).map_err(|e| format!("{path}: {e}"))?;
                     let f = remote.update(&file.id, &data)?;
