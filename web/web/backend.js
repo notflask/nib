@@ -6,7 +6,7 @@ import { IdbStore, meta, wipeAll, setFence, fenceHolds, rescues } from "./store.
 import { TabOwner } from "./tabs.js";
 import { i18nObject } from "../js/i18n.js";
 import * as acct from "./account.js";
-import { LocalFiles, Drive, GoogleAuth, runCycle, conflictName, CONFIG, SMART } from "./sync.js";
+import { LocalFiles, Drive, GoogleAuth, runCycle, conflictName, CONFIG, PROPERTIES, SMART } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
@@ -337,6 +337,14 @@ const handlers = {
   create: ({ folder, title }) => { const i = title != null ? V().create(folder, title) : V().create(folder); syncSoon(1500); return i; },
   rename: ({ id, title }) => { note(id); if (!V().rename(id, title)) fail("name unavailable"); syncSoon(1500); return metaOf(id); },
   set_status: ({ id, status }) => { note(id); V().setStatus(id, status); syncSoon(1500); return metaOf(id); },
+  note_front: ({ id }) => note(id).front,
+  set_front: async ({ id, expect, front }) => { note(id); V().setFront(id, expect, front); syncSoon(1500); await V().flush(); return metaOf(id); },
+  properties_read: () => [V().generation, V().readText(PROPERTIES)],
+  properties_write: ({ generation, json }) => {
+    if (generation !== V().generation) fail("vault changed");
+    V().writeText(PROPERTIES, json);
+    syncSoon(1500);
+  },
   folders: () => V().folders(),
   change_folder: ({ from, to }) => { V().changeFolder(from ?? null, to ?? null); syncSoon(1500); },
   move_note: ({ id, folder }) => { note(id); V().moveTo(id, folder); syncSoon(1500); return metaOf(id); },
@@ -496,7 +504,7 @@ const handlers = {
 };
 
 // Refused in a read-only tab. (organization, config_write and resolve_link decide for themselves.)
-const WRITES = new Set(["write", "create", "rename", "set_status", "change_folder", "move_note", "set_pinned", "set_tags", "trash", "restore", "replace_apply", "replace_undo", "conflict_apply", "save_image", "plugins_storage_set", "plugins_storage_delete", "smart_write"]);
+const WRITES = new Set(["write", "create", "rename", "set_status", "change_folder", "move_note", "set_pinned", "set_tags", "set_front", "properties_write", "trash", "restore", "replace_apply", "replace_undo", "conflict_apply", "save_image", "plugins_storage_set", "plugins_storage_delete", "smart_write"]);
 function refuseReadOnly() {
   if (!B.readOnly) return;
   announce({ blocked: true });

@@ -9,6 +9,7 @@ pub(crate) struct Document {
     book: String,
     tags: Vec<String>,
     status: i32,
+    props: Vec<(String, String)>,
 }
 impl Note {
     pub(crate) fn reindex(&mut self) {
@@ -26,6 +27,7 @@ impl Note {
             book: self.folder.to_lowercase(),
             tags: self.tags().iter().map(|t| t.to_lowercase()).collect(),
             status: self.status(),
+            props: crate::front::pairs(&self.front),
         };
     }
 }
@@ -145,6 +147,11 @@ fn evaluate(id: usize, n: &Note, terms: &[Term]) -> Option<Hit> {
             "modified" => v.strip_suffix('d').unwrap_or(v).parse::<u64>().ok().is_some_and(|days| {
                 n.modified.elapsed().map_or(true, |age| age.as_secs() <= days.saturating_mul(86400))
             }),
+            // `priority:high`: a property, and otherwise still the literal text
+            "any" if crate::front::matches(&d.props, v) => {
+                weight = 3;
+                true
+            }
             _ => {
                 let find = |s: &str| t.finder.find(s.as_bytes());
                 let title = (t.field != "body").then(|| find(&d.title)).flatten();

@@ -388,13 +388,19 @@ fn md5_hex(data: &[u8]) -> String {
 
 /// App settings shared between devices (written by the frontend, see web/js/config-sync.js).
 pub const CONFIG: &str = ".nib/config.json";
-
+/// Types and select colours of note properties (web/js/properties).
+pub const PROPERTIES: &str = ".nib/properties.json";
 /// The saved searches of the sidebar (web/js/smart).
 pub const SMART: &str = ".nib/smart.json";
 
+/// Files of the app itself that are shared: the last writer wins, there is never a conflict copy.
+fn shared(rel: &str) -> bool {
+    rel == CONFIG || rel == PROPERTIES || rel == SMART
+}
+
 /// Notes, image attachments, the shared settings and the smart folders. Everything else in the vault stays local.
 pub fn wanted(rel: &str) -> bool {
-    if rel == CONFIG || rel == SMART {
+    if shared(rel) {
         return true;
     }
     let parts: Vec<&str> = rel.split('/').collect();
@@ -537,7 +543,7 @@ pub fn run_cycle(root: &Path, remote: &mut dyn Remote, base: &mut BTreeMap<Strin
                     base.insert(path.clone(), Base { md5: file.md5.clone(), id: file.id.clone() });
                     rep.downloaded += 1;
                 }
-                Action::Conflict { path, file } if path == CONFIG || path == SMART => {
+                Action::Conflict { path, file } if shared(path) => {
                     // Settings: last writer wins, no conflict copy.
                     let data = read_local(root, path).map_err(|e| format!("{path}: {e}"))?;
                     let f = remote.update(&file.id, &data)?;

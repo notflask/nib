@@ -1,4 +1,4 @@
-/* Block and section references: embeds, the link popup, the block a link jumped to. */
+/* Block and section references: embeds, the block a link jumped to. */
 .preview .embed-on {
   display: block;
   margin: var(--s3) 0;
@@ -13,16 +13,3 @@
 .preview [data-block]:focus { outline: none; background: var(--accent-soft); border-radius: var(--r-xs); }
 .preview a.wikilink { -webkit-touch-callout: none; }
 
-.ref-card { width: min(360px, 80vw); max-height: min(300px, 50vh); overflow: auto; text-align: left; }
-.ref-card-head {
-  display: block; width: 100%; padding: 0 0 var(--s2); border: 0; background: none; text-align: left;
-  color: var(--ink-faint); font: inherit; font-size: var(--fs-caption); cursor: pointer;
-}
-body .ref-card .preview.embed-body { font-size: var(--fs-label); white-space: normal; }
-.ref-pop {
-  position: fixed; z-index: 60; padding: var(--s3);
-  background: var(--raised); border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hairline), 0 8px 24px var(--shadow-key);
-  animation: pop-in var(--t-fast) var(--ease);
-}
-.link-tip > small { display: block; margin-top: var(--s2); color: var(--ink-faint); }

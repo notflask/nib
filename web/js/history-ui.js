@@ -101,6 +101,18 @@ async function openHistory(note) {
   return d;
 }
 const openPdf = async (scope) => (await import("./pdf/ui.js")).openPdfExport(scope, { flush: save });
+// Desktop HTML export: the pages are rendered here (the preview's syntax), Rust adds the images and writes them.
+// The browser build renders in web/web/export.js.
+async function htmlPages({ id, folder }) {
+  if (typeof __WEB__ !== "undefined" && __WEB__) return {};
+  const [{ exportBody }, { api }] = await Promise.all([import("./md-html.js"), import("./api.js")]);
+  const pages = {};
+  for (const n of await api.list("")) {
+    if (n.trashed || (id != null && n.id !== id) || (folder && n.folder !== folder && !n.folder.startsWith(folder + "/"))) continue;
+    pages[n.id] = exportBody(await api.noteBody(n.id), (name) => "nib-asset:" + name);
+  }
+  return { pages };
+}
 function exportPanel(title, scope, folders) {
   const d = panel(title);
   const row = el(d, "div", "", "rev-row");
@@ -112,7 +124,8 @@ function exportPanel(title, scope, folders) {
   }
   for (const html of [false, true]) button(row, html ? T.html : T.markdown, async () => {
     await save();
-    const path = await invoke("export_notes", { ...scope, ...(select && {folder:select.value}), html });
+    const where = { ...scope, ...(select && {folder:select.value}) };
+    const path = await invoke("export_notes", { ...where, html, ...(html && await htmlPages(where)) });
     if (path) { d.close(); message(T.exported, path); }
   });
   // one note or one notebook can also become a typeset PDF

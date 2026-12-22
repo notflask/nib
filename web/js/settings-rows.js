@@ -24,6 +24,14 @@ export const EXTRA_ROWS = [
     type: "switch",
   },
 
+  {
+    cat: "editor",
+    key: "blockHandle",
+    label: N("Block handle"),
+    hint: N("A + and a grip beside the hovered block, to move blocks or change them."),
+    type: "switch",
+  },
+
   { cat: "general", section: N("Home") },
   { cat: "general", key: "startView", label: N("Open at start"), hint: N("What Nib shows when it opens."), type: "seg", options: [["tabs", N("Last tabs")], ["home", N("Home")]] },
 

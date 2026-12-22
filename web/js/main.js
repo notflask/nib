@@ -24,7 +24,9 @@ import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js"
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
-import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { createNoteLoader, noteExists } from "./refs-ui.js";
+import { createProperties } from "./properties/index.js";
+import { installHoverCards } from "./hover-card.js";
 import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
@@ -36,11 +38,13 @@ import { createEditor, registerVimCommands } from "./editor.js";
 import { createTabActions } from "./tabs-actions.js";
 import { createSmart, TEXT as SMART } from "./smart/index.js";
 import { mergeBodies } from "./recover.js";
-import { TEXT as TABS } from "./tabs.js";
+import { panes, TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
+import { foldActions, setFoldKey } from "./editor-fold.js";
+import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
@@ -514,6 +518,7 @@ function renderMeta(m) {
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
     <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="${tx("Add tag")}" placeholder="${tx("Add tag")}" spellcheck="false" autocomplete="off"></label>`;
+  if (properties) { $("meta").append(properties.el); properties.show(m); }
 }
 
 // ── Popover menu ──────────────────────────────────────────
@@ -754,6 +759,7 @@ const scrollNow = () => ({ top: $("scroller").scrollTop, editor: editor.view.scr
 // `point`: where the user clicked in the second pane. A note that is open already is shown where it is.
 async function openNote(id, { push = true, fragment = "", tab = null, newTab = false, split = false, point = null } = {}) {
   const seq = ++openSeq;
+  if (hover && !(await hover.release(id))) return;   // a card editing this note saves first
   let o;
   for (;;) {
     await flush();
@@ -789,6 +795,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   const at = switched && !fragment ? t.scroll : null;
   t.state = null;
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
+  setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -1040,8 +1047,30 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
+// what the note's own preview may do with the note (preview-interact.js); writes go through the editor: undo, autosave
+const openRow = () => (S.current == null ? null : byId(S.current));
+const previewActions = {
+  canEdit: () => !!openRow() && !openRow().trashed && !S.readOnly,
+  source: () => editor.getDoc(),
+  change: (change) => editor.change(change),
+  undo: () => editor.undo(),
+  redo: () => editor.redo(),
+  previewOnly: () => S.mode === "preview" && !document.querySelector("dialog[open]") && $("palette").hidden,
+  canJump: () => S.mode !== "source" && !!openRow(),
+  jump(line) {
+    if (S.mode === "preview") setMode("source");
+    const view = editor.view, at = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line))).from;
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    view.focus();
+  },
+  noteKey: () => [openRow()?.folder, openRow()?.title].filter(Boolean).join("/"),
+  noteTitle: () => openRow()?.title ?? "",
+  progress: () => settings.get().previewProgress,
+};
+
 // what previews need to resolve links and fill embeds
 const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
 const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
@@ -1088,6 +1117,8 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  hover?.reset();
+  properties?.reset();
   closeViews();
   resetVaultSearch();
   lastTrash = null;
@@ -1098,6 +1129,59 @@ async function afterVaultSwitch(p) {
   await refreshAll();
   await openTabs(await api.vaultPath());
   syncWindowTitle();
+}
+
+// Properties strip (web/js/properties) and hover cards (web/js/hover-card.js).
+function initNoteCards() {
+  const meta = () => (S.current != null ? byId(S.current) : null);
+  properties = createProperties({
+    meta, notes: () => S.notes, flush, openUrl: openSafeUrl, openNote: openWiki, readOnly: () => S.readOnly,
+    saved: (m) => { upsert(m); renderList(); },
+    reload: () => syncExternal(true),
+  });
+  hover = installHoverCards({
+    preview: $("preview"), view: editor.view,
+    host: {
+      notes: () => S.notes, currentId: () => S.current, exists: noteExists(S), loadNote,
+      find: (name) => S.notes.find((n) => !n.trashed && n.title.toLowerCase() === name.trim().toLowerCase()),
+      searching: () => !!S.matches,
+      vim: () => settings.get().vim,
+      read: (id) => api.noteBody(id),
+      readOnly: () => S.readOnly,
+      save: async (id, base, body) => {
+        upsert(await api.write(id, body, base));
+        renderList();
+        tabs.render();   // the side pane may show this note
+        if (S.mode !== "source") preview.refreshEmbeds();
+      },
+      keepCopy: async (id, body) => {
+        const n = byId(id);
+        const copy = await api.create(n?.folder || "", `${(n?.title || "Untitled").slice(0, 90)} (conflict)`);
+        await api.write(copy, body);
+        await refreshAll();
+      },
+      create: async (name) => {
+        const id = await api.resolveLink(name, S.current);
+        await refreshAll();
+        if (S.mode !== "source") previewNow();
+        return id;
+      },
+      open: (target) => openWiki(target),
+      openUrl: openSafeUrl,
+      // there is one editor; a note on screen (focused pane or side pane) is edited there, never in a card
+      isOpen: (id) => S.current === id || tabs.model.peer?.id === id,
+      focusEditor: async (id, fragment) => {
+        if (S.current !== id) await panes.open(id, { fragment });
+        if (S.current !== id) return;
+        if (S.mode === "preview") setMode("source");
+        jump(editor, S, setMode, fragment, preview.settled);
+        editor.focus();
+      },
+      canSplit: () => !tabs.ui.narrow(),
+      openNewTab: async (id, fragment) => { await panes.openInNewTab(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+      openSide: async (id, fragment) => { await panes.openToSide(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+    },
+  });
 }
 
 /** The tabs this vault had last time, else the first note. */
@@ -1791,6 +1875,8 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...foldActions(() => editor.view),
+  ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "home", label: N("Home"), keys: "Mod+Shift+H", run: () => showView("home") },
@@ -1871,6 +1957,7 @@ const ROWS = [
   ...font("fonts", "codeFont", N("Font"), N("Code blocks, inline code and line numbers.")),
   weight("fonts", "codeWeight"),
   { cat: "fonts", key: "ligatures", label: N("Ligatures"), hint: N("Join characters like -> => != when the font supports it."), type: "switch" },
+  { cat: "editor", key: "previewProgress", label: N("Task progress in the preview"), hint: N("A ring beside headings whose section has tasks."), type: "switch" },
   { cat: "fonts", section: N("Preview") },
   ...font("fonts", "previewFont", N("Font"), N("Body text of the rendered note.")),
   ...font("fonts", "previewHeadFont", N("Heading font")),
@@ -1953,8 +2040,8 @@ const ROW_ICON = {
   lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
-  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
-  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
+  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
+  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
@@ -2834,6 +2921,7 @@ function wire() {
     }
     if (navigationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const menuOpen = !!document.getElementById("menu");
+    if (e.key === "Escape" && document.querySelector(".prop-pop")) return;   // the popover closes itself
     if (e.key === "Escape") {
       if (!$("agents-panel").hidden) return; // its own handler closes it
       if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
@@ -2855,7 +2943,7 @@ function wire() {
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox]")) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox], .prop-pop, .props, .hover-card")) {
       const v = visible();
       const i = v.findIndex((n) => n.id === S.current);
       const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -3181,12 +3269,13 @@ async function boot() {
     onOpenUrl: openSafeUrl,
     ...previewRefs,
     fetchGithubSnippet: api.fetchGithubSnippet,
+    interact: previewActions,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
@@ -3209,9 +3298,10 @@ async function boot() {
       menu: (anchor, items) => showMenu(anchor, items),
     },
   });
-  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
+  initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
+  setBlockHost({ showMenu, toast, noteTitle: () => byId(S.current)?.title });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -3220,7 +3310,7 @@ async function boot() {
     const ed = editor.view.scrollDOM, pv = $("preview");
     const anchors = () => {
       const base = pv.getBoundingClientRect().top - pv.scrollTop;
-      const list = [...pv.querySelectorAll(":scope > [data-line]")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
+      const list = [...pv.querySelectorAll(":scope > [data-line]:not(.pv-folded)")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
       return list.length >= 2 ? list : null;
     };
     const edToPv = () => {
@@ -3279,6 +3369,7 @@ async function boot() {
       $("meta").hidden = !cur.showMeta;
     }
     if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
+    if ("previewProgress" in changed && S.mode !== "source") previewNow();
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     tabs.render();
@@ -3361,6 +3452,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await blockSelftest(check, createEditor, settings.get());
   await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
@@ -4170,6 +4262,14 @@ async function selftest() {
     getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
   });
   await tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ });
+  {
+    await newNote(); const id = S.current;
+    const front = "---\n# kept\nodd: {a: 1}\n---\n\n";
+    await invoke("set_front", { id, expect: await invoke("note_front", { id }), front });
+    await refreshAll(); await openNote(id); await sleep(400);
+    check("properties: strip shows the field", !!document.querySelector("#meta .props")?.textContent.includes("odd"));
+    check("properties: opening changes nothing", (await invoke("note_front", { id })) === front);
+  }
   await log("DONE");
 }
 
