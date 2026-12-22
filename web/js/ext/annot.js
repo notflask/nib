@@ -118,7 +118,8 @@ export function createController(api) {
       if (!was) continue;
       const mine = (from) => [...items.values()].filter((a) => a.note === from);
       if (was.path !== p && !live.has(was.path)) for (const a of mine(was.path)) patch(a.id, { note: p }, "noteAt");
-      if (was.trashed !== n.trashed && !live.has(was.path)) for (const a of mine(p)) patch(a.id, { shelved: n.trashed }, "shelvedAt");
+      // (a live note with the same name keeps them; a restored note is live itself)
+      if (was.trashed !== n.trashed && !(n.trashed && live.has(was.path))) for (const a of mine(p)) if (a.shelved !== n.trashed) patch(a.id, { shelved: n.trashed }, "shelvedAt");
     }
     const m = meta();
     if (!m || m.trashed) return;

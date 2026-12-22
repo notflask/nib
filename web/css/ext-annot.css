@@ -91,8 +91,6 @@
 .annot-pop .annot-card { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .annot-pop .annot-head { padding-right: 30px; }
 .annot-x { position: absolute; top: var(--s2); right: var(--s2); z-index: 1; }
-/* sheets cover running text: nearly opaque, whatever the blur does */
-.annot-pop.sheet, html[data-layout="narrow"] .annot-overview, .annot-bubble.touch { background: color-mix(in srgb, var(--raised) 95%, transparent); }
 .annot-pop.sheet { left: 0 !important; right: 0; width: auto; max-height: 62vh; border-radius: var(--r-xl) var(--r-xl) 0 0; padding: var(--s2) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom)); animation: annot-up var(--t-base) var(--ease); }
 
 /* overview */
