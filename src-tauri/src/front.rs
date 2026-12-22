@@ -180,7 +180,8 @@ pub fn scalar(token: &str) -> Option<(&'static str, String)> {
         }
         return typed(inner.replace("''", "'"));
     }
-    let second_blank = token[1..].is_empty() || token[1..].starts_with([' ', '\t']);
+    let after = &token[first.len_utf8()..];
+    let second_blank = after.is_empty() || after.starts_with([' ', '\t']);
     if "[]{}#&*!|>%@`,".contains(first)
         || ("-?:".contains(first) && second_blank)
         || token.contains(": ")
@@ -612,6 +613,23 @@ pub fn matches(list: &[(String, String)], term: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multibyte_first_characters() {
+        for text in ["ü", "über alles", "🦀", "🦀 crab", "Привіт", "漢字", "-ü", "?🦀", ":Я"] {
+            assert_eq!(scalar(text), Some(("text", text.to_owned())), "{text}");
+            for front in [format!("---\nk: {text}\n---\n"), format!("---\n{text}: 1\n---\n"), format!("---\nk: [{text}, {text}]\n---\n"),
+                format!("---\nk:\n  - {text}\n---\n"), format!("---\n\"{text}\": '{text}' # {text}\n---\n"), format!("---\n{text}\n---\n")] {
+                let (_, fields) = parse(&front);
+                for f in fields {
+                    set(&front, &f.key, Some(("text", &Value::One(text.into()))));
+                    set(&front, &f.key, None);
+                    rename(&front, &f.key, "ü2");
+                }
+                pairs(&front);
+            }
+        }
+    }
 
     /// The same cases as scripts/properties-test.mjs runs against the JavaScript port.
     #[test]

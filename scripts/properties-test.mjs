@@ -48,6 +48,7 @@ const HAND = [
   "---\nunfinished: \"quote\nother: 1\n---\n", "---\nunfinished: [a,\nb]\n---\n", "---\njust text\n---\n", "---\n  indented: 1\n---\n",
   "---\nk:v\n---\n", "---\n- a list\n---\n", "---\ndup: 1\ndup: 2\nother: 3\n---\n", "---\n? complex\n: key\n---\n",
   "---\nlist:\n  - 'open\nnext: 1\n---\n", "---\ndue: 2026-13-40\n---\n", "---\nurl: https://example.com/#x\nn: .5\n---\n",
+  "---\nk: ü\n---\n", "---\nk: über alles   # Ünicode\nl: 🦀\nm: Привіт\n---\n\n", "---\nÜ: 1\n🦀 key: [ü, 🦀, Я]\nЯ:\n  - ß\n  - 漢字\n---\n\n", "---\n🦀\n---\n", "---\n-ü: ?🦀\nq: \"Я\"\n---\n",
   "---\nlink: \"[[Old Note]]\"\nmany: [\"[[Old Note|x]]\", other]\n---\n\n",
 ];
 
@@ -132,7 +133,7 @@ assert.deepEqual(found("-priority:high"), [2]);
 for (const front of HAND) check(front);
 for (let i = 0; i < 4000; i++) check(randomFront());
 // arbitrary junk must never throw, and what is not understood must not be written
-const JUNK = ["a", ":", " ", "-", "\"", "'", "[", "]", "{", "#", "|", "\n", "\n", "x: ", "---\n", "\r", "\t", "&", "é"];
+const JUNK = ["a", ":", " ", "-", "\"", "'", "[", "]", "{", "#", "|", "\n", "\n", "x: ", "---\n", "\r", "\t", "&", "é", "ü", "🦀", "Я", ": ü", "- 🦀"];
 for (let i = 0; i < 4000; i++) {
   const front = "---\n" + Array.from({ length: rand(24) }, () => pick(JUNK)).join("") + "\n---\n";
   const d = f.parse(front);
@@ -142,7 +143,8 @@ for (let i = 0; i < 4000; i++) {
 
 // ── fixtures shared with Rust ──
 seed = 7;
-const cases = [...HAND, doc, ...Array.from({ length: 260 }, randomFront)]
+const junk = () => "---\n" + Array.from({ length: rand(20) }, () => pick(JUNK)).join("") + "\n---\n";
+const cases = [...HAND, doc, ...Array.from({ length: 260 }, randomFront), ...Array.from({ length: 200 }, junk)]
   .map((front) => ({ front, ...f.parse(front), pairs: f.pairs(front), ops: opsFor(front) }));
 const path = new URL("./fixtures/front-matter.json", import.meta.url);
 const json = "[\n" + cases.map((c) => JSON.stringify(c)).join(",\n") + "\n]\n";
