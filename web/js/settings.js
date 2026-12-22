@@ -73,6 +73,7 @@ export const DEFAULTS = Object.freeze({
   autoPair: true,          // close brackets, quotes and Markdown pairs
   continueLists: true,     // Enter continues lists and task items
   pasteUrlAsLink: true,    // pasting a URL over selected text creates a link
+  blockHandle: true,       // + and grip beside a hovered block
   cursorStyle: "line",     // block | line | underline
   cursorBlink: "smooth",   // smooth | classic | off
   scrollPastEnd: true,     // extra space after the last line
@@ -154,6 +155,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   if (typeof input.calendarNote === "string") o.calendarNote = input.calendarNote.replace(/[\r\n/\\]+/g, " ").slice(0, 120);
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
+  pick("blockHandle", (v) => typeof v === "boolean");
   pick("agentWrite", (v) => typeof v === "boolean");
   pick("agentSpeed", (v) => ["calm", "normal", "instant"].includes(v));
   pick("seasonSnow", (v) => typeof v === "boolean");
