@@ -151,7 +151,7 @@ function actionsAndEx(env) {
   Vim.defineAction("nibJump", (cm, args) => env.jump(cm, args.dir, args.repeat));
   map("<C-o>", "action", "nibJump", { dir: -1 }, { context: "normal" });
   map("<C-i>", "action", "nibJump", { dir: 1 }, { context: "normal" });
-  Vim.defineAction("nibTab", (cm, args) => (args.dir > 0 ? actions.nextTab(args.repeat) : actions.prevTab(args.repeat)));
+  Vim.defineAction("nibTab", (cm, args) => (args.dir < 0 ? actions.prevTab(args.repeat) : args.repeatIsExplicit ? actions.goTab(args.repeat) : actions.nextTab(1)));
   map("gt", "action", "nibTab", { dir: 1 }, { context: "normal" });
   map("gT", "action", "nibTab", { dir: -1 }, { context: "normal" });
   const quit = () => actions.closeTab();
@@ -210,7 +210,7 @@ function front(env, cm, key) {
   };
   if (buf === '"' && key === "*") return () => env.pass(cm, "+");
   if (input.operator === "yank" && !buf && key === "s") return () => { input.operator = "nibSurround"; input.operatorArgs = {}; };
-  if (input.operator === "nibSurround" && !buf && key === "s") return () => env.pass(cm, "_");   // yss: the whole line
+  if (input.operator === "nibSurround" && !buf && key === "s") return () => { input.operatorArgs.linewise = true; env.pass(cm, "_"); };   // yss: the whole line
   if (input.operator === "change" && buf === "s" && SURROUND_CHARS.includes(key)) return () => input.keyBuffer.push(key);
 
   const leaps = env.prefs().leap && idle(vim);

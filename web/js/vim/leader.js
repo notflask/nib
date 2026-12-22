@@ -1,5 +1,6 @@
 // Leader key with a which-key card: after a short pause a glass panel lists the keys that can follow.
 // One card for the whole app; the editor and the note list feed it the same way.
+import { icon } from "../icons.js";
 import { TEXT } from "./text.js";
 
 const keyName = (k) => (k === "<Space>" ? "Space" : k.replace(/^<|>$/g, ""));
@@ -11,13 +12,13 @@ export function buildTree(groups, entries = []) {
     let at = root;
     for (const k of path.slice(0, -1)) {
       let next = at.get(k);
-      if (!next?.children) at.set(k, next = { name: keyName(k), children: new Map() });
+      if (!next?.children) at.set(k, next = { name: keyName(k), icon: "keyboard", children: new Map() });
       at = next.children;
     }
     const last = path.at(-1);
     if (!node) return void at.delete(last);
     const old = at.get(last);
-    at.set(last, node.group ? { name: node.name, children: old?.children || new Map() } : node);
+    at.set(last, node.group ? { name: node.name, icon: node.icon, children: old?.children || new Map() } : node);
   };
   for (const [path, node] of [...groups, ...entries]) if (path.length) put(path, node);
   return root;
@@ -44,8 +45,10 @@ export function createLeader({ tree, delay }) {
     card.setAttribute("aria-label", TEXT.leader);
     const head = document.createElement("div");
     head.className = "wk-head";
-    for (const k of ["<Space>", ...path]) head.append(Object.assign(document.createElement("kbd"), { textContent: keyName(k) }));
-    head.firstChild.textContent = keyName(leader);
+    for (const k of [leader, ...path]) head.append(Object.assign(document.createElement("kbd"), { textContent: keyName(k) }));
+    const badge = Object.assign(document.createElement("span"), { className: "wk-badge" });
+    badge.innerHTML = icon("keyboard", 18);
+    head.prepend(badge);
     const list = document.createElement("div");
     list.className = "wk-list";
     list.setAttribute("role", "menu");
@@ -54,6 +57,7 @@ export function createLeader({ tree, delay }) {
       item.type = "button";
       item.className = "wk-item" + (n.children ? " wk-group" : "");
       item.setAttribute("role", "menuitem");
+      item.innerHTML = icon(n.icon || "keyboard", 16);
       item.append(
         Object.assign(document.createElement("kbd"), { textContent: keyName(k) }),
         Object.assign(document.createElement("span"), { textContent: n.name }),

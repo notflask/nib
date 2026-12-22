@@ -42,6 +42,7 @@ import { createEditor } from "./editor.js";
 import { leaderActive, leaderKeydown, registerVimCommands, setVimActions, vimAvailable } from "./vim/index.js";
 import { VIM_ROWS, VIM_ROW_ICONS } from "./vim/settings-rows.js";
 import { mountVimrc } from "./vim/rc-editor.js";
+import { vimSelftest } from "./vim/selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
@@ -2240,6 +2241,13 @@ function showVimMode(mode) {
   if (mode) { b.dataset.mode = mode; b.textContent = mode.toUpperCase(); }
 }
 
+/** The next note in the list, around the ends (Vim's `:bn`). */
+function cycleNote(delta) {
+  const list = visible(), i = list.findIndex((n) => n.id === S.current);
+  const next = list[(((i + delta) % list.length) + list.length) % list.length];
+  return next && openNote(next.id);
+}
+
 // What Vim commands can do in the app (web/js/vim/actions.js lists the fallbacks for what is not here yet).
 const vimActions = {
   currentNote: () => S.current,
@@ -2248,6 +2256,18 @@ const vimActions = {
   search: (query) => openVaultSearch({ query }),
   stepNote, leaveEditor: () => zoneFocus("list"),
   focusZone: (dir) => ("hk".includes(dir) ? zoneFocus("list") : zoneFocus("edit")),
+  // tabs and side by side; with a single tab `gt` and `:bn` walk the note list instead
+  nextTab: (n) => (tabs.model.list.length > 1 ? panes.next() : cycleNote(n)),
+  prevTab: (n) => (tabs.model.list.length > 1 ? panes.previous() : cycleNote(-n)),
+  goTab: (n) => { const t = tabs.model.list[n - 1]; return t && tabs.activate(t); },
+  closeTab: () => (tabs.model.list.length > 1 ? panes.close() : zoneFocus("list")),
+  newTab: () => panes.pick(), openInNewTab: (id) => panes.openInNewTab(id), openInSplit: (id) => panes.openToSide(id),
+  splitRight: () => (tabs.model.peer ? null : tabs.model.list.length > 1 ? panes.openToSide() : tabs.pickSide()),
+  focusPane: (dir) => {
+    const { peer, side } = tabs.model;
+    if (peer && !tabs.ui.narrow() && (dir === "next" || dir === (side === "left" ? "l" : "h"))) return tabs.otherPane();
+    return vimActions.focusZone(dir);
+  },
   commands: () => {
     const all = new Map(ACTIONS.map((a) => [a.id, tx(a.label)]));
     for (const c of paletteCommands()) if (!all.has(c.id)) all.set(c.id, c.title);
@@ -3888,6 +3908,7 @@ async function selftest() {
   check(":set rnu", settings.get().lineNumbers === "relative");
   editor.ex("set nowrap");
   check(":set nowrap", settings.get().wordWrap === false);
+  await vimSelftest({ check, sleep, editor });
   settings.reset();
   await sleep(200);
   editor.focus();

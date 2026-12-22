@@ -31,12 +31,12 @@ export const actions = {
   run: (id) => call("run", id),
   nextTab: (n = 1) => (has("nextTab") ? call("nextTab", n) : call("stepNote", n)),
   prevTab: (n = 1) => (has("prevTab") ? call("prevTab", n) : call("stepNote", -n)),
+  goTab: (n) => (has("goTab") ? call("goTab", n) : call("stepNote", 1)),
   closeTab: () => (has("closeTab") ? call("closeTab") : call("leaveEditor")),
   newTab: (name) => (name ? actions.openName(name, "openInNewTab") : has("newTab") ? call("newTab") : call("newNote")),
   split: (name) => {
     if (name) return actions.openName(name, "openInSplit");
-    if (has("splitRight")) return call("splitRight");
-    return call("noPane");
+    return call("splitRight");
   },
   focusPane: (dir) => (has("focusPane") ? call("focusPane", dir) : call("focusZone", dir)),
 };

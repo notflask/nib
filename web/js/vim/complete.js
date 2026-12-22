@@ -1,5 +1,6 @@
 // The command line: completion (Tab), a live list of matches, the preview of `:s`, and a history that survives restarts.
 import { Vim } from "@replit/codemirror-vim";
+import { icon } from "../icons.js";
 import { actions } from "./actions.js";
 import { showReplace } from "./marks.js";
 import { parseSubstitute, previewSubstitute } from "./ops.js";
@@ -16,10 +17,10 @@ export function completions(input, { notes, commands }) {
     const at = (s) => s.toLowerCase().indexOf(q);
     return items.filter((i) => at(i.label) >= 0).sort((a, b) => Math.min(1, at(a.label)) - Math.min(1, at(b.label))).slice(0, 8).map((i) => ({ ...i, value: head + i.label }));
   };
-  if ((m = NOTE_ARG.exec(input))) return list(m[0], notes.map((n) => ({ label: n.title, hint: n.folder || "" })));
-  if ((m = /^(set?\s+(?:\S+\s+)*)/.exec(input))) return list(m[0], Object.keys(OPTIONS).map((label) => ({ label, hint: "" })));
-  if ((m = /^(cmd|command)\s+/.exec(input))) return list(m[0], commands.map((c) => ({ label: c.id, hint: c.title })));
-  if (/^[a-z]*$/i.test(input) && input) return COMMANDS.filter((c) => c.startsWith(input) && c !== input).slice(0, 8).map((c) => ({ value: c, label: c, hint: "" }));
+  if ((m = NOTE_ARG.exec(input))) return list(m[0], notes.map((n) => ({ label: n.title, hint: n.folder || "", icon: "notes" })));
+  if ((m = /^(set?\s+(?:\S+\s+)*)/.exec(input))) return list(m[0], Object.keys(OPTIONS).map((label) => ({ label, hint: "", icon: "sliders" })));
+  if ((m = /^(cmd|command)\s+/.exec(input))) return list(m[0], commands.map((c) => ({ label: c.id, hint: c.title, icon: "keyboard" })));
+  if (/^[a-z]*$/i.test(input) && input) return COMMANDS.filter((c) => c.startsWith(input) && c !== input).slice(0, 8).map((c) => ({ value: c, label: c, hint: "", icon: "code" }));
   return [];
 }
 
@@ -60,6 +61,7 @@ export function commandLine(view) {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === at));
+      li.innerHTML = icon(item.icon, 16);
       li.append(Object.assign(document.createElement("span"), { textContent: item.label }), Object.assign(document.createElement("small"), { textContent: item.hint }));
       li.onpointerdown = (e) => { e.preventDefault(); input.value = item.value; at = i; refresh(input, false); input.focus(); };
       box.append(li);

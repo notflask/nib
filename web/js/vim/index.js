@@ -2,6 +2,7 @@
 // .vimrc and the leader menu. main.js hands over the app through setVimActions.
 import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { actions } from "./actions.js";
+import { flashLine } from "../editor-motion.js";
 import { flash, marksField } from "./marks.js";
 import { builtins, notify, registerKeys } from "./keys.js";
 import { buildTree, createLeader } from "./leader.js";
@@ -49,35 +50,35 @@ const env = {
       if (entry.note !== actions.currentNote()) await actions.openId(entry.note);
       if (entry.note !== actions.currentNote()) return;
       const target = view.state.doc.line(Math.min(entry.line, view.state.doc.lines));
-      view.dispatch({ selection: { anchor: Math.min(target.to, target.from + entry.ch) }, scrollIntoView: true });
+      view.dispatch({ selection: { anchor: Math.min(target.to, target.from + entry.ch) }, effects: flashLine.of(target.from), scrollIntoView: true });
     } finally { env.jumping = false; }
   },
 };
 
 // ── Leader menu ───────────────────────────────────────────
 const toggle = (key, on, offValue) => () => api.set({ [key]: api.get()[key] === on ? offValue : on });
-const cmd = (name, id) => ({ name, run: () => actions.run(id) });
+const cmd = (name, id, icon) => ({ name, icon, run: () => actions.run(id) });
 function defaults() {
-  const group = (path, name) => [path, { name, group: true }];
+  const group = (path, name, icon) => [path, { name, icon, group: true }];
   const flip = (key) => () => api.set({ [key]: !api.get()[key] });
   return [
-    [["<Space>"], cmd(TEXT.quick, "quick")],
-    [["/"], cmd(TEXT.grep, "global")],
-    [["w"], cmd(TEXT.save, "save")],
-    [["q"], { name: TEXT.close, run: () => actions.closeTab() }],
-    group(["f"], TEXT.find),
-    [["f", "f"], cmd(TEXT.quick, "quick")], [["f", "g"], cmd(TEXT.grep, "global")], [["f", "t"], cmd(TEXT.tags, "tags")], [["f", "l"], cmd(TEXT.list, "search")], [["f", "c"], cmd(TEXT.commands, "palette")],
-    group(["n"], TEXT.note),
-    [["n", "n"], cmd(TEXT.newNote, "new")], [["n", "s"], cmd(TEXT.save, "save")], [["n", "p"], cmd(TEXT.pin, "pin")], [["n", "m"], cmd(TEXT.move, "move-to")],
-    [["n", "u"], cmd(TEXT.status, "status-pick")], [["n", "a"], cmd(TEXT.addTag, "addTag")], [["n", "t"], cmd(TEXT.template, "template")], [["n", "d"], cmd(TEXT.trash, "trash")],
-    group(["b"], TEXT.tab),
-    [["b", "n"], { name: TEXT.nextTab, run: () => actions.nextTab() }], [["b", "p"], { name: TEXT.prevTab, run: () => actions.prevTab() }],
-    [["b", "d"], { name: TEXT.closeTab, run: () => actions.closeTab() }], [["b", "o"], { name: TEXT.newTab, run: () => actions.newTab() }], [["b", "v"], { name: TEXT.split, run: () => actions.split() }],
-    group(["t"], TEXT.toggle),
-    [["t", "s"], cmd(TEXT.sidebar, "sidebar")], [["t", "l"], cmd(TEXT.noteList, "list")], [["t", "f"], cmd(TEXT.focus, "focus")],
-    [["t", "n"], { name: TEXT.numbers, run: toggle("lineNumbers", "off", "absolute") }], [["t", "r"], { name: TEXT.relative, run: toggle("lineNumbers", "relative", "absolute") }],
-    [["t", "w"], { name: TEXT.wrap, run: flip("wordWrap") }], [["t", "b"], { name: TEXT.statusLine, run: flip("vimStatus") }],
-    [["t", "e"], cmd(TEXT.editMode, "edit")], [["t", "v"], cmd(TEXT.splitMode, "split")], [["t", "p"], cmd(TEXT.preview, "preview")], [["t", "g"], cmd(TEXT.graph, "graph")],
+    [["<Space>"], cmd(TEXT.quick, "quick", "search")],
+    [["/"], cmd(TEXT.grep, "global", "search")],
+    [["w"], cmd(TEXT.save, "save", "check")],
+    [["q"], { name: TEXT.close, icon: "close", run: () => actions.closeTab() }],
+    group(["f"], TEXT.find, "search"),
+    [["f", "f"], cmd(TEXT.quick, "quick", "search")], [["f", "g"], cmd(TEXT.grep, "global", "search")], [["f", "t"], cmd(TEXT.tags, "tags", "hash")], [["f", "l"], cmd(TEXT.list, "search", "notes")], [["f", "c"], cmd(TEXT.commands, "palette", "keyboard")],
+    group(["n"], TEXT.note, "notes"),
+    [["n", "n"], cmd(TEXT.newNote, "new", "compose")], [["n", "s"], cmd(TEXT.save, "save", "check")], [["n", "p"], cmd(TEXT.pin, "pin", "pin")], [["n", "m"], cmd(TEXT.move, "move-to", "folder")],
+    [["n", "u"], cmd(TEXT.status, "status-pick", "flag")], [["n", "a"], cmd(TEXT.addTag, "addTag", "hash")], [["n", "t"], cmd(TEXT.template, "template", "template")], [["n", "d"], cmd(TEXT.trash, "trash", "trash")],
+    group(["b"], TEXT.tab, "window"),
+    [["b", "n"], { name: TEXT.nextTab, icon: "arrowRight", run: () => actions.nextTab() }], [["b", "p"], { name: TEXT.prevTab, icon: "arrowLeft", run: () => actions.prevTab() }],
+    [["b", "d"], { name: TEXT.closeTab, icon: "close", run: () => actions.closeTab() }], [["b", "o"], { name: TEXT.newTab, icon: "plus", run: () => actions.newTab() }], [["b", "v"], { name: TEXT.split, icon: "split", run: () => actions.split() }],
+    group(["t"], TEXT.toggle, "sliders"),
+    [["t", "s"], cmd(TEXT.sidebar, "sidebar", "sidebar")], [["t", "l"], cmd(TEXT.noteList, "list", "notes")], [["t", "f"], cmd(TEXT.focus, "focus", "focusIn")],
+    [["t", "n"], { name: TEXT.numbers, icon: "listNum", run: toggle("lineNumbers", "off", "absolute") }], [["t", "r"], { name: TEXT.relative, icon: "listNum", run: toggle("lineNumbers", "relative", "absolute") }],
+    [["t", "w"], { name: TEXT.wrap, icon: "wrap", run: flip("wordWrap") }], [["t", "b"], { name: TEXT.statusLine, icon: "ruler", run: flip("vimStatus") }],
+    [["t", "e"], cmd(TEXT.editMode, "edit", "edit")], [["t", "v"], cmd(TEXT.splitMode, "split", "split")], [["t", "p"], cmd(TEXT.preview, "preview", "eye")], [["t", "g"], cmd(TEXT.graph, "graph", "graph")],
   ];
 }
 env.leader = createLeader({ tree: () => buildTree(defaults(), rc.entries), delay: () => env.prefs().timeout });
@@ -130,7 +131,7 @@ function applyVimrc(text) {
         env.active.focus();
         for (const k of splitKeys(m.keys)) Vim.handleKey(cm, k, "mapping");
       };
-      rc.entries.push([path, m.command === "" ? null : { name: title, run }]);
+      rc.entries.push([path, m.command === "" ? null : { name: title, icon: "keyboard", run }]);
       continue;
     }
     const same = m.noremap && m.keys && (builtins.get(m.keys + "\0" + (m.mode || "")) || builtins.get(m.keys + "\0normal"));
