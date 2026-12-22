@@ -12,6 +12,7 @@ import { EXPORT_CSS, parseTable, staticTable } from "./ext/table-model.js";
 
 const STYLE = `<style>
 table{border-collapse:collapse;margin:1em 0}th,td{padding:5px 12px;border-bottom:1px solid #ddd;text-align:left}th[align=center],td[align=center]{text-align:center}th[align=right],td[align=right]{text-align:right}caption{caption-side:bottom;text-align:left;color:#777;font-size:.9em}
+.pv-cols{container-type:inline-size;margin:1em 0}.pv-cols-row{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:2em}.pv-col>:first-child{margin-top:0}.pv-col>:last-child{margin-bottom:0}@container (max-width:30rem){.pv-cols-row{grid-template-columns:1fr;gap:1em}}
 mark{background:#ffe9a8;color:inherit}kbd{font:.85em ui-monospace,monospace;border:1px solid #bbb;border-bottom-width:2px;border-radius:4px;padding:0 5px}
 dt{font-weight:600;margin-top:.8em}dd{margin:0 0 0 1.5em}li:has(>input),li:has(>p>input){list-style:none;margin-left:-1.4em}
 .callout,.pv-details{--c:#2f6fdb;margin:1em 0;padding:.7em 1em;border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 30%,transparent);background:color-mix(in srgb,var(--c) 7%,transparent)}

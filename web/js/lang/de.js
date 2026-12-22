@@ -1965,5 +1965,7 @@ export default {
   "chart.noValues": "Keine Zahlen zum Zeichnen",
   "chart.by": "nach",
   "slash.chart": "Diagramm",
-  "table.makeChart": "Diagramm erstellen"
+  "table.makeChart": "Diagramm erstellen",
+  "slash.cols2": "2 Spalten",
+  "slash.cols3": "3 Spalten"
 };

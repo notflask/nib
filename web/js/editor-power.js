@@ -1,8 +1,8 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
 import { slashComplete } from "./slash.js";
-import { CALLOUTS, CALLOUT_LINE, calloutType } from "./md-ext.js";
+import { CALLOUTS, CALLOUT_LINE, calloutType, columnBlocks } from "./md-ext.js";
 import { mathComplete } from "./math-snippets.js";
-import { EditorSelection, Prec } from "@codemirror/state";
+import { EditorSelection, Prec, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
 import * as commands from "@codemirror/commands";
 import { selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
@@ -569,6 +569,24 @@ function calloutAt(state, line) {
   return null;
 }
 
+// Where the column blocks are. The note is only read again when a change touches a line that could open, part or
+// close one (or a code fence around it).
+const MARKERS = /:::|\+\+\+|```|~~~/;
+const findColumns = (doc) => {
+  const lines = doc.toString().split("\n");
+  return columnBlocks(lines).map((b) => ({ from: b.open + 1, to: b.end + 1 }));   // line numbers
+};
+const columnLines = StateField.define({
+  create: (state) => findColumns(state.doc),
+  update(value, tr) {
+    if (!tr.docChanged) return value;
+    let again = tr.startState.doc.lines !== tr.state.doc.lines && value.length > 0;
+    const near = (doc, from, to) => MARKERS.test(doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to));
+    tr.changes.iterChangedRanges((a, b, c, d) => { again ||= near(tr.startState.doc, a, b) || near(tr.state.doc, c, d); });
+    return again ? findColumns(tr.state.doc) : value;
+  },
+});
+
 const highlighted = /(?<![\p{L}\p{N}_=])==(?![\s=])(?:(?!==)[^\n])+?(?<![\s=])==(?![=\p{L}\p{N}_])/gu;
 const isCode = (state, pos) => {
   for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (/Code/.test(n.name)) return true;
@@ -586,6 +604,11 @@ function decorate(view) {
       if (line.from === previous) continue;
       previous = line.from;
       const text = line.text;
+      const cols = state.field(columnLines, false)?.find((b) => line.number >= b.from && line.number <= b.to);
+      if (cols) {
+        const edge = line.number === cols.from || line.number === cols.to || /^ {0,3}\+\+\+[ \t]*$/.test(text);
+        ranges.push(Decoration.line({ class: "power-cols" + (edge ? " power-cols-edge" : "") }).range(line.from));
+      }
       const callout = calloutAt(state, line);
       if (callout)
         ranges.push(Decoration.line({ class: "power-alert power-" + callout.type.toUpperCase() + (callout.head ? " power-alert-head" : "") }).range(line.from));
@@ -637,6 +660,7 @@ const powerMarks = ViewPlugin.fromClass(
 
 export const powerExtensions = [
   selectionTools,
+  columnLines,
   powerMarks,
   Prec.highest(
     keymap.of([
@@ -720,6 +744,9 @@ export async function powerViewTests(check, createEditor, settings) {
     v.dispatch({ selection: { anchor: 1 } });
     v.state.facet(EditorView.inputHandler).some((h) => h(v, 1, 1, " ", () => v.state.update({})));
     check("power · space drops the paired star", ed.getDoc() === "* ");
+    ed.setDoc("::: columns\na\n+++\nb\n:::\nafter");
+    await wait();
+    check("power · column lines are tinted", host.querySelectorAll(".cm-line.power-cols").length === 5);
     ed.setDoc("> [!TIP]\n- [x] done\n```js\nlet n=1\n```");
     await wait();
     check("power · alert and checked task", host.querySelector(".power-TIP") && host.querySelector(".power-done"));

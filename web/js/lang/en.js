@@ -1646,6 +1646,8 @@ export default {
   "slash.plot": "Plot",
   "slash.mermaid": "Mermaid diagram",
   "slash.chart": "Chart",
+  "slash.cols2": "2 columns",
+  "slash.cols3": "3 columns",
   "slash.kanban": "New kanban board",
   "slash.header": "Header",
   "slash.value": "Value",

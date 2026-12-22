@@ -287,6 +287,7 @@ export function convert(notes, options = {}) {
         const title = given.length ? inline(given, ctx) : words(t.type === "callout" ? CALLOUT[t.kind] : CALLOUT.details);
         return `#nib-callout([${title}])[\n${blocks(t.tokens, { ...ctx, nested: true })}\n];`;
       }
+      case "columns": return `#grid(columns: (${"1fr, ".repeat(t.cols.length)}), gutter: 1.6em, ${t.cols.map((c) => `[\n${blocks(c.tokens, { ...ctx, nested: true })}\n]`).join(", ")});`;
       case "deflist": return `#terms(${t.items.map((x) => `terms.item([${inline(x.term, ctx)}], [${x.defs.map((d) => inline(d, ctx)).join("#parbreak();")}])`).join(", ")});`;
       case "toc": return "#outline(depth: 3, indent: auto);";
       case "list": return list(t, ctx);

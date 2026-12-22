@@ -118,3 +118,10 @@ details[open] > summary > .callout-chevron { transform: rotate(90deg); }
 @media (hover: none) { .preview .pv-table-tools { position: static; opacity: 1; pointer-events: auto; background: none; box-shadow: none; justify-content: flex-end; padding: 0; } }
 
 @media (prefers-reduced-motion: reduce) { .callout-chevron, .preview .pv-fold-icon, .preview .pv-arc, .pv-cal { transition: none !important; animation: none !important; } }
+
+/* "::: columns": side by side, stacked where the text is narrow */
+.pv-cols { container-type: inline-size; margin: 1em 0; }
+.pv-cols-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--s8); }
+.pv-col > :first-child { margin-top: 0; }
+.pv-col > :last-child { margin-bottom: 0; }
+@container (max-width: 480px) { .pv-cols-row { grid-template-columns: minmax(0, 1fr); gap: var(--s3); } }

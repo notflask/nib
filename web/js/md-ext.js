@@ -140,6 +140,56 @@ const details = {
   },
 };
 
+// ── Columns: "::: columns", columns parted by "+++" lines, ":::" ends ──
+const COLUMNS_OPEN = /^ {0,3}:::[ \t]*columns[ \t]*$/;
+const COLUMNS_END = /^ {0,3}:::[ \t]*$/;
+const COLUMNS_BREAK = /^ {0,3}\+\+\+[ \t]*$/;
+
+/**
+ * The column blocks of `lines`, code fences skipped: [{ open, breaks, end }] as line indexes. A block without its
+ * end line is not one; blocks do not nest.
+ */
+export function columnBlocks(lines) {
+  const out = [];
+  let fence = "", cur = null;
+  for (let i = 0; i < lines.length; i++) {
+    const f = /^\s*(`{3,}|~{3,})/.exec(lines[i]);
+    if (f) { if (!fence) fence = f[1]; else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = ""; continue; }
+    if (fence) continue;
+    if (COLUMNS_OPEN.test(lines[i])) cur = { open: i, breaks: [], end: -1 };
+    else if (cur && COLUMNS_BREAK.test(lines[i])) cur.breaks.push(i);
+    else if (cur && COLUMNS_END.test(lines[i])) { cur.end = i; out.push(cur); cur = null; }
+  }
+  return out;
+}
+
+const columns = {
+  name: "columns",
+  level: "block",
+  start: (src) => { const m = /^ {0,3}:::[ \t]*columns[ \t]*$/m.exec(src); return m?.index; },
+  tokenizer(src) {
+    const first = src.indexOf("\n");
+    if (first < 0 || !COLUMNS_OPEN.test(src.slice(0, first))) return undefined;
+    const lines = src.split("\n");
+    const block = columnBlocks(lines)[0];
+    if (!block || block.open !== 0) return undefined;
+    const edges = [0, ...block.breaks, block.end];
+    const top = this.lexer.state.top;
+    this.lexer.state.top = true;
+    const cols = edges.slice(1).map((to, i) => {
+      const token = { tokens: [], bodyLine: edges[i] + 1 };
+      this.lexer.blockTokens(lines.slice(edges[i] + 1, to).join("\n"), token.tokens);
+      return token;
+    });
+    this.lexer.state.top = top;
+    const raw = lines.slice(0, block.end + 1).join("\n") + (block.end + 1 < lines.length ? "\n" : "");
+    return { type: "columns", raw, cols };
+  },
+  renderer(t) {
+    return `<div class="pv-cols"><div class="pv-cols-row" style="--cols:${t.cols.length}">${t.cols.map((c) => `<div class="pv-col">${this.parser.parse(c.tokens)}</div>`).join("")}</div></div>\n`;
+  },
+};
+
 // ── Definition lists: "Term" followed by ": definition" lines ──
 const DEF = /^ {0,2}:[ \t]+\S/;
 const TERM = /^(?![ \t]|[>#|<:]|```|~~~|[-*+][ \t]|\d{1,9}[.)][ \t]|\[\^?[^\]]*\]:)[^\n]*\S/;
@@ -277,7 +327,7 @@ export function renderSafeHtml(raw) {
 }
 
 /** Later entries are tried first, so a caller's list goes before these only when it should lose. */
-export const blockExtensions = [callout, details, deflist];
+export const blockExtensions = [callout, details, columns, deflist];
 export const inlineExtensions = [highlight, emoji, dueDate];
 export const sharedExtensions = [...blockExtensions, ...inlineExtensions];
 
@@ -309,7 +359,7 @@ export function arrange(tokens) {
   return tokens;
 }
 
-const childLists = (t) => (t.type === "list" ? t.items.map((i) => i.tokens) : ["blockquote", "callout", "details"].includes(t.type) ? [t.tokens] : []);
+const childLists = (t) => (t.type === "list" ? t.items.map((i) => i.tokens) : t.type === "columns" ? t.cols.map((c) => c.tokens) : ["blockquote", "callout", "details"].includes(t.type) ? [t.tokens] : []);
 
 /**
  * Walks the tokens in the order the renderer does and notes where things come from. `line` is where the first token
@@ -331,6 +381,7 @@ export function locate(tokens, line, into) {
       }
     } else if (t.type === "blockquote") locate(t.tokens, line, into);
     else if (t.type === "callout" || t.type === "details") locate(t.tokens, line + t.bodyLine, into);
+    else if (t.type === "columns") for (const c of t.cols) locate(c.tokens, line + c.bodyLine, into);
     else if (t.type === "heading") into.headings.push({ depth: t.depth, text: plainText(t.tokens).trim(), token: t });
     else if (t.type === "toc") into.toc.push(t);
     line += newlines(t.raw || "");

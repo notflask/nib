@@ -2023,5 +2023,7 @@ export default {
   "chart.noValues": "Немає чисел для діаграми",
   "chart.by": "за",
   "slash.chart": "Діаграма",
-  "table.makeChart": "Створити діаграму"
+  "table.makeChart": "Створити діаграму",
+  "slash.cols2": "2 колонки",
+  "slash.cols3": "3 колонки"
 };

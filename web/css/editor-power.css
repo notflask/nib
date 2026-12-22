@@ -85,3 +85,6 @@ html body .cm-tooltip.cm-tooltip {
   color: var(--alert) !important;
 }
 .cm-editor .power-mark-text { background: var(--accent-soft); border-radius: 2px; }
+
+.cm-editor .cm-line.power-cols { background: color-mix(in srgb, var(--accent) 5%, transparent); box-shadow: inset 2px 0 var(--accent-line); }
+.cm-editor .cm-line.power-cols-edge { color: var(--ink-faint); }

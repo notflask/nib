@@ -173,3 +173,9 @@ header { margin: 0 0 2.2rem; }
   .doc h1, .doc h2, .doc h3, .doc h4 { break-after: avoid; }
   .doc a { color: inherit; }
 }
+
+.doc .pv-cols { container-type: inline-size; margin: 0 0 1.1em; }
+.doc .pv-cols-row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 2em; }
+.doc .pv-col > :first-child { margin-top: 0; }
+@container (max-width: 30rem) { .doc .pv-cols-row { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.doc figure.nib-chart svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
