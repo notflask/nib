@@ -18,6 +18,7 @@ export const EXT_TEXT = i18nObject("ext-defs", {
   mathHintSnippets: "Inside a formula, // makes a fraction and Tab expands sum, int, lim, sqrt, matrix, cases and more. Add your own, one per line: trigger -> text (on Tab) or trigger => text (as you type). $1, $2 are fields, $0 the end.",
   kanbanName: "Kanban boards", kanbanDescription: "Show notes with `kanban: true` as a board of draggable cards.",
   drawName: "Drawing", drawDescription: "Sketch diagrams on a whiteboard stored inside the note.",
+  tableName: "Database table", tableDescription: "Tables with column types, views and totals, stored inside the note.",
   presentName: "Presentations", presentDescription: "Turn a note into full-screen slides.",
   kanbanWidth: "Column width", kanbanDensity: "Card density", kanbanChips: "Show tags and due dates", kanbanDesc: "Show card descriptions",
   narrow: "Narrow", normal: "Normal", wide: "Wide", compact: "Compact", comfortable: "Comfortable",
@@ -126,6 +127,7 @@ export function defineBuiltinExtensions() {
     seg("height", "drawHeight", "m", [["s", "hS"], ["m", "hM"], ["l", "hL"]]),
     sw("grid", "drawGrid", false),
   ] });
+  def("table", { icon: "table", size: "≈ 75 KB", langs: ["nib-table"], load: () => import("./ext/table.js") });
   def("present", { icon: "window", size: "≈ 15 KB", load: () => import("./ext/present.js"), settings: [
     seg("theme", "presentTheme", "auto", [["auto", "sizeAuto"], ["light", "themeLight"], ["dark", "themeDark"]]),
     { key: "size", type: "seg", get label() { return EXT_TEXT.presentSize; }, default: "auto",
@@ -138,14 +140,14 @@ export function defineBuiltinExtensions() {
   ] });
   // Off until the user wants it: nothing about a note is sent anywhere unless a server is entered and switched on.
   def("langcheck", { icon: "spell", size: "≈ 20 KB", defaultEnabled: false, load: () => import("./ext/lang-check.js"), settings: [
-    { key: "server", type: "input", local: true, resets: "useServer", default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
-    { key: "useServer", type: "switch", local: true, default: false, get label() { return langText.useServer; }, get hint() { return langText.useServerHint; } },
-    { key: "language", type: "seg", default: "auto", get label() { return langText.language; },
+    { key: "server", icon: "globe", type: "input", local: true, resets: "useServer", default: "", placeholder: "http://localhost:8081", get label() { return langText.server; }, get hint() { return langText.serverHint; }, note: serverNote },
+    { key: "useServer", icon: "shield", type: "switch", local: true, default: false, get label() { return langText.useServer; }, get hint() { return langText.useServerHint; } },
+    { key: "language", icon: "spell", type: "seg", default: "auto", get label() { return langText.language; },
       get options() { return [["auto", langText.auto], ["de", "Deutsch"], ["en", "English"], ["uk", "Українська"], ["ru", "Русский"]]; } },
-    { key: "german", type: "seg", default: "de-DE", get label() { return langText.german; }, options: [["de-DE", "DE"], ["de-AT", "AT"], ["de-CH", "CH"]] },
-    { key: "english", type: "seg", default: "en-US", get label() { return langText.english; }, options: [["en-US", "US"], ["en-GB", "GB"]] },
-    { key: "dictionary", type: "list", get label() { return langText.dictionary; }, get hint() { return langText.dictionaryEmpty; } },
-    { key: "rulesOff", type: "list", get label() { return langText.rulesOff; }, get hint() { return langText.rulesOffEmpty; } },
+    { key: "german", icon: "type", type: "seg", default: "de-DE", get label() { return langText.german; }, options: [["de-DE", "DE"], ["de-AT", "AT"], ["de-CH", "CH"]] },
+    { key: "english", icon: "type", type: "seg", default: "en-US", get label() { return langText.english; }, options: [["en-US", "US"], ["en-GB", "GB"]] },
+    { key: "dictionary", icon: "notebook", type: "list", get label() { return langText.dictionary; }, get hint() { return langText.dictionaryEmpty; } },
+    { key: "rulesOff", icon: "eyeOff", type: "list", get label() { return langText.rulesOff; }, get hint() { return langText.rulesOffEmpty; } },
   ] });
   applyExtConfig();
 }

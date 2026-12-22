@@ -25,11 +25,11 @@ export async function openBlock(blob, password) {
   }
 }
 
-async function call(path, { method = "GET", body, token } = {}) {
+async function call(path, { method = "GET", body, bytes, token } = {}) {
   const r = await fetch(path, {
     method,
-    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(bytes ? { "Content-Type": "application/octet-stream" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : bytes || undefined,
   }).catch(() => { throw new Error("Cannot reach the Nib server. Check your connection."); });
   const v = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(v.error || `The Nib server answered ${r.status}`); e.status = r.status; throw e; }
@@ -39,6 +39,7 @@ async function call(path, { method = "GET", body, token } = {}) {
 export const signIn = (email, password) => call("/v1/login", { method: "POST", body: { email, password } });
 export const signOut = (token) => call("/v1/logout", { method: "POST", token }).catch(() => {});
 export const usage = (token) => call("/v1/me", { token });
+export const shareRequest = (token, method, path, { json, bytes } = {}) => call(path, { method, body: json || undefined, bytes, token });
 
 /** The Google connection of the account, or null when the desktop app has not stored one. */
 export async function googleOf(token, password) {

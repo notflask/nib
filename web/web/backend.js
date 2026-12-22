@@ -314,10 +314,13 @@ const handlers = {
       mentions: core.mentions(V().notes, id),
     };
   },
-  write: async ({ id, body }) => {
+  write: async ({ id, body, base }) => {
     const v = V();
     note(id);
-    if (v.notes[id].body !== body) v.writeBody(id, body);
+    if (v.notes[id].body !== body) {
+      if (base != null && base !== v.notes[id].body) fail("save conflict: the note changed since it was opened");
+      v.writeBody(id, body);
+    }
     const saved = metaOf(id);
     syncSoon();
     await v.flush();   // "Saved" only once it is on the device
@@ -468,6 +471,11 @@ const handlers = {
   account_set_enabled: () => null,
   account_change_password: () => fail("Change your password in the desktop app."),
   account_delete: () => fail("Delete your account in the desktop app."),
+  share_request: async ({ method, path, json, data }) => {
+    if (!/^\/v1\/shares(\/[A-Za-z0-9_-]{22}(\/expiry)?)?$/.test(path)) fail("unknown request");
+    const bytes = data ? Uint8Array.from(atob(data), (c) => c.charCodeAt(0)) : null;
+    return acct.shareRequest(session.get()?.token, method, path, { json, bytes });
+  },
 };
 
 // Refused in a read-only tab. (organization, config_write and resolve_link decide for themselves.)

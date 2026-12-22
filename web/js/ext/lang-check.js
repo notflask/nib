@@ -8,6 +8,8 @@ import { Checker, analyze, allowed, blockLanguage, fetchTransport, localRules, m
 import { formulaSpans } from "../math-context.js";
 import { mathConfig } from "../math-render.js";
 import { T } from "./lang-check-strings.js";
+import { icon } from "../icons.js";
+import { toast } from "../toast.js";
 
 const DELAY = 600, NEAR = 3000;
 const WEB = typeof __WEB__ !== "undefined" && __WEB__;
@@ -137,6 +139,8 @@ function accept(view, issue, value) {
 }
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const CAT_ICON = { spelling: "spell", grammar: "type", style: "sparkle" };
+const svg = (name, size = 16, cls = "lc-ico") => { const n = el("span", cls); n.innerHTML = icon(name, size); n.setAttribute("aria-hidden", "true"); return n; };
 const button = (cls, text, run) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("mousedown", (e) => e.preventDefault()); b.addEventListener("click", run); return b; };
 const suggestionLabel = (v) => (v === "" ? T.removeSpace : v === " " ? T.oneSpace : v);
 
@@ -145,18 +149,26 @@ function popover(view, issue, focus) {
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", T[issue.cat]);
   const head = el("div", "lc-head");
-  head.append(el("span", "lc-dot"), el("strong", "", T[issue.cat]));
+  head.append(svg(CAT_ICON[issue.cat], 18, "lc-badge"), el("strong", "", T[issue.cat]));
   box.append(head, el("p", "lc-msg", messageOf(issue) || issue.ruleName));
   if (issue.replacements.length) {
     const row = el("div", "lc-suggest");
-    for (const v of issue.replacements) row.append(button("lc-fix", suggestionLabel(v), () => accept(view, issue, v)));
+    for (const v of issue.replacements) {
+      const b = button("lc-fix", null, () => accept(view, issue, v));
+      b.append(svg("check"), el("span", "", suggestionLabel(v)));
+      row.append(b);
+    }
     box.append(row);
   }
   const acts = el("div", "lc-actions");
-  const act = (label, run) => acts.append(button("lc-act", label, () => { close(view, true); run(); }));
-  act(T.ignore, () => { ignored.add(issue.ignoreKey); refreshAll(); });
-  if (issue.cat === "spelling") act(T.addWord, () => api.setConfig("dictionary", [...new Set([...api.config().dictionary, issue.word])]));
-  if (issue.rule) act(T.ruleOff, () => api.setConfig("rulesOff", [...new Set([...api.config().rulesOff, issue.rule + "|" + (issue.ruleName || messageOf(issue))])]));
+  const act = (name, label, run) => {
+    const b = button("lc-act", null, () => { close(view, true); run(); });
+    b.append(svg(name), el("span", "", label));
+    acts.append(b);
+  };
+  act("eyeOff", T.ignore, () => { ignored.add(issue.ignoreKey); refreshAll(); });
+  if (issue.cat === "spelling") act("plus", T.addWord, () => api.setConfig("dictionary", [...new Set([...api.config().dictionary, issue.word])]));
+  if (issue.rule) act("close", T.ruleOff, () => api.setConfig("rulesOff", [...new Set([...api.config().rulesOff, issue.rule + "|" + (issue.ruleName || messageOf(issue))])]));
   box.append(acts);
   box.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(view, true); return; }
@@ -248,7 +260,7 @@ class Runner {
     if (remote !== view.state.field(remoteField)) effects.push(setRemote.of(remote));
     if (effects.length) view.dispatch({ effects });
     const error = checker.error ? errorText(checker.error, cfg.server) : "";
-    if (error && error !== this.toasted) api.toast(error);
+    if (error && error !== this.toasted) toast(error, { kind: "error", ms: 7000 }).classList.add("lc-toast");
     this.toasted = error || (checker.ok ? "" : this.toasted);
     badge();
     list?.render();
@@ -320,6 +332,7 @@ function openList() {
   const r = runner();
   if (!r || list) return;
   const o = api.createOverlay({ title: T.title, className: "lc-list" });
+  o.title.before(svg("spell", 18, "lc-badge"));
   let seen = null;
   const render = () => {
     const { view, checker } = r, cfg = config(), all = issuesOf(view.state);
@@ -327,13 +340,12 @@ function openList() {
     if (state === seen) return;
     seen = state;
     const out = [];
-    if (checker.error) out.push(el("p", "lc-note lc-bad", errorText(checker.error, cfg.server)));
+    const note = (cls, name, text) => { const p = el("p", cls); p.append(svg(name), el("span", "", text)); out.push(p); return p; };
+    if (checker.error) note("lc-note lc-bad", "infoMark", errorText(checker.error, cfg.server));
     else if (!cfg.server) {
-      const note = el("p", "lc-note", T.offline + " ");
-      note.append(button("lc-link", T.openSettings, () => { o.close(); api.openSettings("plugins"); }));
-      out.push(note);
+      note("lc-note", "infoMark", T.offline).lastChild.append(" ", button("lc-link", T.openSettings, () => { o.close(); api.openSettings("plugins"); }));
     }
-    if (!all.length) out.push(el("p", "lc-empty", checker.pending ? T.checking : T.none));
+    if (!all.length) note("lc-empty", checker.pending ? "clock" : "check", checker.pending ? T.checking : T.none);
     const rows = el("div", "lc-rows");
     for (const i of all.slice(0, 300)) {
       const line = view.state.doc.lineAt(i.from);
@@ -341,7 +353,7 @@ function openList() {
       const quote = el("span", "lc-quote");
       const from = Math.max(line.from, i.from - 30), to = Math.min(line.to, i.to + 30);
       quote.append(from > line.from ? "…" : "", view.state.sliceDoc(from, i.from), el("mark", "", view.state.sliceDoc(i.from, Math.min(i.to, to))), view.state.sliceDoc(Math.min(i.to, to), to), to < line.to ? "…" : "");
-      row.append(el("span", "lc-dot"), quote, el("span", "lc-line", T.line(line.number)), el("span", "lc-why", messageOf(i) || i.ruleName));
+      row.append(svg(CAT_ICON[i.cat]), quote, el("span", "lc-line", T.line(line.number)), el("span", "lc-why", messageOf(i) || i.ruleName));
       row.setAttribute("aria-label", `${T[i.cat]}. ${T.line(line.number)}. ${view.state.sliceDoc(i.from, i.to)}. ${messageOf(i)}`);
       rows.append(row);
     }

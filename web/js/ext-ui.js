@@ -25,15 +25,17 @@ function settingRows(x, cls = "s-row sub") {
   const cfg = extConfig(x.id);
   return x.settings.filter((st) => !st.when || st.when(cfg)).map((st) => {
     const v = cfg[st.key];
+    const ico = st.icon ? `<span class="s-ico" style="--hue:var(--tag-1)">${icon(st.icon, 16)}</span>` : "";
+    const label = `${ico}<span class="s-text">${esc(st.label)}`;
     const hint = st.type !== "text" && st.hint ? `<span class="s-hint">${esc(st.hint)}</span>` : "";
     if (st.type === "input") {
-      return `<div class="s-block ext-input"><div class="s-label">${esc(st.label)}${hint}</div>
+      return `<div class="s-block ext-input"><div class="s-label">${label}${hint}</span></div>
         <input class="s-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" data-ext-input="${esc(x.id)}" data-key="${esc(st.key)}" value="${esc(v)}" placeholder="${esc(st.placeholder || "")}" aria-label="${esc(st.label)}">
         <p class="ext-note" aria-live="polite">${esc(st.note?.(v) || "")}</p></div>`;
     }
     if (st.type === "list") {
       const chips = v.map((item, i) => { const name = item.split("|").pop(); return `<span class="ext-chip"><span>${esc(name)}</span><button type="button" data-ext-drop="${esc(x.id)}" data-key="${esc(st.key)}" data-i="${i}" aria-label="${esc(TEXT.removeItem(name))}">${icon("close", 12)}</button></span>`; }).join("");
-      return `<div class="s-block ext-list"><div class="s-label">${esc(st.label)}${v.length ? "" : hint}</div>${v.length ? `<div class="ext-chips">${chips}</div>` : ""}</div>`;
+      return `<div class="s-block ext-list"><div class="s-label">${label}${v.length ? "" : hint}</span></div>${v.length ? `<div class="ext-chips">${chips}</div>` : ""}</div>`;
     }
     if (st.type === "text") {
       return `<div class="s-block ext-text"><div class="ext-text-head"><span class="s-label">${esc(st.label)}</span>
@@ -44,7 +46,7 @@ function settingRows(x, cls = "s-row sub") {
     const ctl = st.type === "switch"
       ? `<button class="switch" role="switch" data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${!v}" aria-checked="${v}" aria-label="${esc(st.label)}"></button>`
       : `<div class="segmented text">${st.options.map(([k, l]) => `<button data-ext-set="${esc(x.id)}" data-key="${esc(st.key)}" data-v="${esc(k)}" aria-selected="${v === k}">${esc(l)}</button>`).join("")}</div>`;
-    return `<div class="${cls}${st.options?.length > 4 ? " wide" : ""}"><div class="s-label">${esc(st.label)}${hint}</div>${ctl}</div>`;
+    return `<div class="${cls}${st.options?.length > 4 ? " wide" : ""}"><div class="s-label">${label}${hint}</span></div>${ctl}</div>`;
   }).join("");
 }
 

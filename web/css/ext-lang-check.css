@@ -7,18 +7,20 @@
 .lc-mark.lc-spelling { text-decoration-style: wavy; text-decoration-thickness: 1px; }
 .lc-mark.lc-style { text-decoration-style: dotted; text-decoration-thickness: 2px; }
 
-.lc-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--lc); }
+.lc-ico { flex: none; display: grid; place-items: center; width: 16px; height: 16px; color: var(--ink-soft); }
+.lc-badge { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--lc, var(--accent)); background: color-mix(in srgb, var(--lc, var(--accent)) 14%, transparent); }
+.lc-ico svg, .lc-badge svg, .lc-fix svg { display: block; }
 .lc-pop { width: max-content; min-width: 220px; max-width: min(320px, calc(100vw - 32px)); padding: var(--s3); font: var(--fs-body)/1.45 var(--font-ui); color: var(--ink); text-align: left; }
-/* The popover lies on running text: opaque, so the line behind never shows through where blur is weak. */
-:root .cm-tooltip.lc-pop { border-radius: var(--r-lg); background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none !important; }
-.lc-head { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-caption); color: var(--ink-faint); }
+.cm-tooltip.lc-pop { border-radius: var(--r-lg); }
+.lc-head { display: flex; align-items: center; gap: var(--s3); font-size: var(--fs-body); color: var(--ink); }
 .lc-head strong { font-weight: var(--fw-medium); }
 .lc-msg { margin: var(--s1) 0 0; white-space: normal; }
 .lc-suggest { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
-.lc-fix { min-height: 28px; max-width: 100%; padding: 2px var(--s3); border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.lc-fix { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; max-width: 100%; padding: 2px var(--s3); border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.lc-fix .lc-ico { color: inherit; }
 .lc-fix:hover { background: var(--accent); color: var(--ink-on-accent); }
 .lc-actions { display: flex; flex-direction: column; align-items: stretch; margin: var(--s3) calc(-1 * var(--s2)) calc(-1 * var(--s2)); padding-top: var(--s2); border-top: 1px solid var(--hairline); }
-.lc-act { height: 28px; padding: 0 var(--s2); border-radius: var(--r-sm); text-align: left; color: var(--ink-soft); font-size: var(--fs-caption); }
+.lc-act { display: flex; align-items: center; gap: var(--s3); height: 28px; padding: 0 var(--s2); border-radius: var(--r-sm); text-align: left; color: var(--ink-soft); font-size: var(--fs-caption); }
 .lc-act:hover, .lc-act:focus-visible { background: var(--hover); color: var(--ink); }
 .lc-pop button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 @media (pointer: coarse) { .lc-fix, .lc-act { min-height: 36px; height: auto; } }
@@ -31,16 +33,17 @@
 
 .ext-overlay.lc-list { width: min(560px, calc(100vw - 32px)); max-height: min(620px, calc(100vh - 96px)); display: flex; flex-direction: column; }
 .lc-list .ext-ov-body { overflow-y: auto; min-height: 0; padding: var(--s2); }
-.lc-note, .lc-empty { margin: 0; padding: var(--s2) var(--s3); font-size: var(--fs-caption); color: var(--ink-faint); }
-.lc-empty { padding: var(--s6) var(--s3); text-align: center; font-size: var(--fs-body); }
-.lc-bad { color: var(--status-4); }
+.lc-note, .lc-empty { display: flex; align-items: center; gap: var(--s3); margin: 0; padding: var(--s2) var(--s3); font-size: var(--fs-caption); color: var(--ink-faint); }
+.lc-empty { justify-content: center; padding: var(--s6) var(--s3); font-size: var(--fs-body); }
+.lc-bad, .lc-bad .lc-ico { color: var(--status-4); }
 .lc-link { color: var(--accent); font: inherit; }
 .lc-rows { display: flex; flex-direction: column; }
-.lc-row { display: grid; flex: none; grid-template-columns: 7px minmax(0, 1fr) auto; column-gap: var(--s3); align-items: center; padding: var(--s2) var(--s3); border-radius: var(--r-md); text-align: left; }
+.lc-row { display: grid; flex: none; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--s3); align-items: center; padding: var(--s2) var(--s3); border-radius: var(--r-md); text-align: left; }
 .lc-row:hover, .lc-row:focus-visible { background: var(--hover); }
 .lc-quote { overflow: hidden; white-space: pre; text-overflow: ellipsis; font-size: var(--fs-body); color: var(--ink); }
 .lc-quote mark { background: none; color: inherit; text-decoration: underline solid var(--lc); text-decoration-thickness: 2px; text-underline-offset: 3px; }
-.lc-line { font-size: var(--fs-caption); color: var(--ink-ghost); font-variant-numeric: tabular-nums; }
+.lc-row .lc-ico { color: var(--lc); }
+.lc-line { padding: 0 var(--s2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: var(--fs-caption); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .lc-why { grid-column: 2 / -1; font-size: var(--fs-caption); color: var(--ink-faint); }
 
 /* Settings: address field, word and rule chips. */
@@ -59,3 +62,8 @@
 /* Phones: one more toolbar button must not push "More" off the screen. */
 html[data-layout="narrow"] .pane-bar:has([data-ext-btn="langcheck"]) .icon-btn { width: 36px; min-width: 36px; }
 html[data-layout="narrow"] .pane-bar:has([data-ext-btn="langcheck"]) #modes button { width: 40px; }
+
+.ext-overlay.lc-list .ext-ov-head { gap: var(--s3); }
+/* A server error is a sentence, not a two-word confirmation: let the pill wrap. */
+.toast.lc-toast { border-radius: var(--r-lg); }
+.toast.lc-toast .toast-text { white-space: normal; line-height: 1.4; }
