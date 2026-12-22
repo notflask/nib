@@ -154,16 +154,20 @@ pub fn moved(old: &Path, new: &Path) {
 /// Renamed or moved outside the app: suggestions whose file is gone join the note that still has their base text.
 fn adopt(v: &Vault) {
     let all = stores(&v.root);
-    let mut hashes: Option<HashMap<String, String>> = None;
     for s in &all {
         if s.path.split('/').any(|p| p == ".." || p.is_empty()) || v.root.join(&s.path).exists() {
             continue;
         }
-        let hashes = hashes.get_or_insert_with(|| {
-            v.notes.iter().filter(|n| !n.trashed).filter_map(|n| Some((hex(lf(&n.body).as_bytes()), rel(&v.root, &n.path)?))).collect()
+        // Runs on every refresh while a suggestion has no home: look for a line of its text first, hash only those notes.
+        let home = s.items.iter().find_map(|i| {
+            let line = [&i.before, &i.old, &i.after].into_iter().flat_map(|t| t.lines()).max_by_key(|l| l.len()).unwrap_or_default();
+            v.notes
+                .iter()
+                .filter(|n| !n.trashed && n.body.contains(line) && hex(lf(&n.body).as_bytes()) == i.base)
+                .find_map(|n| rel(&v.root, &n.path))
         });
-        if let Some(to) = s.items.iter().find_map(|i| hashes.get(&i.base)).filter(|to| !all.iter().any(|x| &x.path == *to)) {
-            let _ = save(&v.root, to, s.items.clone()).and_then(|()| save(&v.root, &s.path, vec![]));
+        if let Some(to) = home.filter(|to| !all.iter().any(|x| &x.path == to)) {
+            let _ = save(&v.root, &to, s.items.clone()).and_then(|()| save(&v.root, &s.path, vec![]));
         }
     }
 }
