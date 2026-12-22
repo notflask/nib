@@ -190,6 +190,15 @@ pub fn activity_log(app: State<App>) -> Result<BTreeMap<u64, usize>, String> {
         activity(&root, &root.join(format!("activity-{}", hash(&v.root)))).map_err(err)
     })
 }
+/// Keeps the note's saved text as a version now, before the editor replaces it with an older one.
+#[tauri::command]
+pub fn history_checkpoint(app: State<App>, id: usize) -> Result<(), String> {
+    with(&app, |v| {
+        check(v, id)?;
+        let n = &v.notes[id];
+        checkpoint(&n.path, &n.body).map_err(err)
+    })
+}
 fn diff(old: &str, new: &str) -> Vec<(char, String)> {
     use similar::{ChangeTag, TextDiff};
     TextDiff::configure()

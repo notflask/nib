@@ -1,11 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { icon } from "./icons.js";
 import { i18nObject, f, tx, txn, locale } from "./i18n.js";
+import { api } from "./api.js";
+import { textFromDiff } from "./time-model.js";
 
 export const TEXT = i18nObject("history-ui", {
   history: "History", restore: "Restore", close: "Close", cancel: "Cancel",
-  current: "No changes since this revision", empty: "Revisions appear after you edit and pause for five seconds.",
-  diff: "Changes from revision to current note", saving: "Save failed. Try again after saving.",
+  empty: "Revisions appear after you edit and pause for five seconds.",
+  saving: "Save failed. Try again after saving.",
   share: "Share…", note: "Export note…", book: "Export notebook…", vault: "Export vault…",
   markdown: "Markdown folder", html: "Standalone HTML", pdf: "PDF (lecture script)…", exported: "Export saved in",
   backup: "Backup", folder: "Backup folder", off: "Off", disable: "Turn off",
@@ -15,8 +17,9 @@ export const TEXT = i18nObject("history-ui", {
   confirm: "Restore these notes? Matching files will be replaced.", error: "Could not complete the operation",
 });
 const T = TEXT;
-let save, sync;
-export function initHistory(flush, dirty, refresh) {
+let save, sync, editorFor, canEdit;
+export function initHistory(flush, dirty, refresh, notes) {
+  ({ editorFor, canEdit } = notes);
   save = async () => { await flush(); if (dirty()) throw new Error(T.saving); };
   sync = refresh;
 }
@@ -54,51 +57,28 @@ function message(title, text) {
 const history = (id, date = null, restore = false) => invoke("history", {id, date, restore});
 async function openHistory(note) {
   await save();
-  const dates = await history(note.id);
-  const d = panel(T.history + " · " + note.title);
-  if (!dates.length) { el(d, "p", T.empty); return d; }
-  d.classList.add("rev-wide");
-  const grid = el(d, "div", "", "rev-grid");
-  const list = el(grid, "div", "", "rev-list");
-  const output = el(grid, "pre");
-  output.tabIndex = 0;
-  const foot = el(d, "footer", T.diff, "sheet-head");
-  let selected;
-  const restore = button(foot, T.restore, async () => {
-    await save();
-    await history(note.id, selected, true);
-    d.close();
-    await sync();
-  });
-  async function select(date) {
-    selected = date;
-    restore.disabled = true;
-    output.textContent = "";
-    for (const b of list.children) b.setAttribute("aria-pressed", String(b.dataset.date === String(date)));
-    const lines = await history(note.id, date);
-    if (selected !== date || !d.open) return;
-    restore.disabled = lines.every(([op]) => op === " ");
-    if (restore.disabled) output.textContent = T.current + "\n\n" + lines.map(([,line]) => line).join("");
-    else {
-      const fragment = document.createDocumentFragment();
-      // Group consecutive lines so a long unchanged region uses a single node.
-      let previous, group = [];
-      function append() {
-        if (group.length) el(fragment, "span", group.join(""), previous === "+" ? "rev-add" : previous === "-" ? "rev-del" : "");
-        group = [];
-      }
-      for (const [op, line] of lines) {
-        if (op !== previous) append();
-        group.push(op + " " + line);
-        previous = op;
-      }
-      append();
-      output.append(fragment);
-    }
+  const dates = (await history(note.id)).reverse();   // oldest first
+  if (!dates.length) {
+    const d = panel(T.history + " · " + note.title);
+    el(d, "p", T.empty);
+    return d;
   }
-  for (const date of dates) button(list, new Date(date).toLocaleString(locale()), () => select(date)).dataset.date = date;
-  await select(dates[0]);
-  return d;
+  const { openTimeTravel } = await import("./time-travel.js");
+  return openTimeTravel({
+    title: note.title,
+    dates,
+    read: async (date) => textFromDiff(await history(note.id, date)),
+    now: async () => { await save(); return (await api.read(note.id)).body; },
+    // The restore itself is an editor transaction (undo, autosave, compare and swap); what it replaces is kept first.
+    target: async () => {
+      const editor = await editorFor(note.id);
+      if (!editor) return null;
+      await save();
+      await invoke("history_checkpoint", { id: note.id });
+      return editor;
+    },
+    canRestore: () => canEdit(note.id),
+  });
 }
 const openPdf = async (scope) => (await import("./pdf/ui.js")).openPdfExport(scope, { flush: save });
 // Desktop HTML export: the pages are rendered here (the preview's syntax), Rust adds the images and writes them.
@@ -193,16 +173,20 @@ export async function backupPage(body) {
 export async function historyTest(check, api, n) {
   const id = await api.create("", "Revision test");
   await api.write(id, "before");
+  await invoke("history_checkpoint", { id });
   await api.write(id, "after");
   const renamed = await api.rename(id, "Revision test renamed");
   const d = await openHistory(renamed);
-  check("history follows rename and renders additions", !!d.querySelector(".rev-add"));
+  await d.go(1);
+  d.querySelector('[data-mode="against"]').click();
+  await d.go(1);
+  check("history follows rename and highlights against now", !!d.querySelector(".tt-row.del") && !!d.querySelector(".tt-row.add"));
+  await d.restore();
+  await save();
+  check("time travel restores a version", (await api.read(id)).body === "before" && !d.isConnected);
   const [date] = await history(id);
   await history(id, date, true);
-  const [undo] = await history(id);
-  await history(id, undo, true);
-  check("revision restore is reversible", (await api.read(id)).body === "after");
-  d.close();
+  check("what a restore replaced is kept", (await api.read(id)).body === "after");
   await api.trash(id);
   const host = document.createElement("section");
   await backupPage(host);

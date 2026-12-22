@@ -3325,7 +3325,11 @@ async function boot() {
   initVaultSearch(vaultSearchHost);
   plg.initPlugins(pluginHost).then(() => { renderNav(); });
   plg.onPluginsChanged(() => { renderNav(); renderPluginSections(); });
-  initHistory(flush, () => S.dirty, () => syncExternal(true));
+  const canEdit = (id) => !S.readOnly && !!byId(id) && !byId(id).trashed;
+  initHistory(flush, () => S.dirty, () => syncExternal(true), {
+    canEdit,
+    editorFor: async (id) => { if (S.current !== id) await openNote(id); return S.current === id && canEdit(id) ? editor : null; },
+  });
   initConflicts({
     notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
     refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),

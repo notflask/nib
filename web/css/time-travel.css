@@ -1,0 +1,63 @@
+/* Time travel over a note's versions. Glass comes with .rev-panel; the text lies on it as a sheet of paper. */
+dialog.rev-panel.tt { width: min(860px, calc(100vw - 32px)); height: min(720px, calc(100vh - 48px)); max-height: none; overflow: hidden; }
+dialog.rev-panel.tt[open] { display: flex; flex-direction: column; gap: var(--s3); padding: 0 var(--s3) var(--s3); }
+.tt-head { flex: none; display: flex; align-items: center; gap: var(--s3); height: 56px; margin-bottom: calc(-1 * var(--s3)); padding-left: var(--s1); font-size: var(--fs-label); }
+.tt-head strong { flex: 1; font-weight: var(--fw-medium); }
+.tt-badge { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tt-page { flex: 1; min-height: 0; overflow: auto; position: relative; padding: var(--s4) var(--s3); border-radius: var(--r-lg); background: var(--paper-c); box-shadow: 0 0 0 1px var(--hairline), 0 8px 24px var(--shadow-ambient); font-family: var(--font-mono); font-size: var(--fs-body); line-height: 1.6; -webkit-user-select: text; user-select: text; }
+.tt-page:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tt-row { display: flex; align-items: flex-start; gap: var(--s2); padding: 0 var(--s2); border-radius: var(--r-xs); content-visibility: auto; contain-intrinsic-size: auto 21px; }
+.tt-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tt-row.add, .tt-row.del { background: color-mix(in srgb, var(--diff) 13%, transparent); box-shadow: inset 2px 0 0 var(--diff); border-radius: 0; }
+.tt-row.add { --diff: var(--tag-1); }
+.tt-row.del { --diff: var(--status-4); }
+.tt-row.del .tt-text { color: var(--ink-soft); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--diff) 70%, transparent); }
+.tt-row.fold { justify-content: center; padding: var(--s1) 0; }
+.tt-fold { display: inline-flex; align-items: center; gap: var(--s2); height: 24px; padding: 0 var(--s3); border: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink-faint); font: var(--fs-caption) var(--font-ui, inherit); cursor: pointer; }
+.tt-fold svg { transform: rotate(90deg); }
+.tt-fold:hover { background: var(--hover); color: var(--ink); }
+.tt-passage { flex: none; display: grid; place-items: center; width: 24px; height: 21px; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline); color: var(--ink-soft); cursor: pointer; }
+.tt-passage:hover, .tt-passage:focus-visible { color: var(--accent); background: var(--accent-soft); }
+.tt-error { margin: 0; font-size: var(--fs-caption); color: var(--status-4); }
+dialog.rev-panel.tt .tt-error { margin: 0; }
+.tt-error:empty { display: none; }
+
+.tt-dock { flex: none; display: grid; gap: var(--s2); padding: var(--s2) var(--s4) var(--s3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: 0 0 0 1px var(--hairline), inset 0 1px 0 color-mix(in srgb, #fff 7%, transparent); }
+.tt-track { position: relative; --thumb: 18px; padding-bottom: 16px; }
+.tt-slider { -webkit-appearance: none; appearance: none; display: block; position: relative; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+.tt-slider:focus { outline: none; }
+.tt-slider::-webkit-slider-runnable-track { height: 6px; border-radius: var(--r-pill); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); }
+.tt-slider::-moz-range-track { height: 6px; border-radius: var(--r-pill); background: var(--sunken); }
+.tt-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -6px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--raised), 0 2px 6px var(--shadow-key); transition: transform var(--t-fast, 90ms) var(--ease); }
+.tt-slider::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--raised); }
+.tt-slider:active::-webkit-slider-thumb { transform: scale(1.15); }
+.tt-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--raised), 0 0 0 5px var(--focus-ring); }
+.tt-marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; height: 100%; pointer-events: none; }
+.tt-marks i { position: absolute; left: calc(var(--at) * 100%); top: 6px; width: 1px; height: 16px; background: var(--hairline-strong); }
+.tt-marks span { position: absolute; top: 20px; left: 0; translate: -4px 0; white-space: nowrap; font-style: normal; font-size: var(--fs-micro); color: var(--ink-faint); }
+
+.tt-bar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.tt-play { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; color: var(--accent); background: var(--accent-soft); cursor: pointer; }
+.tt-when { flex: 1; min-width: 180px; display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.tt-when strong { font-weight: var(--fw-medium); }
+.tt-pill { padding: 0 8px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ink) 8%, transparent); font-size: var(--fs-micro); line-height: 20px; color: var(--ink-soft); }
+.tt-modes { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--sunken); }
+.tt-modes button, .tt-restore { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 30px; padding: 0 var(--s3); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-soft); font: inherit; font-size: var(--fs-caption); white-space: nowrap; cursor: pointer; }
+.tt-modes button[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px var(--shadow-ambient), 0 0 0 1px var(--hairline); }
+.tt-restore { height: 34px; border-radius: var(--r-md); background: var(--accent); color: var(--ink-on-accent); }
+.tt-restore:disabled { opacity: .4; cursor: default; }
+.tt-restore[hidden] { display: none; }
+
+@media (max-width: 700px) {
+  dialog.rev-panel.tt { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; box-sizing: border-box; background: color-mix(in srgb, var(--raised) 97%, transparent); }
+  dialog.rev-panel.tt[open] { padding: env(safe-area-inset-top) var(--s2) max(var(--s2), env(safe-area-inset-bottom)); }
+  .tt-dock { padding-inline: var(--s3); }
+  .tt-when { order: -1; flex: 1 0 100%; min-width: 0; justify-content: center; white-space: nowrap; }
+  .tt-modes { flex: 1; }
+  .tt-modes button { flex: 1; }
+  .tt-restore { order: 4; flex: 1 0 100%; }
+  .tt-play { width: 40px; height: 40px; }
+  .tt-modes button { height: 36px; }
+  .tt-restore { height: 40px; }
+  .tt-passage { width: 32px; height: 28px; }
+}
