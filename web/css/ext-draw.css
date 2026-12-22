@@ -23,6 +23,9 @@
 @media (prefers-reduced-motion: reduce) { .nd-island { animation: none; } }
 .nd-bar { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px; z-index: 3; max-width: calc(100vw - 180px); overflow-x: auto; scrollbar-width: none; border-radius: 18px; }
 .nd-bar::-webkit-scrollbar { display: none; }
+.nd-bar > * { flex: none; }
+.nd-bar .nd-group { display: flex; gap: 4px; }
+@media (max-width: 500px) { .nd-overlay .nd-bar { left: calc(50% + 26px); max-width: calc(100vw - 82px); } }
 .nd-topleft { position: absolute; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left)); z-index: 4; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .nd-topright { position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); z-index: 4; display: flex; align-items: center; gap: 8px; }
 .nd-btn.menu-btn, .nd-btn.close-btn, .nd-btn.props-btn { width: 40px; height: 40px; border-radius: 10px; background: var(--nd-glass); box-shadow: 0 0 0 1px var(--hairline-strong), 0 2px 8px color-mix(in srgb, #000 10%, transparent); }

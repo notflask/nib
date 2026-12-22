@@ -418,6 +418,7 @@ const handlers = {
   page_title: () => null,
   take_note_link: () => null,
   history: () => [],
+  history_checkpoint: () => null,
   backup: () => fail(NOT_ON_WEB),
   export_notes: async ({ id, folder, html }) => {
     const v = V();

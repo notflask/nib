@@ -4,6 +4,8 @@
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>de</string><string>uk</string><string>ru</string></array>
+  <key>NSMicrophoneUsageDescription</key><string>Nib listens only while you dictate into a note.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Nib uses the system's speech recognition to type what you dictate.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
