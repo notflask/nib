@@ -1,14 +1,12 @@
-use super::{check, with, App, Note};
+use super::{check, vault, with, App, Note};
 use regex::Regex;
 use std::io::Read;
 
 pub(super) fn snippet(body: &str, title: &str) -> String {
     let target = title.to_lowercase();
-    let mut fenced = false;
+    let mut fence = vault::Fence::default();
     for line in body.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-        } else if !fenced {
+        if !fence.skips(line) {
             for (i, _) in line.match_indices("[[") {
                 let name = line[i + 2..].split(['|', '#', ']']).next().unwrap_or_default().trim();
                 if name.to_lowercase() == target

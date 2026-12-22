@@ -158,6 +158,151 @@ await test("switching vaults during a sync does not mix the two vaults", async (
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+// ── two tabs on one vault: two copies of the backend sharing the database, Web Locks and BroadcastChannel of Node ──
+const stored = new Map();
+globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)), removeItem: (k) => stored.delete(k) };
+localStorage.setItem("nib.session.v1", "{}");
+
+/** A tab: its own backend module, and an editor that may hold unsaved text of one note. */
+async function tab(file) {
+  const backend = await import(pathToFileURL(file) + "?" + Math.random());
+  const t = { backend, id: null, typed: null, ro: false, reloads: 0 };
+  const flush = async () => {
+    if (t.typed != null && !t.ro) { await backend.invoke("write", { id: t.id, body: t.typed }); t.typed = null; }
+  };
+  t.app = {
+    save: async () => { await flush(); return true; },
+    capture: () => { const out = t.typed == null ? null : { path: backend.internals.vault.notes[t.id].path, text: t.typed }; t.typed = null; return out; },
+    setReadOnly: (on) => { t.ro = on; },
+    reload: async () => { t.reloads++; },
+  };
+  t.open = async (name) => { await backend.openVault(name); backend.setApp(t.app); };
+  t.text = (path) => backend.internals.vault.readText(path);
+  t.close = () => backend.internals.tab.close();
+  return t;
+}
+/** What is on the device now. */
+const device_ = async (t, name, path) => (await new (t.backend.internals.vault.store.constructor)(name).load()).files.find((f) => f.path === path)?.text ?? null;
+const until = async (ok) => { for (let i = 0; i < 200 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 25)); assert.ok(await ok(), "timed out"); };
+
+const tabsDir = await mkdtemp(join(tmpdir(), "nib-test-"));
+const bundle = join(tabsDir, "backend.mjs");
+fakeIndexedDB();
+await build({ entryPoints: [fileURLToPath(new URL("../web/web/backend.js", import.meta.url))], bundle: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], loader: { ".md": "text" }, outfile: bundle, logLevel: "silent" });
+
+/** Tab A with a note, then tab B on the same vault. */
+async function pair(name) {
+  const A = await tab(bundle), B = await tab(bundle);
+  await A.open(name);
+  A.id = await A.backend.invoke("create", { folder: "", title: "Plan" });
+  await A.backend.invoke("write", { id: A.id, body: "v1" });
+  await B.open(name);
+  B.id = 0;
+  return [A, B];
+}
+
+await test("a second tab on the same vault is read-only", async () => {
+  const [A, B] = await pair("ro");
+  assert.equal(B.ro, true);
+  assert.equal(A.ro, false);
+  await assert.rejects(B.backend.invoke("write", { id: 0, body: "from B" }), /another tab/);
+  await assert.rejects(B.backend.invoke("trash", { id: 0 }), /another tab/);
+  B.backend.internals.vault.writeText("Plan.md", "around the guard");
+  await assert.rejects(B.backend.internals.vault.flush());
+  assert.equal(await device_(A, "ro", "Plan.md"), "v1");
+  A.close(); B.close();
+});
+
+await test("handing over saves the pending text first, and the new owner sees it", async () => {
+  const [A, B] = await pair("hand");
+  A.typed = "typed in A, not saved yet";
+  assert.equal(await B.backend.useHere(), true);
+  assert.equal(B.text("Plan.md"), "typed in A, not saved yet");
+  assert.equal(B.ro, false);
+  assert.equal(B.reloads, 1);
+  assert.equal(A.ro, true);
+  await assert.rejects(A.backend.invoke("write", { id: A.id, body: "late" }), /another tab/);
+  await B.backend.invoke("write", { id: 0, body: "typed in B" });
+  assert.equal(await device_(A, "hand", "Plan.md"), "typed in B");
+  await A.backend.wake();   // the old tab, brought to the front, shows the new state
+  assert.equal(A.text("Plan.md"), "typed in B");
+  A.close(); B.close();
+});
+
+await test("a tab that does not answer is taken over; its unsaved text becomes a conflict copy", async () => {
+  const [A, B] = await pair("frozen");
+  A.typed = "only in the frozen tab";
+  A.backend.internals.tab.receive = () => {};
+  const old = A.backend.internals.vault;
+  assert.equal(await B.backend.useHere(), true);
+  await B.backend.invoke("write", { id: 0, body: "typed in B" });
+  old.writeText("Plan.md", "written after waking up");
+  await assert.rejects(old.flush());
+  const copy = () => [...B.backend.internals.vault.files].find(([p]) => /^Plan \(Drive conflict .*\)\.md$/.test(p));
+  await until(() => copy());
+  assert.equal(copy()[1].text, "only in the frozen tab");
+  assert.equal(await device_(B, "frozen", "Plan.md"), "typed in B");
+  assert.equal(A.ro, true);
+  A.close(); B.close();
+});
+
+await test("a tab that lost the vault without hearing of it cannot write, and keeps its text", async () => {
+  const [A, B] = await pair("silent");
+  const vault = A.backend.internals.vault;
+  await vault.store.constructor.prototype.write.call({ vault: "silent", fence: undefined }, [], (m) => { m.put("someone else", "owner\0silent"); });
+  A.typed = "typed while asleep";
+  await assert.rejects(A.backend.invoke("write", { id: A.id, body: "typed while asleep" }));
+  assert.equal(A.ro, true);
+  assert.equal(await device_(B, "silent", "Plan.md"), "v1");
+  A.close();
+  await B.backend.useHere();
+  assert.ok([...B.backend.internals.vault.files.values()].some((r) => r.text === "typed while asleep"), "text lost");
+  B.close();
+});
+
+await test("a closed tab frees the vault, and different vaults do not block each other", async () => {
+  const [A, B] = await pair("closed");
+  const C = await tab(bundle);
+  await C.open("other vault");
+  assert.equal(C.ro, false);
+  A.close();
+  assert.equal(await B.backend.useHere(), true);
+  assert.equal(B.ro, false);
+  B.close(); C.close();
+});
+
+await test("without Web Locks the tabs ask each other", async () => {
+  const { TabOwner } = await import("../web/web/tabs.js");
+  const log = [];
+  const make = (n) => new TabOwner("no locks", { release: async () => { log.push(n + " released"); return true; }, lost: () => log.push(n + " lost") }, null);
+  const a = make("a"), b = make("b");
+  assert.equal(await a.claim(), true);
+  assert.equal(await b.claim(), false);
+  assert.equal(await b.claim(true), true);
+  assert.deepEqual(log, ["a released"]);
+  assert.equal(a.owner, false);
+  a.receive = () => {};
+  b.receive = () => {};   // b freezes
+  const c = make("c");
+  assert.equal(await c.claim(), true);
+  a.close(); b.close(); c.close();
+});
+
+await test("an edit that started from outdated text is refused, not written over a newer one", async () => {
+  const A = await tab(bundle);
+  await A.open("stale base");
+  const id = await A.backend.invoke("create", { folder: "", title: "Shared" });
+  await A.backend.invoke("write", { id, body: "one" });
+  await A.backend.invoke("write", { id, body: "one, by an agent" });   // the editor still shows "one"
+  await assert.rejects(A.backend.invoke("write", { id, body: "one, typed", base: "one" }), /conflict/);
+  assert.equal((await A.backend.invoke("read", { id })).body, "one, by an agent");
+  await A.backend.invoke("write", { id, body: "both", base: "one, by an agent" });
+  assert.equal((await A.backend.invoke("read", { id })).body, "both");
+  A.close();
+});
+
+await rm(tabsDir, { recursive: true, force: true });
+
 console.error = quiet;
 drive.close?.();
 if (failures.length) { console.log(`${failures.length} failed`); process.exit(1); }

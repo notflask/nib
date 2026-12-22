@@ -36,7 +36,7 @@ export const TEXT = i18nObject("blocks", {
 let host = {};   // { showMenu, toast, noteTitle } — set by main.js
 export const setBlockHost = (h) => { host = h; };
 
-const enabled = () => settings.get().blockHandle !== false;
+const enabled = (view) => settings.get().blockHandle !== false && !view.state.readOnly;
 const coarse = () => matchMedia("(pointer: coarse)").matches;
 const reduced = () => document.documentElement.dataset.motion === "off" || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -117,7 +117,7 @@ function announce(view, text) {
 }
 /** Write `result` (from block-model) into the editor. Folds travel with their lines. */
 function apply(view, result, { userEvent = "input.block", flash = true, caret } = {}) {
-  if (!result) return false;
+  if (!result || view.state.readOnly) return false;
   const old = view.state.doc.toString(), next = result.text.replace(/\r\n?/g, "\n");
   if (old === next) return false;
   let a = 0, z = 0;
@@ -218,6 +218,7 @@ export function blockLink(view) {
   const s = chosen(view);
   const title = host.noteTitle?.();
   if (!s || !title) return null;
+  const locked = view.state.readOnly;   // a link that needs a new id cannot be made then
   const m = docModel(view.state), b = headOf(m, s[0]);
   if (!b) return null;
   const lines = m.lines;
@@ -233,6 +234,7 @@ export function blockLink(view) {
   const at = view.state.doc.line(end + 1);
   const have = /(?:^|[ \t])\^([A-Za-z0-9-]+)[ \t]*$/.exec(at.text) || (!own && /^\s*\n?\s*\^([A-Za-z0-9-]+)\s*$/.exec(lines.slice(end + 1, end + 3).join("\n").replace(/\n+$/, "")));
   if (have) return `[[${title}#^${have[1]}]]`;
+  if (locked) return null;
   const used = new Set(refBlocks(view.state.doc.toString()).map((x) => x.id));
   let id;
   do id = Math.random().toString(36).slice(2, 8); while (used.has(id));
@@ -253,6 +255,7 @@ export function copyLink(view) {
 export function addBelow(view, block = null) {
   const b = block || headOf(docModel(view.state), chosen(view)?.[0] || {}) || caretBlock(view);
   const doc = view.state.doc;
+  if (view.state.readOnly) return false;
   view.focus();
   if (!b) {
     const at = view.state.selection.main.head;
@@ -277,7 +280,7 @@ export function addBelow(view, block = null) {
 const anchorFor = (view, rect) => ({ getBoundingClientRect: () => rect, contains: () => false, isConnected: true, focus: () => view.focus() });
 export function openMenu(view, rect) {
   const s = chosen(view);
-  if (!s || !host.showMenu) return false;
+  if (!s || !host.showMenu || view.state.readOnly) return false;
   if (!pickedBlocks(view)) select(view, s, { focus: !coarse() });
   if (!rect) {
     const c = view.coordsAtPos(view.state.doc.line(s[0].line + 1).from);
@@ -379,7 +382,7 @@ const handle = ViewPlugin.fromClass(class {
   hover(e) {
     if (this.gone || this.drag || this.margin) return;
     if (this.el.contains(e.target)) return;
-    if (!enabled() || e.buttons) return this.hide();
+    if (!enabled(this.view) || e.buttons) return this.hide();
     const line = hoveredLine(this.view, e);
     if (line == null) return this.hide();
     const b = blockAt(docModel(this.view.state), line);
@@ -410,7 +413,7 @@ const handle = ViewPlugin.fromClass(class {
   }
   /** On touch there is no hover: the grip stands at the block with the caret, but not while typing. */
   follow() {
-    if (!coarse() || !enabled()) return;
+    if (!coarse() || !enabled(this.view)) return;
     this.view.requestMeasure({
       key: this,
       read: (view) => (view.hasFocus ? caretBlock(view) : null),
@@ -418,6 +421,7 @@ const handle = ViewPlugin.fromClass(class {
     });
   }
   update(u) {
+    if (u.startState.readOnly !== u.state.readOnly) { this.hide(); if (this.drag) this.cancel(); }
     if (u.docChanged) { this.hide(); if (this.drag) this.cancel(); return; }
     if (u.geometryChanged && !this.drag && !coarse()) this.hide();
     if (u.selectionSet && !this.drag) this.follow();
@@ -472,7 +476,7 @@ const handle = ViewPlugin.fromClass(class {
   // ── dragging in the margin picks several blocks ──
   marginDown(e) {
     const view = this.view;
-    if (!enabled() || e.button !== 0 || e.pointerType === "touch" || this.el.contains(e.target) || !view.dom.isConnected) return;
+    if (!enabled(view) || e.button !== 0 || e.pointerType === "touch" || this.el.contains(e.target) || !view.dom.isConnected) return;
     const box = view.contentDOM.getBoundingClientRect();
     if (!box.height || e.clientY < box.top || e.clientY > box.bottom) return;
     const column = view.dom.closest(".column");

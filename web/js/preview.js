@@ -88,8 +88,15 @@ export function createPreview(host, options) {
     const a = e.target.closest("a");
     if (!a || a.dataset.fnJump) return;
     e.preventDefault();
-    if (a.dataset.wiki) onOpenWiki?.(a.dataset.wiki);
+    if (a.dataset.wiki) onOpenWiki?.(a.dataset.wiki, { newTab: e.metaKey || e.ctrlKey });
     else if (a.dataset.url) onOpenUrl?.(a.dataset.url);
+  });
+
+  host.addEventListener("auxclick", (e) => {
+    const a = e.target.closest("a[data-wiki]");
+    if (e.button !== 1 || !a) return;
+    e.preventDefault();
+    onOpenWiki?.(a.dataset.wiki, { newTab: true });
   });
 
   // What is on screen, per top-level part: its HTML and the nodes made from it. A later render keeps the nodes of

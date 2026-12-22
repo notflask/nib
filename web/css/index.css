@@ -16,6 +16,7 @@
 @import "./import.css";
 @import "./vault-search.css";
 @import "./agent-activity.css";
+@import "./agent-writer.css";
 @import "./telescope.css";
 @import "./windows.css";
 @import "./organize.css";
@@ -24,9 +25,13 @@
 @import "./extensions.css";
 @import "./ext-kanban.css";
 @import "./ext-draw.css";
+@import "./ext-table.css";
 @import "./ext-present.css";
+@import "./ext-lang-check.css";
 @import "./i18n.css";
 @import "./ext-plot.css";
 @import "./graph.css";
 @import "./motion.css";
 @import "./toast.css";
+@import "./share.css";
+@import "./tabs.css";
