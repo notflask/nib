@@ -41,7 +41,7 @@
 :root[data-motion="off"] .nib-whichkey { animation: none; }
 @media (prefers-reduced-motion: reduce) { .nib-whichkey { animation: none; } }
 .wk-head { display: flex; align-items: center; gap: var(--s1); padding: 0 var(--s2) var(--s2); margin-bottom: var(--s2); border-bottom: 1px solid var(--hairline); }
-.wk-item kbd { min-width: 46px; }
+.nib-whichkey .wk-item kbd { min-width: 48px; }
 .wk-badge { display: inline-grid; place-items: center; width: 30px; height: 30px; margin-right: var(--s2); border-radius: var(--r-md); color: var(--accent); background: var(--accent-soft); }
 .wk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px; }
 .wk-item { display: flex; align-items: center; gap: var(--s3); min-height: 34px; padding: 0 var(--s2); border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: var(--fs-label); color: var(--ink); text-align: left; cursor: pointer; }
