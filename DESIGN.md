@@ -102,3 +102,6 @@ All app shortcuts are registered in `ACTIONS` (main.js) and editable in Settings
 
 ## Performance notes
 Sidebar/list slide keeps the editor column at its final width while the panes animate, so CodeMirror lays out once. Selftest measures typing in a 5,000-line note and the worst frame of a sidebar toggle. Known limit: a single paragraph of thousands of consecutive lines (no blank lines) forces Lezer to re-parse it on every keystroke.
+
+### Suggestions
+An agent may propose instead of write (`suggest_edit`, or every text write when the vault is set to "Suggest only"). Proposals live in `<vault>/.nib/suggestions/` (not synced); `web/js/suggest.js` draws them over the note with a card per change and one bar, and accepting is an ordinary undoable edit. A passage that changed is shown as such and never applied elsewhere.

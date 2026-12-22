@@ -27,6 +27,7 @@ mod vaults;
 mod links;
 mod sync;
 mod conflicts;
+mod suggest;
 mod table;
 mod account;
 
@@ -410,6 +411,8 @@ pub fn run() {
             mcp::agents_info, mcp::agents_activity, mcp::agents_connected,
             mcp::agents_get_config, mcp::agents_set_config, mcp::agents_detect,
             mcp::agents_install, mcp::agents_uninstall,
+            suggest::suggestions_list, suggest::suggestions_counts, suggest::suggestions_remove,
+            suggest::suggestions_restore, suggest::suggestions_mode, suggest::suggestions_set_mode,
             plugins::plugins_dir,
             plugins::plugins_list,
             plugins::plugins_set_state,

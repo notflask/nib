@@ -171,5 +171,13 @@ export function registerVimCommands(settings) {
   });
 }
 
+/** Its styles are a file of their own: whoever leaves Vim keys off never loads them. */
+let styled = false;
+function style() {
+  if (styled) return;
+  styled = true;
+  document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "vim.css" }));
+}
+
 /** What goes into the editor when Vim keys are on. */
-export const vimExtension = () => [vim(), marksField, viewPlugin(env)];
+export const vimExtension = () => (style(), [vim(), marksField, viewPlugin(env)]);

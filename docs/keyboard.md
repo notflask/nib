@@ -77,3 +77,7 @@ set clipboard=unnamedplus
 ### In the browser
 
 Vim keys are offered where there is a mouse or trackpad (a hardware keyboard), and stay off on touch devices even if the setting was synced. The browser keeps `Ctrl-w`, `Ctrl-t` and `Ctrl-n` for itself on Windows and Linux, so use `:q`, `:tabc` or the leader menu there.
+
+## Agent suggestions
+
+`Mod+Alt+J` next suggestion, `Mod+Alt+Y` accept, `Mod+Alt+Backspace` reject, `Esc` close the card. Accept and reject act on the selected suggestion (the first press selects one). `Mod+Z` takes an acceptance back and the suggestion returns; a rejection cannot be undone.
