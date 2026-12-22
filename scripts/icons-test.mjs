@@ -4,9 +4,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
-const known = new Set([...readFileSync(join(root, "web/js/icons.js"), "utf8").matchAll(/^ {2}(\w+): /gm)].map((m) => m[1]));
+const names = [...readFileSync(join(root, "web/js/icons.js"), "utf8").matchAll(/^ {2}(\w+): "/gm)].map((m) => m[1]);
+const known = new Set(names);
 const files = (dir) => readdirSync(join(root, dir), { recursive: true }).filter((f) => f.endsWith(".js") && !f.startsWith("lang/")).map((f) => join(dir, f));
-const bad = [];
+const bad = names.filter((n, i) => names.indexOf(n) !== i).map((n) => "defined twice: " + n);
 for (const file of [...files("web/js"), ...files("web/web")]) {
   const src = readFileSync(join(root, file), "utf8");
   if (!/import \{[^}]*\bicon\b[^}]*\} from "[^"]*icons\.js"/.test(src)) continue;   // has its own icon()

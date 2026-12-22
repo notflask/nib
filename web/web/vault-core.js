@@ -310,7 +310,7 @@ export function excerpt(body) {
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
     t = t.replace(/^\[![A-Za-z]+\][+-]*/, "").trim();   // a callout marker is not text, its title is
-    if (!t || t.startsWith("```")) continue;
+    if (!t || t.startsWith("```") || /^\[toc\]$/i.test(t)) continue;
     return chars(t).filter((c) => !"`*_".includes(c)).slice(0, 160).join("");
   }
   return "";

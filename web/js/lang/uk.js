@@ -565,7 +565,6 @@ export default {
   "ui.join_characters_like_when_the_font_suppo_nx8fwb": "З’єднувати символи на кшталт -> => !=, якщо шрифт це підтримує.",
   "ui.body_text_of_the_rendered_note_g92pcd": "Основний текст відображеної нотатки.",
   "ui.heading_font_xzfwwu": "Шрифт заголовків",
-  "ui.display_1x2wncv": "Заголовковий",
   "ui.line_numbers_1yv1g2j": "Номери рядків",
   "ui.relative_counts_the_distance_from_the_cu_1dbvyv2": "Відносні рахують відстань від рядка з курсором.",
   "ui.off_376dgq": "Вимк.",

@@ -565,7 +565,6 @@ export default {
   "ui.join_characters_like_when_the_font_suppo_nx8fwb": "Объединять символы вроде -> => !=, если шрифт это поддерживает.",
   "ui.body_text_of_the_rendered_note_g92pcd": "Основной текст заметки в просмотре.",
   "ui.heading_font_xzfwwu": "Шрифт заголовков",
-  "ui.display_1x2wncv": "Заголовочный",
   "ui.line_numbers_1yv1g2j": "Номера строк",
   "ui.relative_counts_the_distance_from_the_cu_1dbvyv2": "Относительные считают расстояние от строки с курсором.",
   "ui.off_376dgq": "Выкл.",
