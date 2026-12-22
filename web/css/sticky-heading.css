@@ -11,8 +11,8 @@
 .sh-bar[hidden], .sh-slot[hidden] { display: none; }
 .sh-mark, .sh-sep { display: flex; flex: none; color: var(--ink-faint); }
 .sh-mark { color: var(--accent); margin-right: 2px; }
-.sh-bar button { min-width: 0; flex: 0 1 auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.sh-bar button:last-child { color: var(--ink); font-weight: var(--fw-medium); flex-shrink: 0; max-width: 60%; }
+.sh-bar button { min-width: 0; flex: 0 6 auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.sh-bar button:last-child { color: var(--ink); font-weight: var(--fw-medium); flex-shrink: 1; }
 .sh-bar button:hover { background: var(--hover); color: var(--ink); }
 .sh-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 [data-motion="off"] .sh-bar { animation: none; }

@@ -3532,7 +3532,7 @@ async function boot() {
   }
   season = initSeason({ flags, settings, isOnboarded: () => onboarding.isOnboarded(), isOnboardingOpen: () => onboarding.isOpen() });
 
-  if (flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
+  if (!(typeof __WEB__ !== "undefined" && __WEB__) && flags.selftest) selftest().catch((e) => invoke("log", { msg: "selftest crashed: " + e?.message + " " + (e?.stack || e) }));
 
   initWindowControls();
   if (!flags.selftest) startConfigSync(settings, () => ext.applyExtConfig());
