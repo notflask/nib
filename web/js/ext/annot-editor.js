@@ -44,6 +44,27 @@ export const marks = StateField.define({
     }).range(m.at.from, m.at.to)), true)),
 });
 
+// The second pane's read-only editor: the same look, no behaviour. Added to its state only when there is something.
+const setPeer = StateEffect.define();
+const peerField = StateField.define({
+  create: () => Decoration.none,
+  update(deco, tr) {
+    for (const e of tr.effects) if (e.is(setPeer)) return e.value;
+    return deco.map(tr.changes);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+const drawn = new WeakMap();   // state field value -> what it shows
+export function paintPeerEditor(view, list) {
+  const shown = list.filter((a) => a.at && !a.resolved);
+  const sig = JSON.stringify(shown.map((a) => [a.id, a.color, a.at.from, a.at.to]));
+  const have = view.state.field(peerField, false);
+  if (have ? drawn.get(have) === sig : !shown.length) return;
+  const deco = Decoration.set(shown.map((a) => Decoration.mark({ class: `cm-annot annot-c${a.color}` }).range(a.at.from, a.at.to)), true);
+  drawn.set(deco, sig);
+  view.dispatch({ effects: [...(have ? [] : [StateEffect.appendConfig.of(peerField)]), setPeer.of(deco)] });
+}
+
 /** Undo of an edit inside or over a passage also restores exactly where the passage was. */
 const undoRanges = invertedEffects.of((tr) => {
   const list = tr.startState.field(marks, false);

@@ -4,12 +4,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { EditorView } from "@codemirror/view";
 import { toast } from "../toast.js";
+import { icon } from "../icons.js";
 import { isMac } from "../platform.js";
 import {
   AMBER, COLORS, MAX_TEXT, annotate, findIn, forNote, makeAnchor, newId, notePath, orphansFor, plainMap, sourceRange, squash, stack, stamp, trimRange, view as clean,
 } from "./annot-core.js";
-import { editorExtension, marks, setMarks } from "./annot-editor.js";
-import { PALETTE_ORDER, TEXT, authorName, bubble, button, card, dots, el } from "./annot-ui.js";
+import { editorExtension, marks, paintPeerEditor, setMarks } from "./annot-editor.js";
+import { PALETTE_ORDER, TEXT, authorName, bubble, button, card, dots, el, iconText } from "./annot-ui.js";
 
 const POLL_MS = 2000;
 const ADOPT_AFTER = 5 * 60 * 1000;   // a rename made on another device has had time to arrive
@@ -37,6 +38,9 @@ export function createController(api) {
   const meta = () => api.note.meta();
   const path = () => notePath(meta());
   const body = () => api.note.body();
+  // the tab strip's second pane shows another note: its passages are painted there, never edited
+  const peerBox = () => pane()?.querySelector(":scope > .peer:not([hidden])") || null;
+  const scroller = () => pane()?.querySelector(":scope > .scroller") || null;
   const mainView = () => [...views].find((w) => w.view.dom.isConnected)?.view;
   const pane = () => mainView()?.dom.closest(".pane") || null;
   const mode = () => pane()?.querySelector(".column")?.dataset.mode || "source";
@@ -256,7 +260,7 @@ export function createController(api) {
   }
   const railRoom = () => {
     const p = pane();
-    return !!p && api.config().margin && !phone() && p.clientWidth >= (mode() === "split" ? RAIL_MIN_SPLIT : RAIL_MIN);
+    return !!p && api.config().margin && !phone() && (scroller()?.clientWidth || 0) >= (mode() === "split" ? RAIL_MIN_SPLIT : RAIL_MIN);
   };
   function open(id) {
     ui.active = id;
@@ -325,7 +329,7 @@ export function createController(api) {
     }
     return out;
   }
-  const previews = () => [...document.querySelectorAll("article.preview")].filter((h) => h.getClientRects().length);
+  const previews = () => [...(scroller()?.querySelectorAll("article.preview") || [])].filter((h) => h.getClientRects().length);
   function previewSelection() {
     const sel = getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -395,32 +399,54 @@ export function createController(api) {
       view.dispatch({ effects: setMarks.of(value) });
     }
   }
+  /** Where the passages of `all` are shown inside a rendered preview of the text `src`. */
+  function rangesIn(host, src, all, plain) {
+    const shown = shownText(host), out = [];
+    for (const a of all) {
+      if (!a.at || (a.resolved && ui.active !== a.id)) continue;
+      let i = 0;
+      while (i < plain.map.length && plain.map[i] < a.at.from) i++;
+      let j = i;
+      while (j < plain.map.length && plain.map[j] < a.at.to) j++;
+      const needle = plain.text.slice(i, j);
+      const k = findIn(shown.text, needle, plain.text.slice(Math.max(0, i - 24), i), plain.text.slice(j, j + 24), i);
+      if (k < 0) continue;
+      const range = document.createRange();
+      const [n0, o0] = shown.at[k], [n1, o1] = shown.at[k + needle.length - 1];
+      range.setStart(n0, o0);
+      range.setEnd(n1, o1 + 1);
+      out.push([a, range]);
+    }
+    return out;
+  }
+  /** What the second pane shows, with the annotations of that note. */
+  function peer() {
+    const box = peerBox();
+    if (!box) return null;
+    const note = api.note.list().find((n) => n.id === Number(box.dataset.noteId));
+    const view = box.querySelector(".editor-host:not([hidden]) .cm-editor");
+    const preview = box.querySelector("article.preview");
+    const editor = view && EditorView.findFromDOM(view);
+    const text = box.noteText ?? editor?.state.doc.toString() ?? "";
+    return { editor, preview: preview?.getClientRects().length ? preview : null, text,
+      all: (src) => (note ? forNote(items.values(), notePath(note), src) : []) };
+  }
   function paintPreview(all) {
     previewRanges.clear();
+    const other = peer();
+    if (other?.editor) paintPeerEditor(other.editor, other.all(other.editor.state.doc.toString()));
     if (!window.CSS?.highlights) return;      // older WebKit: highlights show in the editor only
     const groups = new Map();
-    const src = body(), plain = plainMap(src);
-    for (const host of previews()) {
-      const shown = shownText(host);
-      for (const a of all) {
-        if (!a.at || (a.resolved && ui.active !== a.id)) continue;
-        let i = 0;
-        while (i < plain.map.length && plain.map[i] < a.at.from) i++;
-        let j = i;
-        while (j < plain.map.length && plain.map[j] < a.at.to) j++;
-        const needle = plain.text.slice(i, j);
-        const k = findIn(shown.text, needle, plain.text.slice(Math.max(0, i - 24), i), plain.text.slice(j, j + 24), i);
-        if (k < 0) continue;
-        const range = document.createRange();
-        const [n0, o0] = shown.at[k], [n1, o1] = shown.at[k + needle.length - 1];
-        range.setStart(n0, o0);
-        range.setEnd(n1, o1 + 1);
+    const add = (name, range) => { if (!groups.has(name)) groups.set(name, []); groups.get(name).push(range); };
+    const hosts = previews();
+    if (hosts.length) {
+      const src = body(), plain = plainMap(src);
+      for (const host of hosts) for (const [a, range] of rangesIn(host, src, all, plain)) {
         previewRanges.set(a.id, range);
-        const name = ui.active === a.id ? "nib-annot-active" : `nib-annot-${a.color}`;
-        if (!groups.has(name)) groups.set(name, []);
-        groups.get(name).push(range);
+        add(ui.active === a.id ? "nib-annot-active" : `nib-annot-${a.color}`, range);
       }
     }
+    if (other?.preview) for (const [a, range] of rangesIn(other.preview, other.text, other.all(other.text), plainMap(other.text))) add(`nib-annot-${a.color}`, range);
     for (const name of highlightNames()) {
       if (groups.has(name)) CSS.highlights.set(name, new Highlight(...groups.get(name))); else CSS.highlights.delete(name);
     }
@@ -456,8 +482,8 @@ export function createController(api) {
       rail.tabIndex = -1;
       rail.addEventListener("wheel", (e) => {
         const view = mainView();
-        const scroller = mode() === "split" ? view?.scrollDOM.closest(".editor-host") : p.querySelector(".scroller");
-        if (scroller) scroller.scrollTop += e.deltaY;
+        const target_ = mode() === "split" ? view?.scrollDOM.closest(".editor-host") : scroller();
+        if (target_) target_.scrollTop += e.deltaY;
       }, { passive: true });
       p.append(rail);
       railSig = "";
@@ -468,7 +494,7 @@ export function createController(api) {
       cards = new Map(shown.map((a) => [a.id, card(controller, a, { full: ui.active === a.id })]));
       const nodes = [...cards.values()];
       if (gone.length) {
-        const chip = button("annot-btn annot-gone", `${TEXT.detached} · ${gone.length}`, null, () => toggleOverview(true));
+        const chip = button("annot-btn annot-gone", `${TEXT.detached} · ${gone.length}`, "link", () => toggleOverview(true));
         nodes.unshift(chip);
       }
       refill(rail, ...nodes);
@@ -477,8 +503,11 @@ export function createController(api) {
   }
   function place(shown = list().filter((a) => cards.has(a.id))) {
     if (!rail) return;
-    const scroller = pane()?.querySelector(".scroller");
-    if (scroller) rail.style.top = `${scroller.offsetTop}px`;
+    const beside = scroller();
+    if (beside) {
+      rail.style.top = `${beside.offsetTop}px`;
+      rail.style.right = `${Math.max(0, rail.parentElement.clientWidth - beside.offsetLeft - beside.offsetWidth)}px`;
+    }
     const top = rail.getBoundingClientRect().top;
     const want = [];
     for (const a of shown) {
@@ -533,7 +562,10 @@ export function createController(api) {
   function drawOverview() {
     const p = pane();
     // where there is room, the text moves aside for the list
-    p?.classList.toggle("annot-has-overview", ui.overview && !phone() && p.clientWidth >= (mode() === "split" ? RAIL_MIN_SPLIT : RAIL_MIN));
+    const sc = scroller();
+    // (with the focused note on the left the list simply lies over the other pane)
+    const under = !!sc && sc.offsetLeft + sc.offsetWidth >= p.clientWidth - 2;
+    p?.classList.toggle("annot-has-overview", ui.overview && under && !phone() && sc.clientWidth >= (mode() === "split" ? RAIL_MIN_SPLIT : RAIL_MIN));
     if (!ui.overview || !p) { panel?.remove(); panel = null; return; }
     if (!panel || panel.parentElement !== p) {
       panel?.remove();
@@ -547,13 +579,15 @@ export function createController(api) {
     if (panel.dataset.sig === sig) return;
     panel.dataset.sig = sig;
     const top = el("header", "annot-ov-head");
-    top.append(el("h2", "", TEXT.annotations), el("span", "annot-count", String(shown.length + away.length)), el("span", "annot-space"),
+    const badge = el("span", "annot-head-icon");
+    badge.innerHTML = icon("comment", 18);
+    top.append(badge, el("h2", "", TEXT.annotations), el("span", "annot-count", String(shown.length + away.length)), el("span", "annot-space"),
       button("annot-icon", TEXT.previous, "chevronUp", () => step(-1)), button("annot-icon", TEXT.next, "chevronDown", () => step(1)),
       button("annot-icon", TEXT.close, "close", () => toggleOverview(false)));
     const seg = el("div", "annot-seg");
     seg.setAttribute("role", "group");
-    for (const [value, label] of [["open", TEXT.open], ["resolved", TEXT.resolved], ["all", TEXT.all]]) {
-      const b = button("", label, null, () => { ui.filter = value; redraw(); });
+    for (const [value, label, glyph] of [["open", TEXT.open, "comment"], ["resolved", TEXT.resolved, "check"], ["all", TEXT.all, "notes"]]) {
+      const b = button("annot-tab", label, glyph, () => { ui.filter = value; redraw(); });
       b.setAttribute("aria-pressed", String(ui.filter === value));
       seg.append(b);
     }
@@ -569,16 +603,26 @@ export function createController(api) {
       return box;
     };
     rows.append(...shown.map(row));
-    for (const a of away) { const box = row(a); box.prepend(el("div", "annot-from", a.note)); rows.append(box); }
-    if (!rows.childElementCount) rows.append(el("p", "annot-empty", all.length ? TEXT.noMatch : TEXT.empty));
+    for (const a of away) { const box = row(a); box.prepend(iconText(el("div", "annot-from"), "notebook", a.note, 12)); rows.append(box); }
+    if (!rows.childElementCount) rows.append(iconText(el("p", "annot-empty"), "comment", all.length ? TEXT.noMatch : TEXT.empty, 24));
     const scrolled = panel.querySelector(".annot-list")?.scrollTop || 0;
     refill(panel, top, filters, rows);
     rows.scrollTop = scrolled;
   }
 
+  let watched = null;
+  const peerWatch = window.MutationObserver ? new MutationObserver(() => schedule()) : null;
+  function watchPeer() {
+    const box = pane()?.querySelector(":scope > .peer");
+    if (!box || box === watched || !peerWatch) return;
+    watched = box;
+    peerWatch.observe(box, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-note-id"] });
+    if (observer && scroller()) observer.observe(scroller());
+  }
   function redraw() {
     if (dead) return;
     cache = null;
+    watchPeer();
     pushMarks();
     const all = list();
     paintPreview(all);
@@ -596,9 +640,9 @@ export function createController(api) {
 
   // ── export ─────────────────────────────────────────────
   /** A note's text with its annotations written in. Only ever called for an export the user asked for. */
-  function exportText(note, flags) {
+  function exportText(note, flags, tags) {
     const all = forNote(items.values(), notePath(note), note.body);
-    return annotate(note.body, all, { ...flags, label: authorName });
+    return annotate(note.body, all, { ...flags, tags, label: authorName });
   }
 
   // ── events ─────────────────────────────────────────────
@@ -686,6 +730,9 @@ export function createController(api) {
       clearTimeout(selTimer);
       cancelAnimationFrame(frame);
       observer?.disconnect();
+      peerWatch?.disconnect();
+      const other = peer()?.editor;
+      if (other) paintPeerEditor(other, []);
       listeners.splice(0).forEach((off) => off());
       pill?.remove(); pop?.remove(); panel?.remove(); rail?.remove();
       pane()?.classList.remove("annot-has-rail", "annot-has-overview");
@@ -695,24 +742,15 @@ export function createController(api) {
   return controller;
 }
 
-/** Highlighted passages as a standalone page. Raw HTML is shown as text; only the highlight tags are kept. */
-export async function htmlPage(title, markdown) {
-  const { Marked } = await import("marked");
+/**
+ * A note as a standalone page, rendered like every other HTML export (md-html.js). `markdown` carries the passages
+ * between \u0002 and \u0003: they get their own look, so they are not mistaken for ==highlighted== words.
+ */
+export async function htmlPage(title, markdown, image) {
+  const { exportBody } = await import("../md-html.js");
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const marked = new Marked({
-    gfm: true,
-    renderer: {
-      html: ({ text }) => (/^<\/?mark>$/.test(text.trim()) ? text : esc(text)),
-      link({ href, tokens }) { return `<a href="${esc(/^(https?:|mailto:|#)/i.test(href) ? href : "#")}">${this.parser.parseInline(tokens)}</a>`; },
-      image: ({ href, text }) => (/^data:image\//.test(href) ? `<img src="${esc(href)}" alt="${esc(text)}">` : esc(text)),
-    },
-  });
-  const notes = [];
-  let src = markdown.replace(/^\[\^nib-c(\d+)\]: (.*)$/gm, (_, n, text) => { notes[n - 1] = text; return ""; });
-  src = src.replace(/\[\^nib-c(\d+)\]/g, "\u0001$1\u0001").replace(/[ \t]+\^[A-Za-z0-9-]+[ \t]*$/gm, "");
-  let out = marked.parse(src).replace(/\u0001(\d+)\u0001/g, '<sup id="r$1"><a href="#c$1">$1</a></sup>');
-  if (notes.length) out += `<hr><ol class="notes">${notes.map((t, i) => `<li id="c${i + 1}">${marked.parseInline(t || "")} <a href="#r${i + 1}">↩</a></li>`).join("")}</ol>`;
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}mark{background:#ffe58a}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}.notes{font-size:14px;color:#555}</style><h1>${esc(title)}</h1>${out}`;
+  const out = exportBody(markdown, image).replace(/\u0002/g, '<span class="nib-annot">').replace(/\u0003/g, "</span>");
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>body{max-width:45rem;margin:4rem auto;padding:0 6%;font:17px/1.65 system-ui;color:#242424;background:white;overflow-wrap:anywhere}img{max-width:100%}pre{overflow:auto;background:#eee;padding:1em}blockquote{border-left:3px solid #ccc;padding-left:1em}.nib-annot{background:#fdebc8;border-bottom:2px solid #d98c00}</style><h1>${esc(title)}</h1>${out}`;
 }
 
 let live = null;
@@ -732,17 +770,19 @@ export function activate(api) {
   api.registerCommand({
     id: "export-html", title: TEXT.exportHtml, icon: "folder", when: () => !!api.note.meta(), run: async () => {
       const m = api.note.meta();
-      let text = c.exportText({ title: m.title, folder: m.folder, body: api.note.body() }, { highlights: true, comments: true });
-      for (const [all, name] of [...text.matchAll(/\]\((?:\.\.\/)*\.attachments\/([0-9a-f]{64}\.(?:png|jpg|gif|webp|svg))\)/g)].map((x) => [x[0], x[1]])) {
+      const src = api.note.body().replace(/[\u0002\u0003]/g, "");
+      const text = c.exportText({ title: m.title, folder: m.folder, body: src }, { highlights: true, comments: true }, ["\u0002", "\u0003"]);
+      const pictures = new Map();
+      for (const [, name] of text.matchAll(/\.attachments\/([0-9a-f]{64}\.(?:png|jpg|gif|webp|svg))/g)) {
         try {
           const bytes = new Uint8Array(await invoke("read_image", { name }));
           let bin = "";
           for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
           const ext = name.split(".").pop();
-          text = text.replace(all, `](data:image/${ext === "jpg" ? "jpeg" : ext === "svg" ? "svg+xml" : ext};base64,${btoa(bin)})`);
-        } catch { /* a missing picture stays as its description */ }
+          pictures.set(name, `data:image/${ext === "jpg" ? "jpeg" : ext === "svg" ? "svg+xml" : ext};base64,${btoa(bin)}`);
+        } catch { /* a missing picture is left out */ }
       }
-      const where = await invoke("annot_save_html", { name: m.title + ".html", html: await htmlPage(m.title, text) });
+      const where = await invoke("annot_save_html", { name: m.title + ".html", html: await htmlPage(m.title, text, (name) => pictures.get(name) || "") });
       if (where) api.toast(TEXT.exportSaved(where));
     },
   });

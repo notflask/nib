@@ -151,6 +151,9 @@ export function createTabs({ pane, host, actions }) {
     peerMeta.hidden = !cfg.showMeta;
     peerMeta.innerHTML = note ? host.meta(note) : "";
     peerBox.setAttribute("aria-label", TEXT.second(title(tab)));
+    // for extensions that decorate the other note (annotations)
+    peerBox.dataset.noteId = String(tab.id);
+    peerBox.noteText = text;
     const key = JSON.stringify([tab.id, mode, cfg.lineNumbers, cfg.wordWrap, cfg.tabSize, text]);
     if (key === shown) return;
     const last = shown && JSON.parse(shown), same = last && last[0] === tab.id;

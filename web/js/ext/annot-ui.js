@@ -42,10 +42,17 @@ export function el(tag, cls = "", text = "") {
   if (text) node.textContent = text;
   return node;
 }
+export function iconText(node, glyph, text, size = 14) {
+  node.innerHTML = icon(glyph, size);
+  node.append(el("span", "", text));
+  return node;
+}
 export function button(cls, label, glyph, run) {
   const b = el("button", cls);
   b.type = "button";
-  if (glyph) { b.innerHTML = icon(glyph, 16); b.setAttribute("aria-label", label); b.title = label; }
+  // text buttons carry their icon beside the words; the small round ones show the icon alone
+  if (/annot-btn|annot-tab/.test(cls)) iconText(b, glyph, label);
+  else if (glyph) { b.innerHTML = icon(glyph, 16); b.setAttribute("aria-label", label); b.title = label; }
   else b.textContent = label;
   // keep the text selection (editor or preview) while the button is pressed
   b.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -129,7 +136,7 @@ export function card(c, a, { full = false, quote = false } = {}) {
   if (a.draft) {
     const key = "draft:comment";
     const t = field(c, key, { placeholder: TEXT.add, submit: (v) => c.saveDraft(v), cancel: () => c.cancelDraft() });
-    box.append(head(c, a, a, []), t, actions(button("annot-btn", TEXT.cancel, null, () => c.cancelDraft()), button("annot-btn primary", TEXT.save, null, () => c.saveDraft(t.value))));
+    box.append(head(c, a, a, []), t, actions(button("annot-btn", TEXT.cancel, "close", () => c.cancelDraft()), button("annot-btn primary", TEXT.save, "check", () => c.saveDraft(t.value))));
     return box;
   }
 
@@ -146,7 +153,9 @@ export function card(c, a, { full = false, quote = false } = {}) {
   if (c.ui.palette === a.id) box.append(dots(a.color, (n) => c.setColor(a.id, n)));
   if (!a.at) {
     const d = el("div", "annot-detached");
-    d.append(el("span", "annot-badge", TEXT.detached), el("span", "annot-hint", TEXT.detachedHint), button("annot-btn", TEXT.attach, null, () => c.reattach(a.id)));
+    const badge = iconText(el("span", "annot-badge"), "link", TEXT.detached, 12);
+    badge.title = TEXT.detachedHint;
+    d.append(badge, button("annot-btn", TEXT.attach, "link", () => c.reattach(a.id)));
     box.append(d);
   }
   if (quote || !a.at) box.append(el("blockquote", "annot-quote", a.at ? a.quote : a.orig));
@@ -156,8 +165,8 @@ export function card(c, a, { full = false, quote = false } = {}) {
     const t = field(c, key, { value, placeholder: TEXT.add, submit: (v) => c.saveEdit(a.id, rid, v), cancel: () => c.cancelEdit() });
     const wrap = el("div", "annot-editing");
     wrap.append(t);
-    if (c.ui.editing.base !== value) wrap.append(el("div", "annot-hint", TEXT.changedElsewhere + ": " + value));
-    wrap.append(actions(button("annot-btn", TEXT.cancel, null, () => c.cancelEdit()), button("annot-btn primary", TEXT.save, null, () => c.saveEdit(a.id, rid, t.value))));
+    if (c.ui.editing.base !== value) wrap.append(iconText(el("div", "annot-hint"), "info", TEXT.changedElsewhere + ": " + value, 12));
+    wrap.append(actions(button("annot-btn", TEXT.cancel, "close", () => c.cancelEdit()), button("annot-btn primary", TEXT.save, "check", () => c.saveEdit(a.id, rid, t.value))));
     return wrap;
   };
   const editing = c.ui.editing?.id === a.id ? c.ui.editing.reply : undefined;

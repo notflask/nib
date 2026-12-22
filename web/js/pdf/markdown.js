@@ -83,7 +83,8 @@ function words(s) {
 
 const ATTACHMENT = /^(?:\.\.\/)*\.attachments\/([a-f0-9]{64}\.(?:png|jpg|gif|webp|svg))$/;
 const SIZE = /^(?:w:(\d{1,5}%?)(?:\s+h:\d{1,5})?|h:\d{1,5})$/;
-const HL = { "<mark>": "#highlight[", "<sub>": "#sub[", "<sup>": "#super[", "<kbd>": "#box(stroke: 0.5pt + nib-line, inset: (x: 2pt), outset: (y: 2pt), radius: 2pt)[" };
+// <nib-annot> marks an annotated passage in an export that asked for them: underlined, unlike ==highlighted== words
+const HL = { "<nib-annot>": "#underline(stroke: 1.6pt + rgb(\"#d98c00\"), offset: 2.5pt, evade: false)[", "<mark>": "#highlight[", "<sub>": "#sub[", "<sup>": "#super[", "<kbd>": "#box(stroke: 0.5pt + nib-line, inset: (x: 2pt), outset: (y: 2pt), radius: 2pt)[" };
 
 const textOf = (tokens) => (tokens || []).map((t) => (t.tokens ? textOf(t.tokens) : t.label || (t.type === "math" ? t.raw : t.text || ""))).join("");
 

@@ -308,7 +308,7 @@ function whole(line, a, b) {
  * `list` comes from forNote(); `label(a)` names the author. Highlights become <mark>, comments numbered footnotes.
  * The note's own text is what every other export gets: annotations are never in it.
  */
-export function annotate(body, list, { highlights = false, comments = false, label = (a) => a.author } = {}) {
+export function annotate(body, list, { highlights = false, comments = false, tags = ["<nib-annot>", "</nib-annot>"], label = (a) => a.author } = {}) {
   const lines = body.split("\n");
   const starts = [];
   for (let i = 0, at = 0; i < lines.length; i++) { starts.push(at); at += lines[i].length + 1; }
@@ -352,7 +352,7 @@ export function annotate(body, list, { highlights = false, comments = false, lab
       const prev = spans[spans.length - 1];
       if (prev && a <= prev[1]) prev[1] = Math.max(prev[1], b); else spans.push([a, b]);
     }
-    const inserts = [...spans.flatMap(([a, b]) => [[a, "<mark>", 2], [b, "</mark>", 0]]), ...refs[i].map(([at, s]) => [at, s, 1])]
+    const inserts = [...spans.flatMap(([a, b]) => [[a, tags[0], 2], [b, tags[1], 0]]), ...refs[i].map(([at, s]) => [at, s, 1])]
       .sort((p, q) => q[0] - p[0] || q[2] - p[2]);
     for (const [at, s] of inserts) line = line.slice(0, at) + s + line.slice(at);
     return after[i].length ? line + "\n\n" + after[i].join(" ") : line;

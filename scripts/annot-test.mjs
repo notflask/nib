@@ -137,9 +137,9 @@ await test("export text", () => {
   const all = [list("bold", { comment: "**not bold** <script>x</script>\n$1$" }), list("one\n- item", {}), list("code", { comment: "in code" })];
   assert.equal(core.annotate(body, all, {}), body, "nothing without a choice");
   const hi = core.annotate(body, all, { highlights: true });
-  assert.ok(hi.includes("**<mark>bold</mark> claim**"), hi);
-  assert.ok(hi.includes("- item <mark>one</mark>\n- <mark>item</mark> two"), hi);
-  assert.ok(!hi.includes("<mark>code"), "code blocks are left alone");
+  assert.ok(hi.includes("**<nib-annot>bold</nib-annot> claim**"), hi);
+  assert.ok(hi.includes("- item <nib-annot>one</nib-annot>\n- <nib-annot>item</nib-annot> two"), hi);
+  assert.ok(!hi.includes("<nib-annot>code"), "code blocks are left alone");
   const notes = core.annotate(body, all, { comments: true, label: () => "Me" });
   assert.ok(notes.includes("[^nib-c1]: **Me:** \\*\\*not bold\\*\\* \\<script\\>x\\</script\\> \\$1\\$"), notes);
   assert.ok(notes.includes("```\n\n[^nib-c2]"), notes);
@@ -195,3 +195,12 @@ await test("two devices: records sync and merge without conflict copies", async 
 });
 
 console.log(`annot-test: ${passed} passed`);
+
+// sharing and exporting go through these: none of them may know the annotation store
+{
+  const fs = await import("node:fs");
+  const root = new URL("../", import.meta.url);
+  for (const file of ["web/js/share-render.js", "web/js/share-ui.js", "web/js/share-api.js", "web/js/share-view.js", "web/js/md-html.js", "web/web/export.js"]) {
+    assert.ok(!/\bannot(?!\w)|annot_|\/annot|annotation/i.test(fs.readFileSync(new URL(file, root), "utf8")), `${file} must not read annotations`);
+  }
+}
