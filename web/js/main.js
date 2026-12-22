@@ -42,6 +42,8 @@ import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
+import { foldActions, setFoldKey } from "./editor-fold.js";
+import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
@@ -768,6 +770,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   const at = switched && !fragment ? t.scroll : null;
   t.state = null;
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
+  setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -1819,6 +1822,8 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...foldActions(() => editor.view),
+  ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
@@ -1980,7 +1985,7 @@ const ROW_ICON = {
   lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
-  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
+  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
 };
@@ -3228,6 +3233,7 @@ async function boot() {
   initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
+  setBlockHost({ showMenu, toast, noteTitle: () => byId(S.current)?.title });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -3377,6 +3383,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await blockSelftest(check, createEditor, settings.get());
   await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));
