@@ -109,7 +109,7 @@ export function renderResults(box, rows, row, empty) {
   observer.observe(box.lastElementChild);
 }
 
-const fields = ["book", "tag", "status"];
+const fields = ["book", "tag", "status", "modified"];
 export function installSearch(input, state, apply, open) {
   const pop = document.createElement("div");
   pop.id = "search-options";
@@ -187,7 +187,7 @@ export function installSearch(input, state, apply, open) {
     select(0);
   }
   input.addEventListener("focus", () => {
-    values = { book: state.folders.filter(Boolean), tag: [...new Set(state.notes.flatMap(n => n.tags))], status: STATUS_EN };
+    values = { book: state.folders.filter(Boolean), tag: [...new Set(state.notes.flatMap(n => n.tags))], status: STATUS_EN, modified: ["1", "7", "30"] };
     suggest();
   });
   input.addEventListener("blur", close);

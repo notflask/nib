@@ -5,6 +5,7 @@ import { i18nObject, tx, txn, N, locale, setLanguage, onLanguageChange, getLangu
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
 import { agentWriter } from "./agent-writer.js";
+import { suggestions } from "./suggest.js";
 import { platformTest } from "./platform.js";
 import { initWindowControls } from "./wincontrols.js";
 import { startConfigSync } from "./config-sync.js";
@@ -34,11 +35,17 @@ import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, s
 import { openShare, sharesPage, TEXT as SHARE } from "./share-ui.js";
 import { keys as shareKeys } from "./share-api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
-import { createEditor, registerVimCommands } from "./editor.js";
 import { createTabActions } from "./tabs-actions.js";
+import { lazyStyle } from "./lazy-style.js";
+import { createSmart, TEXT as SMART } from "./smart/index.js";
 import { mergeBodies } from "./recover.js";
 import { panes, TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
+import { createEditor } from "./editor.js";
+import { leaderActive, leaderKeydown, registerVimCommands, setVimActions, vimAvailable } from "./vim/index.js";
+import { VIM_ROWS, VIM_ROW_ICONS } from "./vim/settings-rows.js";
+import { mountVimrc } from "./vim/rc-editor.js";
+import { vimSelftest } from "./vim/selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
@@ -82,6 +89,7 @@ const S = {
   notes: [],
   matches: null,
   nav: "all",
+  view: "",       // "home" | "tasks" while that view covers the note
   query: "",
   current: null,
   dirty: false,
@@ -131,6 +139,7 @@ function inNav(n, nav) {
   if (n.trashed) return false;
   if (nav === "all") return true;
   if (nav === "pinned") return n.pinned;
+  if (nav.startsWith("smart:")) return smart.has(nav.slice(6), n.id);
   if (nav.startsWith("nb:")) { const p = nav.slice(3); return n.folder === p || n.folder.startsWith(p + "/"); }
   if (nav.startsWith("st:")) return n.status === Number(nav.slice(3));
   if (nav.startsWith("tag:")) return n.tags.includes(nav.slice(4));
@@ -152,6 +161,15 @@ function visible() {
 const folderLabel = (f) => (f ? f.split("/").join(" / ") : tx("Notes"));
 
 function setState(text) { $("save-state").textContent = tx(text); }  // literals passed here are extracted as translatable
+
+const smart = createSmart({
+  showMenu: (anchor, items) => showMenu(anchor, items),
+  changed: () => { renderNav(); renderList(); },
+  selected: () => S.nav,
+  pick: (key) => pickNav(key),
+  includes: (id) => { const n = byId(id); return !!n && inNav(n, "all"); },
+  readOnly: () => S.readOnly,
+});
 
 // ── Appearance ────────────────────────────────────────────
 const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -334,7 +352,7 @@ function navRow({ key, label, glyph, count, unread, indent = 0, branch = false }
   const toggle = branch ? `<span class="tree-fold" aria-expanded="${!S.fold[key]}">${icon("chevronDown", 14)}</span>` : "";
   const mark = pill || (book && !c.showIcons) ? "" : `<span class="glyph">${glyph}</span>`;
   const name = pill ? `<span class="pill" style="--hue:${tagCss(label)}">${esc(label)}</span>` : esc(label);
-  return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="--depth:${indent}">
+  return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${(S.view || S.nav) === key}" style="--depth:${indent}">
     ${toggle}${mark}<span class="label">${name}</span>${unread ? dot() : ""}${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
 }
 
@@ -390,9 +408,17 @@ function renderNav() {
   $("nav").dataset.density = c.sidebarDensity;
   const live = S.notes.filter(n => inNav(n, "all"));
   const trash = S.notes.filter(n => inNav(n, "trash")).length;
-  let h = navRow({ key: "all", label: tx("All Notes"), glyph: icon("notes"), count: live.length });
+  let h = navRow({ key: "home", label: tx("Home"), glyph: icon("home"), count: "" });
+  h += navRow({ key: "all", label: tx("All Notes"), glyph: icon("notes"), count: live.length });
+  h += navRow({ key: "tasks", label: tx("Tasks"), glyph: icon("tasks"), count: "" });
   if (c.showTemplates) h += navRow({ key: "templates", label: tx("Templates"), glyph: icon("template"), count: "" });
   if (c.showPinned) h += navRow({ key: "pinned", label: tx("Pinned"), glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
+
+  const saved = smart.rows();
+  if (saved.length) {
+    h += `<div class="section sec-head"><span class="sec-name">${SMART.title}</span><span class="sec-tools"><button class="sec-btn" id="add-smart" aria-label="${SMART.create}">${icon("plus", 16)}</button></span></div>`;
+    for (const row of saved) h += navRow(row);
+  }
 
   if (c.showNotebooks) {
     h += secHead("nb", tx("Notebooks"));
@@ -431,6 +457,7 @@ function listTitle() {
   if (n.startsWith("nb:")) return n.split("/").pop().replace(/^nb:/, "");
   if (n.startsWith("st:")) return STATUS_NAMES[Number(n.slice(3))];
   if (n.startsWith("tag:")) return "#" + n.slice(4);
+  if (n.startsWith("smart:")) return smart.name(n.slice(6));
   return { all: tx("All Notes"), pinned: tx("Pinned"), trash: tx("Trash") }[n] ?? tx("Notes");
 }
 
@@ -447,7 +474,7 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${nbIcon(n.folder, 14, n.folder ? "notebook" : "notes")}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
+    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span>${preview || n.trashed ? "" : suggestions.rowMark(n.id)}</div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
@@ -465,6 +492,7 @@ function renderList() {
   $("sort-chip").textContent = `${tx(sorts.find(([key]) => key === c.sortBy)[1])} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
 
   $("list-title").textContent = listTitle();
+  $("smart-save").hidden = !S.query.trim();
   const rows = visible();
   const box = $("rows");
   $("sort-chip").disabled = !!S.matches;
@@ -707,8 +735,12 @@ async function refreshAll() {
   renderNav();
   renderChrome();
   tabs.reconcile();
+  suggestions.sync();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
   calendar?.refresh();
+  home?.refresh();
+  tasks?.refresh();
+  smart.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -759,7 +791,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
   t.key = [o.meta.folder, o.meta.title];
   t.trashed = !!o.meta.trashed;
-  if (push) calendar?.close();
+  if (push) closeViews();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -771,6 +803,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   const at = switched && !fragment ? t.scroll : null;
   t.state = null;
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
+  suggestions.sync();
   setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
@@ -890,6 +923,7 @@ function flush() {
       if (S.current === id) S.base = body;
       setState("Saved");
       touchPending();
+      smart.refresh();
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
@@ -924,11 +958,11 @@ async function showFirstOrEmpty(at = 0) {
   const list = visible();
   const first = list[Math.max(0, Math.min(at, list.length - 1))];
   if (first) await openNote(first.id, { push: false });
-  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); }
+  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); suggestions.sync(); }
 }
 
 async function go(delta) {
-  calendar?.close();
+  closeViews();
   let p = S.hpos + delta;
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
@@ -939,7 +973,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
-  calendar?.close();
+  closeViews();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -1094,7 +1128,7 @@ function syncWindowTitle() {
 async function afterVaultSwitch(p) {
   hover?.reset();
   properties?.reset();
-  calendar?.close();
+  closeViews();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -1214,30 +1248,54 @@ async function showGraph(local = false) {
   }, { local });
 }
 
-// ── Calendar (web/js/calendar, loaded on first use) ───────
-let calendar = null;
+// ── Calendar, start page and tasks (web/js/calendar, home, tasks; loaded on first use) ──
+// Each takes the place of the list and the note; one at a time.
+let calendar = null, home = null, tasks = null;
 const calendarOpen = () => !!calendar?.isOpen();
+const viewOpen = () => calendarOpen() || !!S.view;
+function closeViews() { calendar?.close(); home?.close(); tasks?.close(); }
+const viewHost = () => ({
+  flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+  notes: () => S.notes.filter((n) => inNav(n, "all")), folders: () => S.folders.filter(org.includesFolder), refresh: refreshAll, readOnly: () => S.readOnly,
+  tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+  exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+  openAt: openNoteAt, showMenu, newNote, relTime, noteIcon: (folder) => nbIcon(folder, 16, folder ? "notebook" : "notes"),
+  openCalendar: () => showCalendar(), openTasks: () => showView("tasks"),
+  closed: (name) => {
+    if (name) { if (S.view === name) { S.view = ""; renderNav(); } }
+    else { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); }
+    tabs.render(); editor.view.requestMeasure();
+  },
+});
 async function showCalendar() {
   if (calendarOpen()) { calendar.close(); return; }
   await flush(); // dates typed just now count
   if (!calendar) {
-    const { createCalendar } = await import("./calendar/view.js");
-    calendar ||= createCalendar({
-      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
-      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
-      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
-      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
-      openAt: openNoteAt,
-      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
-    });
+    const [{ createCalendar }] = await Promise.all([import("./calendar/view.js"), lazyStyle("covers")]);
+    calendar ||= createCalendar(viewHost());
   }
+  closeViews();
   closeSettings();
   $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
   await calendar.show();
 }
+async function showView(name) {
+  await flush();
+  await lazyStyle("covers");
+  if (name === "home" && !home) { const { createHome } = await import("./home/view.js"); home ||= createHome(viewHost()); }
+  if (name === "tasks" && !tasks) { const { createTasks } = await import("./tasks/view.js"); tasks ||= createTasks(viewHost()); }
+  const view = name === "home" ? home : tasks;
+  closeSettings();
+  closeVaultSearch();
+  if (view.isOpen()) return;
+  closeViews();
+  S.view = name;
+  renderNav();
+  await view.show();
+}
 /** Show a note and put the caret on a line of it (null: just the note). */
 async function openNoteAt(id, line) {
-  calendar?.close();
+  closeViews();
   await revealNote(id);
   if (S.current !== id) return;
   window.dispatchEvent(new Event("nib-open"));
@@ -1247,8 +1305,8 @@ async function openNoteAt(id, line) {
   editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
   editor.focus();
 }
-// shortcuts that still mean something while the calendar covers the note
-const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
+// shortcuts that still mean something while a view covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "home", "tasks", "graph", "back", "forward"]);
 
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
@@ -1356,7 +1414,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
+  const canEditCur = !!cur && !cur.trashed && !viewOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1364,6 +1422,8 @@ function paletteItems(q, notesOnly = false) {
   const commands = [
     ...telescope.extraCommands(),
     { id: "new", title: tx("New note"), keys: actionKeys("new"), icon: "compose", run: newNote },
+    ...(suggestions.pending() ? [["next", N("Next suggestion"), "arrowDown", "sg-next"], ["accept", N("Accept suggestion"), "check", "sg-accept"], ["reject", N("Reject suggestion"), "close", "sg-reject"], ["acceptAll", N("Accept all suggestions"), "check"], ["rejectAll", N("Reject all suggestions"), "close"]]
+      .map(([what, title, glyph, key]) => ({ id: "sg-" + what, title: tx(title), keys: key ? actionKeys(key) : "", icon: glyph, run: () => suggestions.run(what) })) : []),
     ...archiveCommands(cur, S.folders),
     shareItem(cur) && { ...shareItem(cur), icon: "globe" },
     ...org.commands(openNotebookPicker),
@@ -1378,14 +1438,18 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "home", title: tx("Home"), keys: actionKeys("home"), icon: "home", run: () => showView("home") },
+    { id: "tasks", title: tx("Tasks"), keys: actionKeys("tasks"), icon: "tasks", run: () => showView("tasks") },
     { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
+    { id: "smart-new", title: SMART.create, icon: "filter", run: () => smart.edit(null) },
+    S.query.trim() && { id: "smart-save", title: SMART.save, icon: "filter", run: () => smart.edit(null, S.query) },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
     { id: "extensions", title: ext.TEXT.command, icon: "sparkle", run: () => { PREF.cat = "plugins"; openSettings(); } },
     { id: "wrap", title: settings.get().wordWrap ? tx("Turn word wrap off") : tx("Turn word wrap on"), icon: "wrap", run: () => settings.set({ wordWrap: !settings.get().wordWrap }) },
     { id: "lnum", title: tx("Cycle line numbers"), icon: "listNum", run: () => settings.set({ lineNumbers: { off: "absolute", absolute: "relative", relative: "off" }[settings.get().lineNumbers] }) },
-    ...(typeof __WEB__ !== "undefined" && __WEB__ ? [] : [{ id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) }]),
+    ...(!vimAvailable() ? [] : [{ id: "vim", title: settings.get().vim ? tx("Turn Vim keys off") : tx("Turn Vim keys on"), icon: "code", run: () => settings.set({ vim: !settings.get().vim }) }]),
     { id: "sidebar", title: tx("Toggle sidebar"), keys: actionKeys("sidebar"), icon: "sidebar", run: toggleSidebar },
     { id: "focus", title: tx("Focus on the editor"), keys: actionKeys("focus"), icon: "focusOut", run: toggleFocus },
     { id: "vault", title: tx("Open vault folder…"), icon: "folder", run: pickVault },
@@ -1394,7 +1458,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
+  const contextual = new Set(["sg-next", "sg-accept", "sg-reject", "new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar", "home", "tasks"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1823,10 +1887,17 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...(typeof __WEB__ !== "undefined" && __WEB__ ? [] : [
+    { id: "sg-next", label: N("Next suggestion"), keys: "Mod+Alt+J", run: () => suggestions.run("next") },
+    { id: "sg-accept", label: N("Accept suggestion"), keys: "Mod+Alt+Y", run: () => suggestions.run("accept") },
+    { id: "sg-reject", label: N("Reject suggestion"), keys: "Mod+Alt+Backspace", run: () => suggestions.run("reject") },
+  ]),
   ...foldActions(() => editor.view),
   ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "home", label: N("Home"), keys: "Mod+Shift+H", run: () => showView("home") },
+  { id: "tasks", label: N("Tasks"), keys: "Mod+Alt+T", run: () => showView("tasks") },
   { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
@@ -1918,7 +1989,9 @@ const ROWS = [
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
   { cat: "editor", section: N("Input") },
   { cat: "editor", key: "spellcheck", label: N("Spell check"), type: "switch" },
-  { cat: "editor", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
+  { cat: "editor", when: vimAvailable, key: "vim", label: N("Vim keys"), hint: N("Motions and : commands (:w, :set nu, :set rnu, :set wrap)."), type: "switch" },
+
+  ...VIM_ROWS,
 
   ...EXTRA_ROWS,
 
@@ -1926,7 +1999,7 @@ const ROWS = [
   { cat: "files", label: N("Vault folder"), type: "vault" },
 
   { cat: "hotkeys", section: N("Shortcuts") },
-  { cat: "hotkeys", when: () => !(typeof __WEB__ !== "undefined" && __WEB__), key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
+  { cat: "hotkeys", when: vimAvailable, key: "vimNavigation", label: N("Vim navigation"), hint: N("Use Vim motions outside the editor. Press ? for help."), type: "switch" },
   ...ACTIONS.map((a) => ({ cat: "hotkeys", get label() { return a.label; }, type: "hotkey", id: a.id })),
   { cat: "hotkeys", section: N("Fixed") },
   ...FIXED_KEYS.map(([label, keys]) => ({ cat: "hotkeys", label, type: "keys", keys })),
@@ -1989,6 +2062,7 @@ const ROW_ICON = {
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
+  ...VIM_ROW_ICONS,
 };
 const TYPE_ICON = { hotkey: ["keyboard", 2], keys: ["keyboard", 0], vault: ["folder", 1], reset: ["restore", 3], hkreset: ["restore", 3], text: ["info", 4], dd: ["type", 0], welcome: ["sparkle", 3] };
 const rowGlyph = (r) => {
@@ -2009,6 +2083,7 @@ function rowHtml(r0, cur) {
   if (r.section) return `<div class="s-section">${r.section}</div>`;
   const hint = r.type === "hotkey" && HK.error && HK.recording === r.id ? `<span class="s-hint plg-err">${esc(HK.error)}</span>` : r.type === "vault" ? `<span class="s-hint s-path" id="s-vault-path">${esc(PREF.vault)}</span>` : r.hint ? `<span class="s-hint">${r.hint}</span>` : "";
   if (r.type === "sample") return `<div class="s-block">${controlFor(r, cur)}</div>`;
+  if (r.type === "vimrc") return `<div class="s-block s-vimrc"><div class="s-label">${rowGlyph(r)}<span class="s-text">${esc(r.label)}${hint}</span></div><div data-vimrc></div></div>`;
   if (r.type === "themes") return `<div class="s-block">${controlFor(r, cur)}</div>`;
   const stack = r.sub ? " sub" : "";
   return `<div class="s-row${stack}"><div class="s-label">${r.sub ? "" : rowGlyph(r)}<span class="s-text">${r.label}${hint}</span></div>${controlFor(r, cur)}</div>`;
@@ -2089,6 +2164,8 @@ function renderSettings({ animate = false } = {}) {
   const inPlace = !q && PREF.cat === "plugins" && body.dataset.cat === "plugins" && !animate;
   if (!inPlace) body.innerHTML = html;
   body.dataset.cat = q ? "" : PREF.cat;
+  const rcHost = body.querySelector("[data-vimrc]");
+  if (rcHost && !rcHost.firstChild) mountVimrc(rcHost, { value: cur.vimrc, onChange: (text) => { PREF.sliding = true; settings.set({ vimrc: text }); PREF.sliding = false; } });
   if (!q && PREF.cat === "plugins" && !inPlace) body.dataset.view = "";
   if (!q && PREF.cat === "templates") templates.templateSettings(body, templateContext());
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
@@ -2258,6 +2335,42 @@ function showVimMode(mode) {
   b.hidden = !mode;
   if (mode) { b.dataset.mode = mode; b.textContent = mode.toUpperCase(); }
 }
+
+/** The next note in the list, around the ends (Vim's `:bn`). */
+function cycleNote(delta) {
+  const list = visible(), i = list.findIndex((n) => n.id === S.current);
+  const next = list[(((i + delta) % list.length) + list.length) % list.length];
+  return next && openNote(next.id);
+}
+
+// What Vim commands can do in the app (web/js/vim/actions.js lists the fallbacks for what is not here yet).
+const vimActions = {
+  currentNote: () => S.current,
+  notes: () => S.notes.filter((n) => !n.trashed).map((n) => ({ id: n.id, title: n.title, folder: n.folder })),
+  openNote: (id) => openNote(id), openWiki, openUrl: openSafeUrl, newNote, save: saveNow,
+  search: (query) => openVaultSearch({ query }),
+  stepNote, leaveEditor: () => zoneFocus("list"),
+  focusZone: (dir) => ("hk".includes(dir) ? zoneFocus("list") : zoneFocus("edit")),
+  // tabs and side by side; with a single tab `gt` and `:bn` walk the note list instead
+  nextTab: (n) => (tabs.model.list.length > 1 ? panes.next() : cycleNote(n)),
+  prevTab: (n) => (tabs.model.list.length > 1 ? panes.previous() : cycleNote(-n)),
+  goTab: (n) => { const t = tabs.model.list[n - 1]; return t && tabs.activate(t); },
+  closeTab: () => (tabs.model.list.length > 1 ? panes.close() : zoneFocus("list")),
+  newTab: () => panes.pick(), openInNewTab: (id) => panes.openInNewTab(id), openInSplit: (id) => panes.openToSide(id),
+  splitRight: () => (tabs.model.peer ? null : tabs.model.list.length > 1 ? panes.openToSide() : tabs.pickSide()),
+  focusPane: (dir) => {
+    const { peer, side } = tabs.model;
+    if (peer && !tabs.ui.narrow() && (dir === "next" || dir === (side === "left" ? "l" : "h"))) return tabs.otherPane();
+    return vimActions.focusZone(dir);
+  },
+  commands: () => {
+    const all = new Map(ACTIONS.map((a) => [a.id, tx(a.label)]));
+    for (const c of paletteCommands()) if (!all.has(c.id)) all.set(c.id, c.title);
+    return [...all].map(([id, title]) => ({ id, title }));
+  },
+  run: (id) => (ACTIONS.find((a) => a.id === id) || paletteCommands().find((c) => c.id === id))?.run?.(),
+};
+const paletteCommands = () => paletteItems("", false).filter((c) => c.type === PALETTE_TEXT.typeCommand);
 
 // ── Wiring ────────────────────────────────────────────────
 // Keyboard focus lives on stable containers. Rows can be replaced during a save.
@@ -2500,6 +2613,7 @@ function navigationKey(e) {
   const target = e.target.closest ? e.target : document.activeElement;
   const k = e.key;
 
+  if (leaderActive() && !target.closest(".cm-content")) return leaderKeydown(e);
   const z = $("menu") ? "menu" : P.open ? "picker"
     : settingsOpen() ? (navKeys.zone === "cats" ? "cats" : "prefs")
     : navKeys.zone;
@@ -2537,6 +2651,7 @@ function navigationKey(e) {
     if (z === "edit") { zoneFocus("list"); return true; }
     return false;
   }
+  if ((z === "list" || z === "side") && !prior && leaderKeydown(e)) return true;
   if (k === "?") { navigationDialog(); return true; }
   if (k === "Tab") {
     if (z === "picker") { $("palette-q").focus(); return true; }
@@ -2622,6 +2737,17 @@ function wire() {
   org.wire({ state: S, compare: compareFolders, render: renderNav, pick: pickNav, menu: showMenu, report: setState, refresh: () => syncExternal(true) });
   wireNotebookDrag();
   $("sort-chip").onclick = sortMenu;
+  $("smart-save").innerHTML = icon("filter", 14) + `<span></span>`;
+  const smartLabel = () => { $("smart-save").setAttribute("aria-label", SMART.save); $("smart-save").title = SMART.save; $("smart-save").lastChild.textContent = tx("Save search"); };
+  smartLabel();
+  onLanguageChange(smartLabel);
+  $("smart-save").onclick = () => smart.edit(null, S.query);
+  $("nav").addEventListener("contextmenu", (e) => {
+    const b = e.target.closest("[data-nav^='smart:']");
+    if (!b) return;
+    e.preventDefault();
+    smart.menu(b, b.dataset.nav.slice(6));
+  });
   $("nav").addEventListener("contextmenu", (e) => {
     const b = e.target.closest("[data-nav^='nb:']");
     if (!b) return;
@@ -2648,6 +2774,7 @@ function wire() {
     const add = e.target.closest("#add-nb");
     if (add) return showMenu(add, createItems(add, S.nav.startsWith("nb:") ? S.nav.slice(3) : null));
     if (e.target.closest("#add-tag")) return tagMenu("add-tag");
+    if (e.target.closest("#add-smart")) return smart.edit(null, S.query);
     if (e.target.closest(".tree-fold")) {
       const key = e.target.closest("[data-nav]").dataset.nav;
       S.fold[key] = !S.fold[key];
@@ -2667,6 +2794,7 @@ function wire() {
     const b = e.target.closest("[data-nav]");
     if (!b) return;
     if (b.dataset.nav === "templates") { openTemplates({ fresh: true }); return; }
+    if (b.dataset.nav === "home" || b.dataset.nav === "tasks") { showView(b.dataset.nav); return; }
     pickNav(b.dataset.nav);
   });
   $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (!b) return;
@@ -2835,7 +2963,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
-    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+    if (viewOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the views have their own keys
       const combo = comboOf(e);
       const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
       if (!act || !OVER_CALENDAR.has(act.id)) return;
@@ -3296,7 +3424,8 @@ async function boot() {
     pv.addEventListener("scroll", sync(pv, ed, pvToEd), { passive: true });
   }
   initImages(editor.view, () => byId(S.current), showMenu, () => { if (S.mode === "preview") previewNow(); });
-  registerVimCommands({ get: settings.get, set: settings.set, save: flush });
+  setVimActions(vimActions);
+  registerVimCommands({ get: settings.get, set: settings.set, save: flush, subscribe: settings.subscribe });
   settings.subscribe((cur, changed) => {
     settings.applyCss(cur);
     if (Object.keys(changed).some(k => k in appearanceDefaults)) {
@@ -3325,6 +3454,12 @@ async function boot() {
   });
   // every editor showing a note: the edited one and, side by side, the other pane
   agentWriter.init({ options: settings.get, views: () => [S.current != null && { editor, noteId: S.current }, tabs.ui.peerEditor()].filter(Boolean), onRows: () => renderList() });
+  // suggestions only in the edited pane, never in the read-only one
+  suggestions.init({
+    options: settings.get, views: () => (S.current != null && !byId(S.current)?.trashed ? [{ editor, noteId: S.current }] : []),
+    onRows: () => renderList(), saved: async () => { await flush(); return !S.dirty; },
+    preview: () => S.mode === "preview", show: () => setMode("source"), readOnly: () => S.readOnly,
+  });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -3346,6 +3481,7 @@ async function boot() {
     if (pick) await openNote(pick.id); else showEmpty(true);
   } else await openTabs(await api.vaultPath().catch(() => ""));
   if (flags.nav) await pickNav(flags.nav);
+  else if (settings.get().startView === "home" && !flags.selftest && flags.select == null) await showView("home");
   await listenLinks(openSafeUrl);
   if (flags.palette) {
     if (flags.palette === "tags") openTagPicker();
@@ -3893,6 +4029,7 @@ async function selftest() {
   check(":set rnu", settings.get().lineNumbers === "relative");
   editor.ex("set nowrap");
   check(":set nowrap", settings.get().wordWrap === false);
+  await vimSelftest({ check, sleep, editor });
   settings.reset();
   await sleep(200);
   editor.focus();
@@ -4182,8 +4319,10 @@ async function selftest() {
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
   await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
+  await (await import("./home/selftest.js")).homeSelftest({ check, sleep, api, showView, smart, pickNav, openNote, refreshAll, S, visible });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
+  await (await import("./suggest-selftest.js")).suggestSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await conflictsTest(check, api);

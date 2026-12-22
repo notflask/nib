@@ -3,6 +3,7 @@ import { appearanceRows, appearanceDefaults } from "./appearance.js";
 // UI lives in settings-panel (main.js); Vim `:set` commands write here too.
 import { THEMES } from "./themes.js";
 import { N } from "./i18n.js";
+import { vimAvailable } from "./vim/available.js";
 
 const SYSTEM = '-apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -61,6 +62,9 @@ export const DEFAULTS = Object.freeze({
   wordWrap: true,
   vim: false,
   vimNavigation: false,
+  vimStatus: true,         // status line while Vim keys are on
+  vimLeap: false,          // s + two characters jumps (g s always does)
+  vimrc: "",               // the user's .vimrc, parsed as data (web/js/vim/vimrc.js)
   cursorMotion: "calm",    // calm (glide) | elastic | trail | off
   cursorSpeed: "normal",   // slow | normal | fast
   modeColors: true,        // each Vim mode has its own cursor colour
@@ -95,6 +99,9 @@ export const DEFAULTS = Object.freeze({
   calendarDaily: false,    // ...or the daily note of the day instead
   calendarCreated: false,  // show notes on the day they were created
   calendarWeekNumbers: false,
+  startView: "tabs",       // what opens at start: "tabs" (the last tabs) | "home"
+  homeOrder: [],           // start page sections in the user's order
+  homeHidden: [],          // ...and the ones switched off
 });
 
 export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
@@ -129,8 +136,11 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("wordWrap", (v) => typeof v === "boolean");
   pick("vimNavigation", (v) => typeof v === "boolean");
   pick("vim", (v) => typeof v === "boolean");
-  // The browser version has no Vim: touch screens have no Esc key, and a synced desktop setting must not trap the editor.
-  if (typeof __WEB__ !== "undefined" && __WEB__) { o.vim = false; o.vimNavigation = false; }
+  pick("vimStatus", (v) => typeof v === "boolean");
+  pick("vimLeap", (v) => typeof v === "boolean");
+  pick("vimrc", (v) => typeof v === "string" && v.length <= 20000);
+  // Without a hardware keyboard there is no Esc key, and a synced desktop setting must not trap the editor.
+  if (!vimAvailable()) { o.vim = false; o.vimNavigation = false; }
   pick("cursorMotion", (v) => ["calm", "elastic", "trail", "off"].includes(v));
   pick("cursorSpeed", (v) => ["slow", "normal", "fast"].includes(v));
   for (const k of ["modeColors", "landingFlash", "glidingText"]) pick(k, (v) => typeof v === "boolean");
@@ -154,6 +164,8 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("previewProgress", (v) => typeof v === "boolean");
   for (const k of ["calendarDaily", "calendarCreated", "calendarWeekNumbers"]) pick(k, (v) => typeof v === "boolean");
+  pick("startView", (v) => ["tabs", "home"].includes(v));
+  for (const k of ["homeOrder", "homeHidden"]) pick(k, (v) => Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === "string"));
   if (typeof input.calendarNote === "string") o.calendarNote = input.calendarNote.replace(/[\r\n/\\]+/g, " ").slice(0, 120);
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");

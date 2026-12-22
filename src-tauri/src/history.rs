@@ -54,6 +54,7 @@ fn identity(root: &Path, path: &Path) -> io::Result<String> {
     }
 }
 pub fn moved(old: &Path, new: &Path) {
+    crate::suggest::moved(old, new);
     if cfg!(test) {
         return;
     }
