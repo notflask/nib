@@ -55,6 +55,7 @@ const opts = {
 };
 
 if (watch) {
+  await buildShare();
   const ctx = await context(opts);
   await ctx.watch();
   // keep static files fresh too
@@ -64,7 +65,29 @@ if (watch) {
   await new Promise(() => {});
 } else {
   await build(opts);
+  await buildShare();
   if (web) await finishWeb();
+}
+
+/**
+ * The reading page of shared notes (web/share). web/dist-share is what the server serves under /s/ (NIB_SHARE_WEB);
+ * the app gets a copy of its stylesheet and fonts for the preview in the share dialog.
+ */
+async function buildShare() {
+  const to = "web/dist-share";
+  rmSync(to, { recursive: true, force: true });
+  await build({
+    entryPoints: { reader: "web/share/reader.js" },
+    define: { __WEB__: "true" }, bundle: true, outdir: to, format: "esm", splitting: true, target: "safari15", minify: !watch,
+    chunkNames: "[name]-[hash]", assetNames: "[name]-[hash]", loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" }, logLevel: "warning",
+  });
+  const woff2Only = { name: "katex-woff2-only", setup(b) { b.onLoad({ filter: /katex(\.min)?\.css$/ }, (a) => ({ loader: "css", contents: readFileSync(a.path, "utf8").replace(/,url\([^)]*\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, "") })); } };
+  await build({ plugins: [woff2Only], entryPoints: { reader: "web/share/reader.css" }, bundle: true, outdir: to, minify: !watch, assetNames: "[name]-[hash]",
+    loader: { ".ttf": "file", ".woff2": "file", ".woff": "file" }, logLevel: "warning" });
+  cpSync("web/share/index.html", to + "/index.html");
+  const { readdirSync } = await import("node:fs");
+  mkdirSync(OUT + "/share-page", { recursive: true });
+  for (const f of readdirSync(to)) if (/\.(css|ttf|woff2?)$/.test(f)) cpSync(`${to}/${f}`, `${OUT}/share-page/${f}`);
 }
 
 /** index.html with the PWA tags, the manifest, the icons and a service worker that keeps the app available offline. */
@@ -107,10 +130,35 @@ async function finishWeb() {
     ],
   }, null, 2));
   for (const f of list("web/web/icons")) if (!f.endsWith("-square.svg")) cpSync("web/web/icons/" + f, OUT + "/" + f);
-  // Everything the app needs offline, except the Typst compiler (55 MB, only for Typst blocks): it is cached when first used.
-  const shell = ["/", "/index.html", "/manifest.webmanifest"];
-  const walk = (dir) => { for (const f of list(dir)) { const p = dir + "/" + f; if (stat(p).isDirectory()) walk(p); else if (stat(p).size < 3 * 1024 * 1024 && !/\.(map|ico)$/.test(f) && f !== "sw.js" && f !== "index.html" && f !== "manifest.webmanifest") shell.push(p.slice(OUT.length)); } };
+  // Precached: everything the app needs offline. Not the Typst engine and its fonts (30 MB, only for Typst formulas and
+  // PDF export): the app stores those when it first uses them. Nor files no browser we build for asks the cache for:
+  // KaTeX's fallbacks for woff2, and the large icons the system fetches itself when installing.
+  const engine = /\/(typst_ts_(web_compiler|renderer)_bg|NewCM[^/]*|DejaVuSansMono)-[A-Z0-9]{8}\.(wasm|otf|ttf)$/;
+  const unused = /\.(map|ico)$|\/KaTeX_[^/]*\.(ttf|woff)$|\/icon(-maskable)?-512\.png$|^\/(sw\.js|index\.html|manifest\.webmanifest)$/;
+  const shell = ["/", "/index.html", "/manifest.webmanifest"], lazy = [], files = [];
+  const walk = (dir) => { for (const f of list(dir)) { const p = dir + "/" + f; if (stat(p).isDirectory()) walk(p); else files.push(p); } };
   walk(OUT);
-  const sw = read("web/web/sw.template.js", "utf8").replace("__VERSION__", appVersion + "-" + Date.now().toString(36)).replace("__SHELL__", JSON.stringify(shell));
+  for (const p of files) {
+    const path = p.slice(OUT.length);
+    if (engine.test(path)) lazy.push(path); else if (!path.startsWith("/share-page/") && !unused.test(path)) shell.push(path);   // the reader page is for other people
+  }
+  const sw = read("web/web/sw.template.js", "utf8").replace("__VERSION__", appVersion + "-" + Date.now().toString(36)).replace("__SHELL__", JSON.stringify(shell)).replace("__LAZY__", JSON.stringify(lazy));
   write(OUT + "/sw.js", sw);
+  if (!process.env.NIB_NO_COMPRESS) await precompress([...files, OUT + "/sw.js"]);
+}
+
+/** .gz and .br next to every file worth it, for a server that serves them as they are (see README). */
+async function precompress(files) {
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const zlib = await import("node:zlib");
+  const { promisify } = await import("node:util");
+  const gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
+  await Promise.all(files.filter((f) => /\.(js|css|html|json|webmanifest|svg|wasm|ttf|otf)$/.test(f)).map(async (f) => {
+    const data = await readFile(f);
+    if (data.length < 1024) return;
+    // the best brotli level takes most of a minute on the 27 MB compiler, for 10 % over the next ones
+    const quality = data.length > 8 * 1024 * 1024 ? 9 : 11;
+    await writeFile(f + ".gz", await gzip(data, { level: 9 }));
+    await writeFile(f + ".br", await brotli(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } }));
+  }));
 }

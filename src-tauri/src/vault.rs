@@ -3,9 +3,10 @@
 
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     fs, io, io::Read,
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Clone, Debug)]
@@ -23,7 +24,45 @@ pub struct Note {
     /// Mtime of the file as we last read or wrote it. Differs on external change.
     disk_mtime: SystemTime,
     revision: [u8; 32],
+    /// What the file looked like when `rescan` last read it. None: read it again.
+    seen: Option<Seen>,
     pub trashed: bool,
+}
+
+/// Everything a stat tells us that changes when a file is written or replaced. Unix has the change time, which no tool
+/// can set back; elsewhere it is size, modification and creation time (and the slow re-reads below).
+type Stamp = (u64, Option<SystemTime>, i64, i64, u64);
+
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    stamp: Stamp,
+    since: Instant,
+    /// Read again long enough after `since`: a second write within one timestamp tick can no longer be hiding.
+    settled: bool,
+}
+
+#[cfg(unix)]
+fn stamp(m: &fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt;
+    (m.len(), m.modified().ok(), m.ctime(), m.ctime_nsec(), m.ino())
+}
+#[cfg(not(unix))]
+fn stamp(m: &fs::Metadata) -> Stamp {
+    let created = m.created().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+    (m.len(), m.modified().ok(), created.map_or(0, |d| d.as_secs() as i64), created.map_or(0, |d| d.subsec_nanos() as i64), 0)
+}
+
+/// Coarsest file timestamps around (FAT: 2 s), with a margin.
+const TICK: Duration = Duration::from_secs(3);
+/// Per `rescan`: files read again to settle their stamp, and files re-read anyway, in turn, in case a stamp lied.
+const SETTLE: usize = 256;
+const VERIFY: usize = 32;
+
+/// `"two words"` in a YAML list is the tag `two words`.
+fn unquoted(s: &str) -> &str {
+    ['"', '\''].into_iter()
+        .find_map(|q| s.strip_prefix(q)?.strip_suffix(q).filter(|inner| !inner.contains(['"', '\'', '\\'])))
+        .map_or(s, str::trim)
 }
 
 fn closes_flow(item: &str) -> bool {
@@ -132,7 +171,7 @@ impl Note {
                 };
                 value.split(',')
             })
-            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .map(|t| unquoted(t.trim()).trim_start_matches('#').to_string())
             .filter(|t| !t.is_empty())
             .collect()
     }
@@ -159,6 +198,31 @@ fn split_front(text: &str) -> (String, String) {
     (String::new(), text.into())
 }
 
+/// Code fences hide their links, except ```` ```nib-table ````: the cells of a database table link to notes.
+/// Feed every line; true when the line holds no links.
+#[derive(Default)]
+pub(crate) struct Fence {
+    code: bool,
+    table: bool,
+}
+
+impl Fence {
+    pub(crate) fn skips(&mut self, line: &str) -> bool {
+        let t = line.trim_start();
+        if !t.starts_with("```") {
+            return self.code;
+        }
+        if self.code || self.table {
+            (self.code, self.table) = (false, false);
+        } else if t.trim_start_matches('`').split_whitespace().next().is_some_and(|l| l.eq_ignore_ascii_case("nib-table")) {
+            self.table = true;
+        } else {
+            self.code = true;
+        }
+        true
+    }
+}
+
 /// `Title^block` without the block id, for a link target that ends in one (`^` is also legal in a title).
 pub fn block_base(target: &str) -> Option<&str> {
     let (base, id) = target.rsplit_once('^')?;
@@ -178,13 +242,9 @@ fn points_to(target: &str, title: &str, is_title: impl Fn(&str) -> bool) -> bool
 pub fn wikilinks(body: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut fenced = false;
+    let mut fence = Fence::default();
     for line in body.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            continue;
-        }
-        if fenced {
+        if fence.skips(line) {
             continue;
         }
         let mut rest = line;
@@ -206,12 +266,10 @@ pub fn wikilinks(body: &str) -> Vec<String> {
 fn rewrite_links(body: &str, old: &str, new: &str, is_title: impl Fn(&str) -> bool) -> Option<String> {
     let mut out = String::with_capacity(body.len());
     let mut changed = false;
-    let mut fenced = false;
+    let mut fence = Fence::default();
     let old = old.to_lowercase();
     for line in body.split_inclusive('\n') {
-        let marker = line.trim_start().starts_with("```");
-        if marker { fenced = !fenced; }
-        if fenced || marker {
+        if fence.skips(line) {
             out.push_str(line);
             continue;
         }
@@ -286,6 +344,7 @@ pub struct Vault {
     pub generation: usize,
     pub root: PathBuf,
     pub notes: Vec<Note>,
+    verify: usize,
 }
 
 impl Vault {
@@ -321,7 +380,7 @@ impl Vault {
         }).unwrap();
         for n in &mut notes { n.reindex(); }
         crate::agent_activity::load(root, &mut notes);
-        Ok(Vault { generation, root: root.to_path_buf(), notes })
+        Ok(Vault { generation, root: root.to_path_buf(), notes, verify: 0 })
     }
 
     pub fn save(&mut self, idx: usize) -> io::Result<()> {
@@ -332,6 +391,7 @@ impl Vault {
         let note = &mut self.notes[idx];
         if note.trashed || crate::paths::linked(&note.path) { return Err(io::ErrorKind::InvalidInput.into()); }
         notebook(&self.root, &note.folder)?;
+        note.seen = None;   // memory and disk may differ if this fails
         let data = note.serialize();
         if data.len() as u64 > MAX_NOTE { return Err(io::ErrorKind::InvalidData.into()); }
         crate::files::write_checked(&self.root, &note.path, data.as_bytes(), new, || {
@@ -382,6 +442,7 @@ impl Vault {
             index: Default::default(),
             revision: [0; 32],
             disk_mtime: SystemTime::UNIX_EPOCH,
+            seen: None,
             trashed: false,
         };
         self.notes.push(note);
@@ -420,11 +481,20 @@ impl Vault {
                 let note = &mut self.notes[i];
                 let text = read_note(&self.root, &note.path)?;
                 let (front, body) = split_front(&text);
-                if !wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title)) {
+                // properties that are a link to the note (`parent: "[[Old]]"`) follow it too
+                let relinked = crate::front::map_values(&front, |v| {
+                    crate::front::link_target(v).and_then(|_| rewrite_links(v, &old, &title, is_title))
+                });
+                let in_body = wikilinks(&body).iter().any(|t| points_to(t, &lower, is_title));
+                if !in_body && relinked.is_none() {
                     return Ok(());
                 }
-                let rewritten = rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?;
-                note.front = front;
+                let rewritten = if in_body {
+                    rewrite_links(&body, &old, &title, is_title).ok_or(io::ErrorKind::InvalidData)?
+                } else {
+                    body.clone()
+                };
+                note.front = relinked.unwrap_or(front);
                 note.body = body;
                 note.revision = Sha256::digest(text).into();
                 self.write_body(i, rewritten)
@@ -533,32 +603,42 @@ impl Vault {
 
     /// Pick up changes made outside the app. Returns indices that changed (new, reloaded, removed).
     /// `protect` is a note with unsaved edits: never overwritten from disk.
+    /// Only files whose stamp changed are read, so this is cheap enough to run every second or two.
     pub fn rescan(&mut self, protect: Option<usize>) -> Vec<usize> {
-        let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-        let mut fresh: Vec<Note> = Vec::new();
         let mut changed: Vec<usize> = Vec::new();
-        let mut disk: Vec<Note> = Vec::new();
-        if walk(&self.root, &self.root, &mut disk).is_err() {
+        let mut files = Vec::new();
+        if list_files(&self.root, &mut files).is_err() {
             return changed;
         }
-        // path -> first live note, so a vault of thousands of notes is not searched once per file
-        let mut at: std::collections::HashMap<&Path, usize> = std::collections::HashMap::new();
+        let mut known: HashMap<&Path, usize> = HashMap::with_capacity(self.notes.len());
         for (i, n) in self.notes.iter().enumerate() {
-            if !n.trashed {
-                at.entry(n.path.as_path()).or_insert(i);
-            }
+            if !n.trashed { known.entry(&n.path).or_insert(i); }
         }
-        let mut found: Vec<(usize, Note)> = Vec::new();
-        for d in disk {
-            seen.insert(d.path.clone());
-            match at.get(d.path.as_path()) {
-                Some(&i) => found.push((i, d)),
-                None => fresh.push(d),
-            }
-        }
-        for (i, d) in found {
-            if Some(i) != protect && (d.disk_mtime != self.notes[i].disk_mtime || d.body != self.notes[i].body || d.front != self.notes[i].front) {
-                let n = &mut self.notes[i];
+        let found: Vec<Option<usize>> = files.iter().map(|(path, _)| known.get(path.as_path()).copied()).collect();
+        let len = self.notes.len().max(1);
+        let first = self.verify % len;
+        self.verify = (first + VERIFY) % len;
+        let mut settle = SETTLE;
+        let mut present = vec![false; self.notes.len()];
+        let mut fresh: Vec<Note> = Vec::new();
+        for ((path, info), i) in files.into_iter().zip(found) {
+            let Some(i) = i else {
+                fresh.extend(read_file(&self.root, path, &info));
+                continue;
+            };
+            present[i] = true;
+            if Some(i) == protect { continue; }
+            let now = stamp(&info);
+            let old = self.notes[i].seen.filter(|s| s.stamp == now);
+            let settling = old.is_some_and(|s| !s.settled && s.since.elapsed() >= TICK) && settle > 0;
+            let verifying = (i + len - first) % len < VERIFY;
+            if old.is_some() && !settling && !verifying { continue; }
+            // A file that can no longer be read counts as gone, as at load.
+            let Some(d) = read_file(&self.root, path, &info) else { present[i] = false; continue };
+            if settling { settle -= 1; }
+            let n = &mut self.notes[i];
+            n.seen = Some(Seen { stamp: now, since: old.map_or_else(Instant::now, |s| s.since), settled: old.is_some_and(|s| s.settled) || settling });
+            if d.disk_mtime != n.disk_mtime || d.body != n.body || d.front != n.front {
                 n.body = d.body;
                 n.front = d.front;
                 n.modified = d.modified;
@@ -567,8 +647,8 @@ impl Vault {
                 changed.push(i);
             }
         }
-        for i in 0..self.notes.len() {
-            if !self.notes[i].trashed && !seen.contains(&self.notes[i].path) && Some(i) != protect {
+        for (i, here) in present.into_iter().enumerate() {
+            if !self.notes[i].trashed && !here && Some(i) != protect {
                 self.notes[i].trashed = true; // deleted or moved outside the app
                 changed.push(i);
             }
@@ -585,6 +665,20 @@ impl Vault {
         if !(0..=4).contains(&s) { return Err(io::ErrorKind::InvalidInput.into()); }
         let old = self.notes[idx].front.clone();
         self.notes[idx].set_status(s);
+        self.save(idx).inspect_err(|_| self.notes[idx].front = old)
+    }
+
+    /// Replaces the front matter, if it is still `expect` and the result cannot be mistaken for part of the body.
+    pub fn set_front(&mut self, idx: usize, expect: &str, front: String) -> io::Result<()> {
+        let note = &mut self.notes[idx];
+        if note.front != expect { return Err(io::Error::other("save conflict: the properties changed")); }
+        let old = std::mem::replace(&mut note.front, front);
+        let (head, body) = split_front(&note.serialize());
+        let trim = |s: &str| s.trim_end_matches(['\r', '\n']).to_owned();
+        if body != note.body || trim(&head) != trim(&note.front) {
+            note.front = old;
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         self.save(idx).inspect_err(|_| self.notes[idx].front = old)
     }
 
@@ -706,45 +800,64 @@ pub(crate) fn read_note(root: &Path, path: &Path) -> io::Result<String> {
     Ok(text)
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
-    let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(Result::ok).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for e in entries {
-        let path = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
+/// Every note file below `dir`, in name order, with what a stat says about it. Nothing is opened.
+fn list_files(dir: &Path, out: &mut Vec<(PathBuf, fs::Metadata)>) -> io::Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(dir)?.filter_map(Result::ok).map(|e| (e.file_name(), e)).collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, e) in entries {
+        let name = name.to_string_lossy();
         // hidden files, and symlinks (they can loop back into the vault)
-        if name.starts_with('.') || !crate::paths::component(&name) || crate::paths::linked(&path) {
+        if name.starts_with('.') || !crate::paths::component(&name) {
             continue;
         }
-        if path.is_dir() {
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_symlink() {
+            continue;
+        }
+        let path = e.path();
+        if kind.is_dir() {
             // an unreadable folder must not take the whole vault down
-            let _ = walk(root, &path, out);
+            let _ = list_files(&path, out);
         } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")) {
-            // same for a file that is not valid UTF-8 or cannot be read
-            let Ok(text) = read_note(root, &path) else { continue };
-            let (front, body) = split_front(&text);
-            let folder = path
-                .parent()
-                .and_then(|p| p.strip_prefix(root).ok())
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            let mtime = e.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-            out.push(Note {
-                unread: false,
-                folder,
-                title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
-                created: e.metadata().and_then(|m| m.created()).unwrap_or(mtime),
-                modified: mtime,
-                disk_mtime: mtime,
-                index: Default::default(),
-                revision: Sha256::digest(&text).into(),
-                trashed: false,
-                path,
-                body,
-                front,
-            });
+            if let Ok(info) = e.metadata() {
+                out.push((path, info));
+            }
         }
     }
+    Ok(())
+}
+
+/// None for a file that is not valid UTF-8 or cannot be read.
+fn read_file(root: &Path, path: PathBuf, info: &fs::Metadata) -> Option<Note> {
+    let text = read_note(root, &path).ok()?;
+    let (front, body) = split_front(&text);
+    let folder = path
+        .parent()
+        .and_then(|p| p.strip_prefix(root).ok())
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    let mtime = info.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    Some(Note {
+        unread: false,
+        folder,
+        title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+        created: info.created().unwrap_or(mtime),
+        modified: mtime,
+        disk_mtime: mtime,
+        index: Default::default(),
+        revision: Sha256::digest(&text).into(),
+        seen: Some(Seen { stamp: stamp(info), since: Instant::now(), settled: false }),
+        trashed: false,
+        path,
+        body,
+        front,
+    })
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Vec<Note>) -> io::Result<()> {
+    let mut files = Vec::new();
+    list_files(dir, &mut files)?;
+    out.extend(files.into_iter().filter_map(|(path, info)| read_file(root, path, &info)));
     Ok(())
 }
 
@@ -815,6 +928,64 @@ mod tests {
             assert!(v.notes[i].body.is_empty());
             assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
         }
+    }
+
+    /// Every way another program can change a file must be seen, although unchanged files are not read again.
+    #[test]
+    fn rescan_reads_only_changes_but_misses_none() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join("A.md"), "one").unwrap();
+        fs::write(d.path().join("B.md"), "two").unwrap();
+        let mut v = Vault::load(d.path()).unwrap();
+        let (a, b) = (v.find_title("A").unwrap(), v.find_title("B").unwrap());
+        let (pa, pb) = (v.notes[a].path.clone(), v.notes[b].path.clone());
+        assert!(v.rescan(None).is_empty());
+        // same size, modification time put back afterwards (rsync -t, restored backups)
+        let old = fs::metadata(&pa).unwrap().modified().unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&pa, "uno").unwrap();
+        fs::File::options().write(true).open(&pa).unwrap().set_modified(old).unwrap();
+        #[cfg(unix)]
+        assert_eq!(v.rescan(None), [a]);
+        #[cfg(not(unix))]
+        v.rescan(None);
+        assert_eq!(v.notes[a].body, "uno");
+        // a clock that went backwards: an older modification time is a change like any other
+        fs::write(&pa, "eins").unwrap();
+        fs::File::options().write(true).open(&pa).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        assert_eq!(v.rescan(None), [a]);
+        // two writes in one timestamp tick look like one stamp: found when the stamp is settled
+        let stale = |v: &mut Vault, i: usize| {
+            let s = v.notes[i].seen.unwrap();
+            v.notes[i].seen = Some(Seen { since: Instant::now() - TICK, settled: false, ..s });
+        };
+        v.notes[b].body = "what was read between the writes".into();
+        v.verify = VERIFY;
+        stale(&mut v, b);
+        assert_eq!(v.rescan(None), [b]);
+        assert_eq!(v.notes[b].body, "two");
+        assert!(v.notes[b].seen.unwrap().settled);
+        // and even a settled stamp is checked again in turn
+        v.notes[b].body = "lied to".into();
+        v.verify = 0;
+        assert_eq!(v.rescan(None), [b]);
+        // rename and delete
+        fs::rename(&pb, d.path().join("C.md")).unwrap();
+        fs::remove_file(&pa).unwrap();
+        let changed = v.rescan(None);
+        assert!(v.notes[a].trashed && v.notes[b].trashed && changed.len() == 3);
+        assert_eq!(v.notes[v.find_title("C").unwrap()].body, "two");
+    }
+
+    #[test]
+    fn quoted_tags_lose_their_quotes() {
+        let tags = |front: &str| {
+            let d = tempfile::tempdir().unwrap();
+            fs::write(d.path().join("A.md"), format!("---\n{front}\n---\n\ntext")).unwrap();
+            Vault::load(d.path()).unwrap().notes[0].tags()
+        };
+        assert_eq!(tags("tags:\n  - \"two words\"\n  - 'x'\n  - plain"), ["two words", "x", "plain"]);
+        assert_eq!(tags("tags: [\"#a\", b, \"it's\"]"), ["a", "b", "\"it's\""]);
     }
 
     #[test]
@@ -1013,6 +1184,10 @@ mod tests {
         assert_eq!(wikilinks("[[Ä]] [[ä]]"), ["Ä"]);
         assert_eq!(rewrite_links("[[Ä]]\n```\n[[Ä]]\n```", "ä", "B", |_| false).unwrap(), "[[B]]\n```\n[[Ä]]\n```");
         assert!(rewrite_links("nothing here", "x", "y", |_| false).is_none());
+        let table = "```nib-table\n{\"table\":1}\n{\"a\":\"[[Alpha]]\"}\n```\n```\n[[Hidden]]\n```\n[[Tail]]\n";
+        assert_eq!(wikilinks(table), ["Alpha", "Tail"]);
+        let out = rewrite_links(table, "alpha", "Gamma", |_| false).unwrap();
+        assert!(out.contains("{\"a\":\"[[Gamma]]\"}") && out.contains("[[Hidden]]"));
     }
 
     #[test]

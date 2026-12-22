@@ -1,9 +1,12 @@
 mod paths;
+mod front;
+mod properties;
 mod organize;
 mod templates;
 mod search;
 mod replace;
 mod backup;
+mod calendar;
 mod export;
 mod draw;
 mod kanban;
@@ -17,6 +20,7 @@ mod agent_activity;
 mod note_links;
 mod tray;
 mod plugins;
+mod langcheck;
 mod md;
 mod vault;
 mod vaults;
@@ -24,6 +28,7 @@ mod links;
 mod sync;
 mod conflicts;
 mod suggest;
+mod table;
 mod account;
 
 use std::{path::PathBuf, sync::Mutex, time::UNIX_EPOCH};
@@ -391,13 +396,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            properties::note_front, properties::set_front, properties::properties_read, properties::properties_write,
             organize::organization, organize::open_draft, organize::publish_draft,
             history::history, history::activity_log, export::export_notes, export::save_pdf, draw::export_drawing, backup::backup,
             import::preview_import, import::finish_import,
             images::save_image, images::read_image, images::image_cleanup,
             links::page_title, links::link_preview, links::note_body,
+            calendar::calendar_scan, calendar::calendar_export,
             vault_path, folders, change_folder, search::search, replace::replace_find, replace::replace_apply, replace::replace_undo, list, note_graph, read, write, create, rename, set_status, move_note, set_pinned, set_tags, trash, restore,
-            rescan, conflicts::conflict_read, conflicts::conflict_apply, sync::sync_pending, sync::sync_status, sync::sync_set, sync::sync_now, sync::config_read, sync::config_write, sync::sync_connect, sync::sync_disconnect, account::account_status, account::account_register, account::account_login, account::account_logout, account::account_set_enabled, account::account_change_password, account::account_delete, account::account_usage, vaults::vaults_list, vaults::vault_switch, vaults::vault_create, vaults::vault_set_sync, vaults::vault_rename, vaults::vault_forget, vaults::vault_new_window, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
+            rescan, conflicts::conflict_read, conflicts::conflict_apply, sync::sync_pending, sync::sync_status, sync::sync_set, sync::sync_now, sync::config_read, sync::config_write, sync::sync_connect, sync::sync_disconnect, account::account_status, account::account_register, account::account_login, account::account_logout, account::account_set_enabled, account::account_change_password, account::account_delete, account::account_usage, account::share_request, vaults::vaults_list, vaults::vault_switch, vaults::vault_create, vaults::vault_set_sync, vaults::vault_rename, vaults::vault_forget, vaults::vault_new_window, resolve_link, pick_vault, open_url, flags, log, tray::tray_status, tray::tray_action, tray::tray_theme,
             github_snippet::fetch_github_snippet,
             agent_activity::template_body,
             note_links::take_note_link,
@@ -416,6 +423,8 @@ pub fn run() {
             plugins::plugins_settings_get,
             plugins::plugins_settings_set,
             plugins::plugins_fetch,
+            langcheck::langcheck_request,
+            langcheck::langcheck_cancel,
             plugins::plugins_scaffold,
             plugins::plugins_proc_start,
             plugins::plugins_proc_call,

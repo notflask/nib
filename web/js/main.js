@@ -24,14 +24,23 @@ import { createTelescope, telescopeSelftest, parsePrefix } from "./telescope.js"
 import { initImages, offerCleanup, imageSelftest, TEXT as IMAGE_TEXT } from "./images.js";
 import { testLinks } from "./links-test.js";
 import { linkExtensions, installLinks, backlinks, jump } from "./links.js";
-import { createNoteLoader, installRefPopup, noteExists } from "./refs-ui.js";
+import { createNoteLoader, noteExists } from "./refs-ui.js";
+import { createProperties } from "./properties/index.js";
+import { installHoverCards } from "./hover-card.js";
 import { parseRef } from "./refs.js";
 import { appearanceDefaults, appearanceRows, sorts, directions } from "./appearance.js";
 import { api } from "./api.js";
 import { initVaultSearch, openVaultSearch, closeVaultSearch, resetVaultSearch, selectMatch, vaultSearchSelftest } from "./vault-search.js";
+import { openShare, sharesPage, TEXT as SHARE } from "./share-ui.js";
+import { keys as shareKeys } from "./share-api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createEditor, registerVimCommands } from "./editor.js";
+import { createTabActions } from "./tabs-actions.js";
+import { mergeBodies } from "./recover.js";
+import { panes, TEXT as TABS } from "./tabs.js";
+import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
+import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
@@ -485,6 +494,7 @@ function renderMeta(m) {
     <button class="meta-btn ${m.status ? "" : "none"}" id="status-btn">${m.status ? statusMark(m.status, 14) : ""}<span>${STATUS_NAMES[m.status]}</span>${icon("chevronDown", 12)}</button>
     ${tags}
     <label class="tag-add" id="tag-add"><input id="tag-input" aria-label="${tx("Add tag")}" placeholder="${tx("Add tag")}" spellcheck="false" autocomplete="off"></label>`;
+  if (properties) { $("meta").append(properties.el); properties.show(m); }
 }
 
 // ── Popover menu ──────────────────────────────────────────
@@ -599,7 +609,8 @@ async function moveTo(folder, noteId = S.current) {
   const m = byId(noteId);
   if (!m) return;
   await flush();
-  try { upsert(await api.moveNote(m.id, folder)); } catch (e) { setState(String(e)); toast(tx("Could not move the note"), { kind: "error" }); return; }
+  const from = m.linkId;
+  try { const moved = await api.moveNote(m.id, folder); upsert(moved); shareKeys.moved(await api.vaultPath(), from, moved.linkId); } catch (e) { setState(String(e)); toast(tx("Could not move the note"), { kind: "error" }); return; }
   await refreshAll();
   if (S.current === m.id) renderMeta(byId(m.id));
   toast(tx("Moved to {where}", { where: folder ? folder.split("/").pop() : tx("All Notes") }), { icon: "folder" });
@@ -692,13 +703,16 @@ async function refreshAll() {
   }
   renderNav();
   renderChrome();
+  tabs.reconcile();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
+  calendar?.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
 let editor;
 let preview;
 let extHost;
+let tabs;
 const previewNow = () => preview.set(editor.getDoc(), true);
 
 // Only web and mail links leave the app.
@@ -712,13 +726,37 @@ function revealNote(id) {
 const openSafeUrl = (u) => u.startsWith("nib:") ? routeLink(u, S, revealNote, setState) : (/^(https?:\/\/|mailto:)/i.test(String(u).trim()) ? api.openUrl(String(u).trim()) : setState(tx("Link not opened")));
 
 let openSeq = 0;
-async function openNote(id, { push = true, fragment = "" } = {}) {
+const unsaved = () => S.dirty && S.current != null;
+const scrollNow = () => ({ top: $("scroller").scrollTop, editor: editor.view.scrollDOM.scrollTop });
+// `tab`: show it in that tab, `newTab`: in one of its own, `split`: on the right beside the current one,
+// `point`: where the user clicked in the second pane. A note that is open already is shown where it is.
+async function openNote(id, { push = true, fragment = "", tab = null, newTab = false, split = false, point = null } = {}) {
   const seq = ++openSeq;
-  await flush();
-  if (seq !== openSeq) return;
-  if (S.dirty) { setState("Save failed. Staying on this note so nothing is lost"); return; }
-  const o = await api.read(id, true);
-  if (seq !== openSeq) return; // a newer open won
+  if (hover && !(await hover.release(id))) return;   // a card editing this note saves first
+  let o;
+  for (;;) {
+    await flush();
+    if (seq !== openSeq) return;
+    if (unsaved()) {
+      if (S.saveFailed || S.readOnly) return setState("Save failed. Staying on this note so nothing is lost");
+      continue;
+    }
+    o = await api.read(id, true);
+    if (seq !== openSeq) return; // a newer open won
+    if (!unsaved()) break; // keys typed while reading belong to the note on screen: save them, then read again
+  }
+  // Nothing is awaited from here on, so no key can fall between the two notes.
+  const out = tabs.model.active;
+  if (out && out.id != null && out.id === S.current) {
+    out.history = S.history; out.fragments = S.fragments; out.hpos = S.hpos;
+    out.state = editor.snapshot(); out.scroll = scrollNow();
+  }
+  const swapped = tab != null && tab === tabs.model.peer;
+  const { tab: t, switched } = tabs.model.enter(id, { tab, fresh: newTab, split });
+  if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
+  t.key = [o.meta.folder, o.meta.title];
+  t.trashed = !!o.meta.trashed;
+  if (push) calendar?.close();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -726,14 +764,17 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   const unread = byId(id)?.unread;
   upsert(o.meta);
   if (unread) renderNav();
-  editor.setDoc(o.body);
+  const back = switched ? t.state : null;
+  const at = switched && !fragment ? t.scroll : null;
+  t.state = null;
+  if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
   telescope.onNoteOpened(id);
-  { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
+  if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
   renderMeta(o.meta);
   renderBacklinks(o);
   showEmpty(false);
-  if (push) {
+  if (push && !(switched && !fragment && S.history[S.hpos] === id)) {
     S.history = S.history.slice(0, S.hpos + 1);
     S.fragments.length = S.history.length;
     if (S.history.at(-1) !== id || S.fragments.at(-1) !== fragment) {
@@ -744,9 +785,21 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
   }
   renderList();
   renderChrome();
+  tabs.render();
   plg.emit("note-opened", { id });
   reveal(document.querySelector(`.row[data-id="${id}"]`));
-  $("scroller").scrollTop = 0;
+  const place = () => { $("scroller").scrollTop = at?.top || 0; if (at) editor.view.scrollDOM.scrollTop = at.editor; };
+  place();
+  const caret = editor.view.state.selection; // once more after layout, unless someone has jumped elsewhere by then
+  if (at) requestAnimationFrame(() => {
+    if (S.current !== id || editor.view.state.selection !== caret) return;
+    place();
+    if (!point || S.mode === "preview") return;
+    editor.focus();
+    const pos = editor.view.posAtCoords(point);
+    if (pos != null) editor.view.dispatch({ selection: { anchor: pos } });
+  });
+  else if (point && S.mode !== "preview") editor.focus();
   jump(editor, S, setMode, fragment, preview.settled);
   extHost?.refresh();
 }
@@ -756,6 +809,9 @@ async function openNote(id, { push = true, fragment = "" } = {}) {
 // save chain (that would wait on itself), so leaving a removed note is deferred.
 async function recoverConflict(id) {
   clearTimeout(S.timer);
+  await api.rescan(null);
+  await refreshAll();
+  if (await mergeIn(id)) return;
   const cur = byId(id);
   const title = `${(cur?.title || "Untitled").slice(0, 90)} (conflict)`;
   const copy = await api.create(cur?.folder || "", title);
@@ -776,7 +832,7 @@ async function recoverConflict(id) {
       return;
     }
     S.base = o.body;
-    S.patching = true; editor.patchDoc(o.body); S.patching = false;
+    S.patching = true; editor.patchDoc(o.body, id); S.patching = false;
     if (S.mode !== "source") previewNow();
     renderMeta(o.meta); renderBacklinks(o);
     setState("Changed elsewhere. Your text is saved as a “(conflict)” note");
@@ -786,6 +842,37 @@ async function recoverConflict(id) {
   setState("Changed elsewhere. Your earlier text is in a “(conflict)” note");
 }
 
+/** Typed text and the outside change touch different places: keep both in the note. False: they do not fit together. */
+async function mergeIn(id) {
+  for (let i = 0; i < 4; i++) {
+    const m = byId(id);
+    if (!m || m.trashed || S.current !== id || S.readOnly) return false;
+    const o = await api.read(id);
+    if (S.current !== id) return false;
+    const mine = editor.getDoc();
+    const text = mergeBodies(S.base, mine, o.body);
+    if (text == null) return false;
+    try {
+      upsert(await api.write(id, text, o.body));
+    } catch (e) {
+      if (!/conflict/i.test(String(e))) throw e;
+      await api.rescan(null); // it changed once more
+      continue;
+    }
+    if (S.current !== id) return true;
+    // typed during the write: the next round merges from the text those keys went into
+    if (editor.getDoc() !== mine) { S.base = mine; S.dirty = true; continue; }
+    S.dirty = false;
+    S.base = text;
+    S.patching = true; editor.patchDoc(text, id); S.patching = false;
+    if (S.mode !== "source") previewNow();
+    renderMeta(o.meta); renderBacklinks(o);
+    setState("Changed elsewhere. Both changes are kept");
+    return true;
+  }
+  return false;
+}
+
 function flush() {
   clearTimeout(S.timer);
   S.saving = S.saving.then(async () => {
@@ -793,6 +880,7 @@ function flush() {
     const id = S.current;
     const body = editor.getDoc();
     S.dirty = false;
+    S.saveFailed = false;
     try {
       upsert(await api.write(id, body, S.base));
       if (S.current === id) S.base = body;
@@ -807,6 +895,7 @@ function flush() {
         try { await recoverConflict(id); return; } catch (x) { console.error(x); }
       }
       S.dirty = true;
+      S.saveFailed = true;
       setState("Save failed");
     }
   });
@@ -826,15 +915,18 @@ function onEdit() {
 
 /** Opens the note at position `at` of the list (clamped), the first one by default. */
 async function showFirstOrEmpty(at = 0) {
+  const left = tabs.leaveGone(); // its own tab closes; a neighbouring tab takes over
+  if (left) return left;
   const list = visible();
   const first = list[Math.max(0, Math.min(at, list.length - 1))];
   if (first) await openNote(first.id, { push: false });
-  else { S.current = null; showEmpty(true); renderList(); renderChrome(); }
+  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); }
 }
 
 async function go(delta) {
+  calendar?.close();
   let p = S.hpos + delta;
-  const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed; };
+  const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
   if (p < 0 || p >= S.history.length) return;
   const prev = S.hpos; S.hpos = p;
@@ -843,6 +935,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  calendar?.close();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -872,8 +965,11 @@ async function commitTitle() {
   if (v === m.title) return;
   if (!v) { $("title").value = m.title; return; }
   await flush();
+  const from = m.linkId;
   try {
-    upsert(await api.rename(m.id, v));
+    const renamed = await api.rename(m.id, v);
+    upsert(renamed);
+    shareKeys.moved(await api.vaultPath(), from, renamed.linkId);
   } catch {
     $("title").value = m.title;
     setState("Name unavailable");
@@ -887,15 +983,29 @@ async function commitTitle() {
   renderBacklinks(o);
 }
 
-async function toggleTrash() {
-  const m = S.current != null ? byId(S.current) : null;
+// ── Share as web page ─────────────────────────────────────
+function openAccountPage() {
+  if (settingsOpen()) setCat("sync");
+  else { PREF.cat = "sync"; openSettings(); }
+}
+async function shareNote(id) {
+  await flush();
+  if (S.dirty) return;
+  const o = await api.read(id);
+  await openShare({ note: { id: o.meta.linkId, title: o.meta.title, body: o.body }, vault: await api.vaultPath(), openAccount: openAccountPage, exists: noteExists(S) });
+}
+const shareItem = (m) => m && !m.trashed && { id: "share-web", title: SHARE.menu, label: SHARE.menu, icon: icon("globe", 15), run: () => shareNote(m.id) };
+
+async function toggleTrash(noteId = S.current) {
+  const m = noteId != null ? byId(noteId) : null;
   if (!m) return;
   await flush();
   const wasTrashed = m.trashed;
+  const here = m.id === S.current;
   const at = visible().findIndex((n) => n.id === m.id);   // the neighbour takes its place, the list does not jump to the top
-  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; await offerCleanup(m.id); }
+  if (m.trashed) await api.restore(m.id); else { await api.trash(m.id); lastTrash = m.id; lastTrashTabbed = !!tabs.model.find(m.id) && tabs.model.list.length > 1; await offerCleanup(m.id); }
   await refreshAll();
-  await showFirstOrEmpty(at);
+  if (here) await showFirstOrEmpty(at);
   if (wasTrashed) toast(tx("Note restored"), { icon: "restore" });
   else toast(tx("Moved to Trash"), { icon: "trash", action: { label: tx("Undo"), run: undoTrash } });
 }
@@ -908,13 +1018,14 @@ async function togglePin() {
   toast(m.pinned ? tx("Pinned") : tx("Unpinned"), { icon: "pin" });
 }
 
+let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
 // what previews need to resolve links and fill embeds
 const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
 const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
 
-async function openWiki(target) {
+async function openWiki(target, { newTab = false } = {}) {
   const ref = parseRef(target, noteExists(S));
   const fragment = ref.block ? "^" + ref.block : ref.heading;
   await flush();
@@ -924,13 +1035,14 @@ async function openWiki(target) {
   const m = byId(id);
   S.nav = m?.trashed ? "trash" : "all";
   renderNav();
-  await openNote(id, {fragment});
+  await openNote(id, {fragment, newTab});
 }
 
 function setMode(m) {
   S.mode = m;
   telescope.onModeChanged();
   $("column").dataset.mode = m;
+  tabs?.render();
   if (m !== "source") previewNow();
   else { preview?.find?.close(); editor.focus(); }
   for (const b of $("modes").children) b.setAttribute("aria-selected", String(b.dataset.mode === m));
@@ -955,15 +1067,81 @@ function syncWindowTitle() {
 }
 
 async function afterVaultSwitch(p) {
+  hover?.reset();
+  properties?.reset();
+  calendar?.close();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
+  tabs.ui.leaveVault();
   PREF.vault = p;
   await refreshAgents();
   await refreshAll();
-  await showFirstOrEmpty();
+  await openTabs(await api.vaultPath());
   syncWindowTitle();
 }
+
+// Properties strip (web/js/properties) and hover cards (web/js/hover-card.js).
+function initNoteCards() {
+  const meta = () => (S.current != null ? byId(S.current) : null);
+  properties = createProperties({
+    meta, notes: () => S.notes, flush, openUrl: openSafeUrl, openNote: openWiki, readOnly: () => S.readOnly,
+    saved: (m) => { upsert(m); renderList(); },
+    reload: () => syncExternal(true),
+  });
+  hover = installHoverCards({
+    preview: $("preview"), view: editor.view,
+    host: {
+      notes: () => S.notes, currentId: () => S.current, exists: noteExists(S), loadNote,
+      find: (name) => S.notes.find((n) => !n.trashed && n.title.toLowerCase() === name.trim().toLowerCase()),
+      searching: () => !!S.matches,
+      vim: () => settings.get().vim,
+      read: (id) => api.noteBody(id),
+      readOnly: () => S.readOnly,
+      save: async (id, base, body) => {
+        upsert(await api.write(id, body, base));
+        renderList();
+        tabs.render();   // the side pane may show this note
+        if (S.mode !== "source") preview.refreshEmbeds();
+      },
+      keepCopy: async (id, body) => {
+        const n = byId(id);
+        const copy = await api.create(n?.folder || "", `${(n?.title || "Untitled").slice(0, 90)} (conflict)`);
+        await api.write(copy, body);
+        await refreshAll();
+      },
+      create: async (name) => {
+        const id = await api.resolveLink(name, S.current);
+        await refreshAll();
+        if (S.mode !== "source") previewNow();
+        return id;
+      },
+      open: (target) => openWiki(target),
+      openUrl: openSafeUrl,
+      // there is one editor; a note on screen (focused pane or side pane) is edited there, never in a card
+      isOpen: (id) => S.current === id || tabs.model.peer?.id === id,
+      focusEditor: async (id, fragment) => {
+        if (S.current !== id) await panes.open(id, { fragment });
+        if (S.current !== id) return;
+        if (S.mode === "preview") setMode("source");
+        jump(editor, S, setMode, fragment, preview.settled);
+        editor.focus();
+      },
+      canSplit: () => !tabs.ui.narrow(),
+      openNewTab: async (id, fragment) => { await panes.openInNewTab(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+      openSide: async (id, fragment) => { await panes.openToSide(id); if (S.current === id) jump(editor, S, setMode, fragment, preview.settled); },
+    },
+  });
+}
+
+/** The tabs this vault had last time, else the first note. */
+async function openTabs(vault) {
+  const t = tabs.load(vault);
+  if (t) await openNote(t.id, { tab: t });
+  if (S.current == null) await showFirstOrEmpty();
+}
+
+const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
 
 // While sidebar/list slide, the editor column keeps its final width. CodeMirror then lays out once
 // instead of re-wrapping text on every animation frame; the pane just clips the edge.
@@ -1010,6 +1188,42 @@ async function showGraph(local = false) {
     color: (n) => notebookColor(n.folder) || (n.tags[0] ? tagCss(n.tags[0]) : n.folder ? tagCss(n.folder.split("/")[0]) : ""),
   }, { local });
 }
+
+// ── Calendar (web/js/calendar, loaded on first use) ───────
+let calendar = null;
+const calendarOpen = () => !!calendar?.isOpen();
+async function showCalendar() {
+  if (calendarOpen()) { calendar.close(); return; }
+  await flush(); // dates typed just now count
+  if (!calendar) {
+    const { createCalendar } = await import("./calendar/view.js");
+    calendar ||= createCalendar({
+      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
+      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+      openAt: openNoteAt,
+      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
+    });
+  }
+  closeSettings();
+  $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
+  await calendar.show();
+}
+/** Show a note and put the caret on a line of it (null: just the note). */
+async function openNoteAt(id, line) {
+  calendar?.close();
+  await revealNote(id);
+  if (S.current !== id) return;
+  window.dispatchEvent(new Event("nib-open"));
+  if (line == null) return;
+  if (S.mode === "preview") setMode("source");
+  const at = editor.view.state.doc.line(Math.min(line + 1, editor.view.state.doc.lines));
+  editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+  editor.focus();
+}
+// shortcuts that still mean something while the calendar covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
 
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
@@ -1117,7 +1331,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed;
+  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1126,6 +1340,7 @@ function paletteItems(q, notesOnly = false) {
     ...telescope.extraCommands(),
     { id: "new", title: tx("New note"), keys: actionKeys("new"), icon: "compose", run: newNote },
     ...archiveCommands(cur, S.folders),
+    shareItem(cur) && { ...shareItem(cur), icon: "globe" },
     ...org.commands(openNotebookPicker),
     { id: "tags-search", title: PALETTE_TEXT.cmdSearchTags, keys: actionKeys("tags"), icon: "hash", keepOpen: true, run: () => openTagPicker({ fromPalette: true }) },
     canEditCur && { id: "move-to", title: PALETTE_TEXT.cmdMoveTo, icon: "folder", keepOpen: true, run: () => openMovePicker({ noteId: cur.id, fromPalette: true }) },
@@ -1133,11 +1348,12 @@ function paletteItems(q, notesOnly = false) {
     { id: "nb-search", title: PALETTE_TEXT.cmdSearchNotebooks, icon: "notebook", keepOpen: true, run: () => openNotebookPicker({ fromPalette: true }) },
     { id: "import", title: IMPORT_TEXT.command, icon: "folder", run: () => openImport(S.folders, S.nav.startsWith("nb:") ? S.nav.slice(3) : "", () => syncExternal(true)) },
     canEditCur && { id: "tpl", title: tx("Insert template…"), keys: actionKeys("template"), icon: "template", keepOpen: true, run: () => openTemplates() },
-    cur && { id: "trash", title: cur.trashed ? tx("Restore note from Trash") : tx("Move note to Trash"), icon: cur.trashed ? "restore" : "trash", run: toggleTrash },
+    cur && { id: "trash", title: cur.trashed ? tx("Restore note from Trash") : tx("Move note to Trash"), icon: cur.trashed ? "restore" : "trash", run: () => toggleTrash() },
     canEditCur && { id: "pin", title: cur.pinned ? tx("Unpin note") : tx("Pin note"), icon: "pin", run: togglePin },
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
@@ -1153,7 +1369,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1174,6 +1390,7 @@ function paletteItems(q, notesOnly = false) {
       icon: "notes",
       hints: noteHints,
       run: () => openNote(n.id),
+      onModEnter: () => tabs.open(n.id),
     }));
 
   const tags = (_, limit) => telescope.tags()
@@ -1212,6 +1429,20 @@ function paletteItems(q, notesOnly = false) {
   return telescope.resolvePalette(q, {
     commands: () => cmds, notes, tags, notebooks, fuzzyMatch, folderLabel, statusMark, noteHints,
   }).items;
+}
+
+/** Notes to pick one from (new tab, side pane): every live note, the last changed first. */
+function noteChoices(q, exclude, run) {
+  return S.notes
+    .filter((n) => !n.trashed && n.id !== exclude && org.includesFolder(n.folder) && fuzzyMatch(n.title, q.trim()).ok)
+    .sort((a, b) => b.modified - a.modified)
+    .slice(0, 30)
+    .map((n) => ({
+      id: "n" + n.id, title: n.title, sub: folderLabel(n.folder), icon: "notes", iconHtml: n.status ? statusMark(n.status, 16) : undefined,
+      group: PALETTE_TEXT.groupNotes, type: PALETTE_TEXT.typeNote,
+      hints: [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }],
+      run: () => run(n.id),
+    }));
 }
 
 function openTagPicker({ fromPalette = false } = {}) {
@@ -1530,6 +1761,7 @@ const CATS = [
   { id: "backup", get label() { return ARCHIVE.backup; }, icon: "folder", desktop: true },
   { id: "vaults", get label() { return VAULTS.title; }, icon: "folder" },
   { id: "sync", get label() { return SYNC.title; }, icon: "cloud" },
+  { id: "shares", get label() { return SHARE.list; }, icon: "globe" },
   { id: "agents", label: N("Agents"), icon: "bot", desktop: true },
   { id: "plugins", label: N("Plugins"), icon: "puzzle" },
   { id: "hotkeys", label: N("Hotkeys"), icon: "keyboard" },
@@ -1538,7 +1770,7 @@ const CATS = [
 // Related pages share one sidebar entry and switch through tabs at the top of the page.
 const GROUPS = [
   { id: "look", label: N("Appearance"), icon: "palette", cats: ["appearance", "themes", "fonts", "editor", "preview"] },
-  { id: "data", label: N("Vaults & Sync"), icon: "cloud", cats: ["vaults", "sync", "files", "backup"] },
+  { id: "data", label: N("Vaults & Sync"), icon: "cloud", cats: ["vaults", "sync", "shares", "files", "backup"] },
 ];
 const groupOf = (cat) => GROUPS.find((g) => g.cats.includes(cat));
 const lastInGroup = (g) => { try { const m = JSON.parse(localStorage.getItem("pref.group.v1") || "{}"); return g.cats.includes(m[g.id]) ? m[g.id] : g.cats[0]; } catch { return g.cats[0]; } };
@@ -1568,6 +1800,7 @@ const ACTIONS = [
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -1582,10 +1815,20 @@ const ACTIONS = [
   { id: "back", label: N("Go back"), keys: "Mod+[", run: () => go(-1) },
   { id: "forward", label: N("Go forward"), keys: "Mod+]", run: () => go(1) },
   { id: "trash", label: N("Move note to Trash"), keys: "Mod+Shift+Backspace", run: () => toggleTrash() },
+  { id: "tab-new", label: N("Open a note in a new tab"), keys: "Mod+Alt+O", run: () => tabs.pick() },
+  { id: "tab-close", label: N("Close tab"), keys: "Mod+Alt+W", run: () => tabs.close() },
+  { id: "tab-reopen", label: N("Reopen closed tab"), keys: "Mod+Alt+Shift+T", run: () => tabs.reopen() },
+  { id: "tab-next", label: N("Next tab"), keys: "Mod+Alt+]", run: () => tabs.step(1) },
+  { id: "tab-previous", label: N("Previous tab"), keys: "Mod+Alt+[", run: () => tabs.step(-1) },
+  { id: "side", label: N("Side by side: show or hide"), keys: "Mod+Alt+\\", run: () => tabs.toggleSide() },
+  { id: "side-note", label: N("Open a note to the side"), keys: "Mod+Alt+Shift+O", run: () => tabs.pickSide() },
+  { id: "side-focus", label: N("Focus the other pane"), keys: "Mod+Alt+Enter", run: () => tabs.otherPane() },
 ];
 const keysOf = (a) => HK.custom[a.id] ?? a.keys;
+const ALT_CODES = { BracketLeft: "[", BracketRight: "]", Backslash: "\\" };   // Option changes what these keys type
 const comboOf = (e) => {
-  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.key;
+  if (e.getModifierState?.("AltGraph")) return null; // AltGr types characters on many Windows layouts
+  const k = e.altKey && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : (e.altKey && ALT_CODES[e.code]) || e.key;
   if (["Meta", "Control", "Shift", "Alt"].includes(k)) return null;
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (!mod && !(e.ctrlKey && isMac)) return null; // plain and Option-only keys are for typing
@@ -1642,7 +1885,6 @@ const ROWS = [
 
   { cat: "editor", section: N("Display") },
   { cat: "editor", key: "lineNumbers", label: N("Line numbers"), hint: N("Relative counts the distance from the cursor line."), type: "seg", options: [["off", N("Off")], ["absolute", N("Absolute")], ["relative", N("Relative")]] },
-  { cat: "editor", key: "smoothCursor", label: N("Smooth cursor"), hint: N("Soft blink, gliding caret and fading selections."), type: "switch" },
   { cat: "editor", key: "activeLine", label: N("Highlight current line"), type: "switch" },
   { cat: "editor", key: "inlineImages", get label() { return IMAGE_TEXT.setting; }, type: "switch" },
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
@@ -1689,7 +1931,7 @@ function controlFor(r, cur) {
       <div class="s-section">${tx("Built-in")}</div>${grid(false)}`;
   }
   if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
-  if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
+  if (r.type === "sample") return r.html || `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "resetAppearance") return `<button class="btn quiet" id="appearance-reset">${tx("Reset")}</button>`;
@@ -1713,8 +1955,9 @@ const ROW_ICON = {
   language: ["globe", 1], defaultMode: ["split", 1], transparency: ["drop", 2], glass: ["sliders", 2], animations: ["sparkle", 3],
   theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
-  lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
+  lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
   ...SEASON_ROW_ICONS,
@@ -1823,6 +2066,7 @@ function renderSettings({ animate = false } = {}) {
   if (!q && PREF.cat === "activity") statsPage(body, S.notes);
   if (!q && PREF.cat === "backup") backupPage(body);
   if (!q && PREF.cat === "sync") syncPage(body);
+  if (!q && PREF.cat === "shares") sharesPage(body, { openAccount: openAccountPage });
   if (!q && PREF.cat === "vaults") vaultsPage(body, { ask: askText, pick: pickVault, switched: (p) => { closeSettings(); flush().then(() => afterVaultSwitch(p)); } });
   if (!q && PREF.cat === "about") updatesPage(body);
   body.classList.remove("enter");
@@ -2000,6 +2244,7 @@ const zones = {
 };
 const navKeys = { zone: "list", index: 0, pending: "", timer: null };
 let lastTrash = null;
+let lastTrashTabbed = false; // the trashed note had a tab of its own: undo brings it back in one
 const clampIndex = (i, length) => Math.max(0, Math.min(i, length - 1));
 const zoneRows = z => zones[z][2] ? [...document.querySelectorAll(zones[z][2])] : [];
 
@@ -2204,7 +2449,7 @@ async function undoTrash() {
   lastTrash = null;
   await refreshAll();
   if (!visible().some(n => n.id === id)) await pickNav("all");
-  await openNote(id);
+  await openNote(id, { newTab: lastTrashTabbed });
 }
 
 function changeZone(dir, wrap = false) {
@@ -2356,7 +2601,7 @@ function wire() {
     const f = b.dataset.nav.slice(3);
     showMenu(b, [
       ...manageItems(b, f),
-      { label: tx("Change icon…"), icon: icon("sparkles", 16), run: () => openIconPicker(b, f) },
+      { label: tx("Change icon…"), icon: icon("sparkle", 16), run: () => openIconPicker(b, f) },
       { label: tx("Change color…"), icon: icon("palette", 16), run: () => openColorPicker(b, "nb", f) },
       notebookIcon(f) && { label: tx("Default icon"), icon: icon("notebook", 16), run: () => { setNotebookIcon(f, null); renderNav(); renderList(); const cm = byId(S.current); if (cm) renderMeta(cm); } },
     ].filter(Boolean));
@@ -2400,7 +2645,10 @@ function wire() {
     const status = e.target.closest(".status");
     const m = byId(Number(b.dataset.id));
     if (status && !m.trashed) statusMenu(status, m);
+    else if (mod(e)) tabs.open(m.id);
     else openNote(m.id); });
+  $("rows").addEventListener("mousedown", (e) => { if (e.button === 1 && e.target.closest(".row")) e.preventDefault(); });
+  $("rows").addEventListener("auxclick", (e) => { const b = e.target.closest(".row"); if (b && e.button === 1) { e.preventDefault(); tabs.open(Number(b.dataset.id)); } });
   $("rows").addEventListener("contextmenu", (e) => {
     const b = e.target.closest(".row");
     if (!b) return;
@@ -2409,16 +2657,20 @@ function wire() {
     const m = byId(id);
     if (!m) return;
     showMenu(b, [
+      { label: TABS.openNew, icon: icon("plus", 15), run: () => tabs.open(id) },
+      !tabs.ui.narrow() && { label: TABS.openSide, icon: icon("split", 15), run: () => tabs.openSide(id) },
+      { sep: true },
       ...noteItems(m),
+      shareItem(m),
       ...org.noteItems(id),
       !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: id }) },
       !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: id }) },
       !m.trashed && { shortcut: "pin", label: m.pinned ? PALETTE_TEXT.ctxUnpin : PALETTE_TEXT.ctxPin, icon: icon("pin", 15), run: async () => { upsert(await api.setPinned(id, !m.pinned)); renderList(); renderChrome(); renderNav(); } },
       { sep: true },
-      { shortcut: "trash", label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (S.current !== id) await openNote(id); await toggleTrash(); } },
+      { shortcut: "trash", label: m.trashed ? PALETTE_TEXT.ctxRestore : PALETTE_TEXT.ctxTrash, icon: icon(m.trashed ? "restore" : "trash", 15), run: async () => { if (tabs.model.list.length < 2 && S.current !== id) await openNote(id); await toggleTrash(id); } },
     ].filter(Boolean));
   });
-  $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openNote(Number(b.dataset.open)); });
+  $("backlinks").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (!b) return; if (mod(e)) tabs.open(Number(b.dataset.open)); else openNote(Number(b.dataset.open)); });
 
   $("btn-new").onclick = newNote;
   $("btn-empty-new").onclick = newNote;
@@ -2427,6 +2679,7 @@ function wire() {
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
   $("btn-graph").onclick = () => showGraph();
+  $("btn-calendar").onclick = () => showCalendar();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2436,14 +2689,15 @@ function wire() {
     showMenu($("btn-more"), [
       { shortcut: "palette", label: tx("Command palette"), icon: icon("search", 15), run: () => openPalette() },
       ...noteItems(m),
+      shareItem(m),
       m && !m.trashed && { shortcut: "move-to", label: PALETTE_TEXT.ctxMoveTo, icon: icon("folder", 15), run: () => openMovePicker({ noteId: m.id }) },
       m && !m.trashed && { shortcut: "status-pick", label: PALETTE_TEXT.ctxStatus, icon: icon("tasks", 15), run: () => openStatusPicker({ noteId: m.id }) },
-      m && m.folder && { label: tx("Change notebook icon…"), icon: icon("sparkles", 15), run: () => openIconPicker($("btn-more"), m.folder) },
+      m && m.folder && { label: tx("Change notebook icon…"), icon: icon("sparkle", 15), run: () => openIconPicker($("btn-more"), m.folder) },
       m && !m.trashed && { shortcut: "template", label: tx("Insert template…"), icon: icon("notes", 15), run: openTemplates },
       { sep: true },
       { shortcut: "settings", label: tx("Settings…"), icon: icon("gear", 15), run: openSettings },
       m && { sep: true },
-      m && { shortcut: "trash", label: m.trashed ? tx("Restore from Trash") : tx("Move to Trash"), icon: icon(m.trashed ? "restore" : "trash", 15), run: toggleTrash },
+      m && { shortcut: "trash", label: m.trashed ? tx("Restore from Trash") : tx("Move to Trash"), icon: icon(m.trashed ? "restore" : "trash", 15), run: () => toggleTrash() },
     ].filter(Boolean), { align: "right" });
   };
   $("modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) { extHost?.leave(); setMode(b.dataset.mode); } });
@@ -2553,6 +2807,11 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+      const combo = comboOf(e);
+      const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (!act || !OVER_CALENDAR.has(act.id)) return;
+    }
     if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
@@ -2567,6 +2826,7 @@ function wire() {
     }
     if (navigationKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const menuOpen = !!document.getElementById("menu");
+    if (e.key === "Escape" && document.querySelector(".prop-pop")) return;   // the popover closes itself
     if (e.key === "Escape") {
       if (!$("agents-panel").hidden) return; // its own handler closes it
       if (menuOpen) { closeMenu(); e.preventDefault(); e.stopPropagation(); return; }
@@ -2588,7 +2848,7 @@ function wire() {
       if (act && (act.always || !(P.open || settingsOpen() || menuOpen))) { e.preventDefault(); e.stopPropagation(); act.run(); return; }
     }
     // list navigation when nothing is being typed
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox]")) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !P.open && !menuOpen && !settingsOpen() && $("agents-panel").hidden && !e.target.closest?.("input, textarea, select, .cm-editor, [role=listbox], .prop-pop, .props, .hover-card")) {
       const v = visible();
       const i = v.findIndex((n) => n.id === S.current);
       const n = v[Math.max(0, Math.min(v.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
@@ -2706,15 +2966,18 @@ const tabApp = {
   },
   /** The vault was read again from storage: ids are new, so find the open note by its path. */
   async reload() {
-    await S.saving;
     const path = byId(S.current)?.linkId, top = $("scroller").scrollTop;
+    const kept = tabs.ui.leaveVault(); // first: no tab may keep an id from before
+    await S.saving;
     clearTimeout(S.timer);
     Object.assign(S, { dirty: false, current: null, history: [], fragments: [], hpos: -1 });
     lastTrash = null;
     await refreshAll();
+    const active = tabs.load(kept.vault, kept.data);
     const same = S.notes.find((n) => n.linkId === path && !n.trashed);
-    if (!same) return showFirstOrEmpty();
-    await openNote(same.id);
+    if (same) await openNote(same.id, { tab: tabs.model.find(same.id) });
+    else if (active) await openNote(active.id, { tab: active });
+    else return showFirstOrEmpty();
     $("scroller").scrollTop = top;
   },
 };
@@ -2769,10 +3032,20 @@ function initExtensions() {
     cursor: () => (S.mode === "preview" ? null : editor.view.state.selection.main.head),
     setBody: (text) => { const c = diffChange(editor.getDoc(), text); editor.replaceRange(c.from, c.to, c.insert); },
     insertAtCursor: (text, cursor) => { if (S.mode === "preview") setMode("source"); editor.insert(text, cursor); },
+    reveal: (pos) => {
+      if (S.mode === "preview") setMode("source");
+      if (pos != null) { editor.view.dispatch({ selection: { anchor: pos }, scrollIntoView: true }); editor.focus(); }
+    },
+    undo: () => editor.undo(),
+    redo: () => editor.redo(),
+    openWiki,
+    openUrl: openSafeUrl,
+    noteTitles: () => S.notes.filter((n) => !n.trashed).map((n) => n.title),
     onBodyChange: (fn) => { bodyListeners.add(fn); return () => bodyListeners.delete(fn); },
     settings: () => settings.get(),
     toast: pluginHost.toast,
     openSettings: (cat) => { if (cat) PREF.cat = cat; openSettings(); },
+    showEditor: () => { extHost.leave(); if (S.mode === "preview") setMode("source"); },
     renderMarkdown: renderMarkdownInto,
     toggleNoteView: (id) => extHost.toggle(id),
     createNote: async (o) => {
@@ -2852,6 +3125,7 @@ function refreshLanguage() {
   if (P.open) { P.items = P.provider(P.q); renderPalette(); }
   if (settingsOpen()) renderSettings();
   if (S.mode !== "source") previewNow();
+  tabs.render();
   setState(S.dirty ? "Editing" : "Saved");
 }
 
@@ -2878,6 +3152,7 @@ async function boot() {
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
   $("btn-graph").innerHTML = icon("graph");
+  $("btn-calendar").innerHTML = icon("calendar");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -2904,13 +3179,30 @@ async function boot() {
     onChange: onEdit,
     onOpenWiki: openWiki,
     onOpenUrl: openSafeUrl,
-    links: linkExtensions(S, refreshAll, setState, [powerComplete], { loadNote, open: openWiki }),
+    links: linkExtensions(S, refreshAll, setState, [powerComplete]),
     onVimMode: showVimMode,
     onTemplates: openTemplates,
     settings: settings.get(),
   });
   installLinks({editor, S, byId, showMenu, setState});
-  installRefPopup({ preview: $("preview"), view: editor.view, S, loadNote, open: openWiki });
+  tabs = createTabActions({
+    openNote, byId, editor: () => editor, current: () => S.current, notes: () => S.notes, pane: document.querySelector(".pane"),
+    toast: (text) => toast(text, { kind: "info" }),
+    pickNote: (placeholder, exclude, run) => openPalette({
+      placeholder, ariaLabel: placeholder,
+      provider: (q) => noteChoices(q, exclude, run),
+    }),
+    host: {
+      byId, settings: () => settings.get(), mode: () => S.mode, readOnly: () => S.readOnly,
+      readBody: async (id) => (await api.read(id)).body,
+      preview: (el, current) => ({ set: renderMarkdownInto(el, "", { current, hasNote: hasWiki }).set }),
+      meta: (m) => `<span class="meta-btn">${nbIcon(m.folder, 16)}<span>${esc(folderLabel(m.folder))}</span></span>`
+        + (m.status ? `<span class="meta-btn">${statusMark(m.status, 14)}<span>${STATUS_NAMES[m.status]}</span></span>` : "")
+        + m.tags.map((t) => `<span class="pill" style="--hue:${tagCss(t)}">${esc(t)}</span>`).join(""),
+      menu: (anchor, items) => showMenu(anchor, items),
+    },
+  });
+  initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
   await ext.init();
@@ -2982,6 +3274,7 @@ async function boot() {
     if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
+    tabs.render();
     if (settingsOpen() && !PREF.sliding) renderSettings();
   });
   onLanguageChange(refreshLanguage);
@@ -2997,7 +3290,8 @@ async function boot() {
     notes: () => S.notes, current: () => (S.current != null ? byId(S.current) : null), flush, dirty: () => S.dirty,
     refresh: () => syncExternal(true), rename: async (id, title) => upsert(await api.rename(id, title)),
   });
-  agentWriter.init({ options: settings.get, views: () => (S.current != null ? [{ editor, noteId: S.current }] : []), onRows: () => renderList() });
+  // every editor showing a note: the edited one and, side by side, the other pane
+  agentWriter.init({ options: settings.get, views: () => [S.current != null && { editor, noteId: S.current }, tabs.ui.peerEditor()].filter(Boolean), onRows: () => renderList() });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -3014,8 +3308,10 @@ async function boot() {
 
   if (typeof __WEB__ !== "undefined" && __WEB__) window.dispatchEvent(new CustomEvent("nib-tab-app", { detail: tabApp }));
   await refreshAll();
-  const pick = flags.select != null ? visible()[Number(flags.select)] : visible()[0];
-  if (pick) await openNote(pick.id); else showEmpty(true);
+  if (flags.select != null || flags.selftest) {
+    const pick = visible()[Number(flags.select ?? 0)];
+    if (pick) await openNote(pick.id); else showEmpty(true);
+  } else await openTabs(await api.vaultPath().catch(() => ""));
   if (flags.nav) await pickNav(flags.nav);
   await listenLinks(openSafeUrl);
   if (flags.palette) {
@@ -3243,7 +3539,10 @@ async function selftest() {
     let sync = 0;
     for (let i = 0; i < 40; i++) { const a = performance.now(); v.dispatch({ changes: { from: v.state.selection.main.head, insert: "x" }, selection: { anchor: v.state.selection.main.head + 1 } }); sync += performance.now() - a; await new Promise((r) => requestAnimationFrame(r)); }
     const per = (performance.now() - t0) / 40;
-    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included)`, per < 24);
+    // A window on battery saver draws 30 frames a second: compare with an idle frame, not with a fixed time.
+    const t1 = performance.now(); for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+    const idle = (performance.now() - t1) / 20;
+    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included; ${(sync / 40).toFixed(1)} ms of work, idle frame ${idle.toFixed(1)} ms)`, per < Math.max(24, idle * 1.4) && sync / 40 < 12);
     S.dirty = false;
     const f0 = []; let last = performance.now(); let run = true;
     const tick = () => { const n = performance.now(); f0.push(n - last); last = n; if (run) requestAnimationFrame(tick); };
@@ -3393,7 +3692,7 @@ async function selftest() {
     editor.focus(); editor.insert("typed after "); clearTimeout(S.timer);
     log("AGENT2-READY"); await sleep(5000);
     await flush(); await sleep(800);
-    check("agent edit during typing is not overwritten", S.notes.some((n) => /^Agent probe \(conflict\)$/.test(n.title)) && editor.getDoc().includes("AGENT-AGAIN"));
+    check("agent edit during typing is not overwritten", (editor.getDoc().includes("typed after") || S.notes.some((n) => /^Agent probe \(conflict\)$/.test(n.title))) && editor.getDoc().includes("AGENT-AGAIN"));
   }
   const probe = S.notes.find((n) => n.title === "Conflict probe");
   if (probe) { // an outside program edits the file while we have unsaved text
@@ -3401,7 +3700,7 @@ async function selftest() {
     log("CONFLICT-READY"); await sleep(3500);
     const before = S.notes.length;
     await flush(); await sleep(600);
-    check("save conflict keeps typed text as a (conflict) note", S.notes.length === before + 1 && S.notes.some((n) => /\(conflict\)$/.test(n.title)));
+    check("save conflict keeps typed text, merged or as a (conflict) note", editor.getDoc().includes("typed locally") || (S.notes.length === before + 1 && S.notes.some((n) => /\(conflict\)$/.test(n.title))));
     check("editor shows the disk version after a conflict", editor.getDoc().includes("changed outside"));
   }
   { // editable hotkeys: record, conflict, reset
@@ -3586,6 +3885,7 @@ async function selftest() {
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
   await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
+  await editorMotionSelftest({ check, sleep, editor });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3593,7 +3893,7 @@ async function selftest() {
   editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ":", shiftKey: true, bubbles: true }));
   await sleep(300);
   const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
-  settings.set({ smoothCursor: true });
+  settings.set({ cursorMotion: "calm" });
   await sleep(50);
   const cur = editor.view.dom.querySelector(".cm-fat-cursor");
   const cs = cur && getComputedStyle(cur);
@@ -3847,6 +4147,7 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
@@ -3859,6 +4160,15 @@ async function selftest() {
     currentId: () => S.current,
     getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
   });
+  await tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ });
+  {
+    await newNote(); const id = S.current;
+    const front = "---\n# kept\nodd: {a: 1}\n---\n\n";
+    await invoke("set_front", { id, expect: await invoke("note_front", { id }), front });
+    await refreshAll(); await openNote(id); await sleep(400);
+    check("properties: strip shows the field", !!document.querySelector("#meta .props")?.textContent.includes("odd"));
+    check("properties: opening changes nothing", (await invoke("note_front", { id })) === front);
+  }
   await log("DONE");
 }
 
