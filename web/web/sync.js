@@ -10,8 +10,9 @@ const FOLDER = "application/vnd.google-apps.folder";
 const MAX_FILE = 50 * 1024 * 1024;
 const DELETE_FLOOR = 10;
 export const CONFIG = ".nib/config.json";
+export const SMART = ".nib/smart.json";
 export const PROPERTIES = ".nib/properties.json";   // types and select colours of note properties
-const shared = (path) => path === CONFIG || path === PROPERTIES;   // last writer wins, no conflict copy
+const shared = (path) => path === CONFIG || path === PROPERTIES || path === SMART;   // last writer wins, no conflict copy
 
 /** Tests (and local development) can point the Drive calls at a mock server. */
 const devUrls = () => {
@@ -187,7 +188,7 @@ export async function runCycle(local, remote, base, nowMs = Date.now()) {
         }
         case "conflict": {
           if (shared(a.path)) {
-            // settings: last writer wins, no conflict copy
+            // settings and smart folders: last writer wins, no conflict copy
             const data = await local.read(a.path);
             const f = await remote.update(a.file.id, data);
             base[a.path] = { md5: md5(data), id: f.id };

@@ -1,0 +1,242 @@
+[
+ {
+  "name": "unchanged",
+  "body": "# Title\n\nThe quick brown fox jumps over the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": 25
+ },
+ {
+  "name": "text added above",
+  "body": "New first line\n# Title\n\nThe quick brown fox jumps over the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": 40
+ },
+ {
+  "name": "left side rewritten, right side intact",
+  "body": "# Title\n\nThe slow red fox jumps over the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": 22
+ },
+ {
+  "name": "right side rewritten, left side intact",
+  "body": "# Title\n\nThe quick brown fox sits by the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": 25
+ },
+ {
+  "name": "both sides rewritten",
+  "body": "# Title\n\nThe slow red fox sits by the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ },
+ {
+  "name": "passage gone",
+  "body": "# Title\n\nThe quick brown owl jumps over the lazy dog.\n\nSecond paragraph here.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ },
+ {
+  "name": "retyped far away only",
+  "body": "# Title\n\nThe quick brown owl jumps over the lazy dog.\n\nSecond paragraph here.\nA fox appears.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ },
+ {
+  "name": "a second copy elsewhere does not matter",
+  "body": "# Title\n\nThe quick brown fox jumps over the lazy dog.\n\nSecond paragraph here.\nA fox appears.\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "# Title\n\nThe quick brown ",
+   "after": " jumps over the lazy dog.\n\nSecond paragraph here.\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": 25
+ },
+ {
+  "name": "two identical places are ambiguous",
+  "body": "x same y\nx same y\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "same",
+   "new": "other",
+   "before": "x ",
+   "after": " y\n",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ },
+ {
+  "name": "append goes to the end",
+  "body": "abc 😀",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "",
+   "new": "\nmore",
+   "before": "abc 😀",
+   "after": "",
+   "end": true,
+   "base": "x"
+  },
+  "at": 6
+ },
+ {
+  "name": "astral characters count in UTF-16",
+  "body": "😀😀 one two",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "two",
+   "new": "2",
+   "before": "😀😀 one ",
+   "after": "",
+   "end": false,
+   "base": "x"
+  },
+  "at": 9
+ },
+ {
+  "name": "already applied insertion",
+  "body": "- a\n- b\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "- a\n",
+   "new": "- a\n- b\n",
+   "before": "",
+   "after": "",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ },
+ {
+  "name": "insertion not yet applied",
+  "body": "- a\n",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "- a\n",
+   "new": "- a\n- b\n",
+   "before": "",
+   "after": "",
+   "end": false,
+   "base": "x"
+  },
+  "at": 0
+ },
+ {
+  "name": "long unique text survives new surroundings",
+  "body": "totally new\nthis is a long unique sentence that certainly occurs once only\nother",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "this is a long unique sentence that certainly occurs once only",
+   "new": "short",
+   "before": "before before before ",
+   "after": "after after after after",
+   "end": false,
+   "base": "x"
+  },
+  "at": 12
+ },
+ {
+  "name": "short unique text does not",
+  "body": "totally new\nfox\nother",
+  "s": {
+   "id": "1",
+   "agent": "a",
+   "created": 0,
+   "old": "fox",
+   "new": "cat",
+   "before": "before before before ",
+   "after": "after after after after",
+   "end": false,
+   "base": "x"
+  },
+  "at": null
+ }
+]

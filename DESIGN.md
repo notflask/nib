@@ -40,6 +40,8 @@ Vault: `NOTES_VAULT=/path` or "Open vault folder…" in the palette (remembered)
 A vault is a folder of `.md` files; subfolders are notebooks. Front matter keys: `status: active|hold|done|dropped`, `tags: a, b`, `pinned: true`.
 Keys: ⌘K palette · ⌘N new · ⌘S save · ⌘F filter · ⌘1 write · ⌘2 source · ⌘\ sidebar · ⌘[ ⌘] history · ⌘⇧⌫ trash · ⌘B ⌘I bold, italic · ⌘click opens a link. Autosave 0.7 s after typing. ⌘⇧F searches and replaces in all notes (panel over the note list: case, whole word, regex, notebook and tag filters, per-match include/exclude, one undo for the whole replace; titles are searched, not replaced; regex replacements take `$1`, `$<name>`, `$&`, `\n`). A note that changed since the search is skipped, never overwritten. `[[` completes note titles. Renaming rewrites `[[links]]` everywhere. `[[Note#Heading]]` and `[[Note^block-id]]` (a block is named by ` ^id` at its end) jump there; `#` and `^` complete inside `[[`; `![[…]]` embeds the section in the preview; hover or long-press a link to peek. Trash lives in `<vault>/.trash`. Outside changes appear within 1.5 s; the note you are editing is never overwritten.
 
+Start page (⌘⇧H, `web/js/home`), task view (⌘⌥T, `web/js/tasks`: every `- [ ]` of the vault) and smart folders (saved searches in `<vault>/.nib/smart.json`, synced; search also takes `modified:N`, changed in the last N days; `web/js/smart`) take the calendar's place or its sidebar.
+
 ## Settings
 `web/js/settings.js` is the single place for defaults, validation, storage (in-app, no files to edit) and change events. The sheet opens with ⌘, (or the sliders button, or the palette) and applies live.
 Options: theme (system/light/dark), code theme (Shu, Quiet), open notes in (Write/Source), editor font (Mono default, Serif, Sans), font size, line height, line numbers (off, absolute, relative), word wrap, Vim keys.
@@ -102,3 +104,6 @@ All app shortcuts are registered in `ACTIONS` (main.js) and editable in Settings
 
 ## Performance notes
 Sidebar/list slide keeps the editor column at its final width while the panes animate, so CodeMirror lays out once. Selftest measures typing in a 5,000-line note and the worst frame of a sidebar toggle. Known limit: a single paragraph of thousands of consecutive lines (no blank lines) forces Lezer to re-parse it on every keystroke.
+
+### Suggestions
+An agent may propose instead of write (`suggest_edit`, or every text write when the vault is set to "Suggest only"). Proposals live in `<vault>/.nib/suggestions/` (not synced); `web/js/suggest.js` draws them over the note with a card per change and one bar, and accepting is an ordinary undoable edit. A passage that changed is shown as such and never applied elsewhere.

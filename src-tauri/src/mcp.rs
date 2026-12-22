@@ -82,13 +82,19 @@ pub struct Entry {
     id: u64,
     #[serde(skip)]
     generation: usize,
-    agent: String,
-    action: &'static str,
+    pub(crate) agent: String,
+    pub(crate) action: &'static str,
     note: Option<String>,
     note_id: Option<usize>,
     /// Characters of new text when the call changed a note body; the editor plays such edits back.
     chars: Option<usize>,
     at: u64,
+}
+#[cfg(test)]
+impl Entry {
+    pub(crate) fn test(agent: &str) -> Self {
+        Self { id: 0, generation: 0, agent: agent.into(), action: "list", note: None, note_id: None, chars: None, at: 0 }
+    }
 }
 #[derive(Default)]
 struct Log {
@@ -202,6 +208,7 @@ fn tools() -> V {
         "Move an active note to recoverable trash.",
         "@",
     );
+    crate::suggest::tools(&mut add);
     list.extend(crate::annot::tools());
     json!({"tools":list})
 }
@@ -399,6 +406,9 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
     if crate::annot::handles(name) {
         return crate::annot::mcp(&v.root, n, name, a, &e.agent);
     }
+    if let Some(result) = crate::suggest::tool(v, id, base_id + id, name, a, e) {
+        return result;
+    }
     let old = n.clone();
     let result = match name {
         "create_note" => Ok(()),
@@ -450,7 +460,7 @@ fn execute(v: &mut Vault, name: &str, a: &V, e: &mut Entry) -> Result<V> {
 }
 
 /// The body with its single occurrence of `old` replaced. Overlapping matches count as several.
-fn replace_once(body: &str, old: &str, new: &str) -> Result<String> {
+pub(crate) fn replace_once(body: &str, old: &str, new: &str) -> Result<String> {
     let Some(first) = old.chars().next() else {
         return Err("old_text is empty. Use append_to_note to add text".into());
     };
@@ -552,6 +562,7 @@ fn handle(
                     "append_to_note" | "replace_note_body" | "edit_note" | "move_note" | "set_note_meta" | "add_annotation" | "reply_annotation" | "resolve_annotation" => {
                         "write"
                     }
+                    "suggest_edit" | "withdraw_suggestion" => "suggest",
                     "trash_note" => "delete",
                     _ => "list",
                 };
@@ -578,9 +589,11 @@ fn handle(
                         &mut entry,
                     )
                 };
-                reply.changed = write && outcome.is_ok();
+                // a suggestion changes no note: nothing to reload, nothing unread
+                let wrote = write && entry.action != "suggest";
+                reply.changed = wrote && outcome.is_ok();
                 if outcome.is_ok() && entry.note_id.is_some() {
-                    if let Some(i) = entry.note_id.filter(|_| write) {
+                    if let Some(i) = entry.note_id.filter(|_| wrote) {
                         v.notes[i].unread = action != "delete";
                         crate::agent_activity::save(v);
                     }
@@ -844,6 +857,9 @@ pub fn start(app: AppHandle) {
                         &app.state::<App>(),
                         req,
                         |changed, e| {
+                            if e.action == "suggest" {
+                                let _ = app.emit("agent-suggest", &e);
+                            }
                             if changed {
                                 if e.chars.is_some() {
                                     // before "vault-changed", so the editor knows who wrote when it reloads
@@ -1389,7 +1405,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            14 + crate::annot::tools().len()
+            17 + crate::annot::tools().len()
         );
         let create = call(
             "create_note",

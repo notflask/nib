@@ -118,9 +118,9 @@ export function who(agent) {
   const k = KINDS.find(([re]) => re.test(agent));
   return k ? { kind: k[1], name: k[2] } : { kind: "other", name: !agent || agent === "unnamed agent" ? tx("Agent") : String(agent).slice(0, 24) };
 }
-const badge = (agent, size) => logoSvg(agent, size) || icon("bot", size);
+export const badge = (agent, size) => logoSvg(agent, size) || icon("bot", size);
 
-class Caret extends WidgetType {
+export class Caret extends WidgetType {
   constructor(agent, below) { super(); this.agent = agent; this.below = below; }
   eq(o) { return o.agent === this.agent && o.below === this.below; }
   toDOM() {

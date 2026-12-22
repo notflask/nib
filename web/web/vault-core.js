@@ -393,7 +393,7 @@ export function parseQuery(q) {
     let field, value;
     if (s.startsWith("#")) { field = "tag"; value = s.slice(1); }
     else {
-      const f = ["book", "tag", "status", "title", "body", "any"].find((k) => s.startsWith(k + ":"));
+      const f = ["book", "tag", "status", "title", "body", "modified", "any"].find((k) => s.startsWith(k + ":"));
       if (f) { field = f; value = s.slice(f.length + 1); } else { field = "any"; value = s; }
     }
     if (value) out.push({ field, value, negative });
@@ -436,6 +436,7 @@ function evaluate(id, n, terms) {
     if (t.field === "book") found = book === v || book.startsWith(v + "/");
     else if (t.field === "status") found = STATUS_NAMES[st] === v || (st === 0 && v === "none") || (st === 2 && (v === "hold" || v === "on-hold")) || (st === 3 && v === "done") || String(parseInt(v, 10)) === String(st) && /^-?\d+$/.test(v);
     else if (t.field === "tag") found = ts.includes(v);
+    else if (t.field === "modified") found = /^\d+d?$/.test(v) && Date.now() - n.modified <= parseInt(v, 10) * 86400000; // changed in the last N days
     else if (t.field === "any" && v.indexOf(":") > 0 && matches((c.props ??= pairs(n.front)), v)) { found = true; weight = 3; }
     else {
       const title = t.field !== "body" ? ranges(n.title, ltitle, v) : null;
