@@ -1,0 +1,3 @@
+/* Calendar, start page and tasks: loaded with the first of them (web/js/lazy-style.js). */
+@import "./calendar.css";
+@import "./views.css";

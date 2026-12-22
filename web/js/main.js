@@ -36,6 +36,7 @@ import { openShare, sharesPage, TEXT as SHARE } from "./share-ui.js";
 import { keys as shareKeys } from "./share-api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createTabActions } from "./tabs-actions.js";
+import { lazyStyle } from "./lazy-style.js";
 import { createSmart, TEXT as SMART } from "./smart/index.js";
 import { mergeBodies } from "./recover.js";
 import { panes, TEXT as TABS } from "./tabs.js";
@@ -1269,7 +1270,7 @@ async function showCalendar() {
   if (calendarOpen()) { calendar.close(); return; }
   await flush(); // dates typed just now count
   if (!calendar) {
-    const { createCalendar } = await import("./calendar/view.js");
+    const [{ createCalendar }] = await Promise.all([import("./calendar/view.js"), lazyStyle("covers")]);
     calendar ||= createCalendar(viewHost());
   }
   closeViews();
@@ -1279,6 +1280,7 @@ async function showCalendar() {
 }
 async function showView(name) {
   await flush();
+  await lazyStyle("covers");
   if (name === "home" && !home) { const { createHome } = await import("./home/view.js"); home ||= createHome(viewHost()); }
   if (name === "tasks" && !tasks) { const { createTasks } = await import("./tasks/view.js"); tasks ||= createTasks(viewHost()); }
   const view = name === "home" ? home : tasks;
