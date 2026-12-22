@@ -126,5 +126,6 @@ export function createStickyHeadings({ scroller, column, body, preview, getView,
   new MutationObserver(later).observe(view.contentDOM, { childList: true, subtree: true, characterData: true });
   new MutationObserver(later).observe(preview, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   new MutationObserver(measure).observe(column, { attributes: true, attributeFilter: ["data-mode"] });
+  later();
   return { refresh: measure };
 }

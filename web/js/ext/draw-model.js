@@ -1,6 +1,8 @@
 // Drawing model: scene validation, geometry and SVG building. Pure DOM-free logic except `picture`, which makes SVG nodes.
 // A scene is an array of elements: { id, k, p, c, w, fill?, dash?, rough?, g?, start?, end?, text? }
 //   k: r(ectangle) e(llipse) d(iamond) l(ine) a(rrow) p(en) t(ext)   p: points [[x,y],…]   c: palette index   w: 1|2|4|8
+import { cardOf, cardText } from "./card-model.js";
+
 export const LIMITS = { bytes: 1048576, elements: 500, points: 20000, text: 512, coord: 1e6 };
 export const PALETTE = ["ink", "accent", "tag-0", "tag-1", "tag-2", "tag-3"];
 export const WIDTHS = [1, 2, 4, 8];
@@ -87,7 +89,7 @@ export function hit(s, pt, tol = 6) {
   const a = Math.abs(pt[0] - cx) / rx, b = Math.abs(pt[1] - cy) / ry;
   const m = s.k === "e" ? Math.hypot(a, b) : s.k === "d" ? a + b : Math.max(a, b);
   const slack = t / Math.min(rx, ry);
-  return s.fill ? m <= 1 + slack : Math.abs(m - 1) <= slack;
+  return s.fill || cardOf(s) ? m <= 1 + slack : Math.abs(m - 1) <= slack;
 }
 
 // ── SVG ──────────────────────────────────────────────────────────────────────
@@ -101,7 +103,15 @@ export function render(s, color) {
   const { x, y, width: w, height: h } = box(s.p), cx = x + w / 2, cy = y + h / 2;
   const g = svg("g", { stroke: color, "stroke-width": s.w, "stroke-linejoin": "round", "stroke-linecap": "round", fill: s.fill && isShape(s.k) && s.k !== "t" ? color : "none", "fill-opacity": 0.18 });
   if (s.dash) g.setAttribute("stroke-dasharray", `${s.w * 4} ${s.w * 3}`);
-  if (s.k === "t") {
+  const card = cardOf(s);
+  if (card) {
+    // everywhere outside the whiteboard itself (previews, shared pages, exports) a card is its title, nothing else
+    const room = Math.max(1, Math.floor((w - 24) / 8.6));
+    const name = card.title.length > room ? card.title.slice(0, room - 1) + "…" : card.title;
+    const node = svg("text", { x: x + 12, y: y + 26, "font-size": 15, "font-family": "sans-serif", stroke: "none", fill: color, "fill-opacity": 1 });
+    node.textContent = name;
+    g.append(svg("rect", { x, y, width: w, height: h, rx: 12 }), node);
+  } else if (s.k === "t") {
     const node = svg("text", { x, y: y + FONT * 0.85, "font-size": FONT, "font-family": "sans-serif", stroke: "none", fill: color, "fill-opacity": 1 });
     node.textContent = s.text; // text node: never parsed as markup
     g.append(node);
@@ -200,5 +210,8 @@ export function selftestDraw(check) {
   check("draw text is inert in SVG output", !!t && t.textContent.includes("<script>") && !root.querySelector("script") && !root.querySelector("img") && !window.__ndXss && svgIsClean(root));
   const dirty = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><script/></svg>', "image/svg+xml").documentElement;
   check("draw svg allow-list rejects scripts and handlers", !svgIsClean(dirty));
+  const card = { id: 8, k: "r", p: [[0, 0], [240, 128]], c: 0, w: 1, text: cardText("secret-link-id", "Exam plan") };
+  const shown = picture([card], { output: true });
+  check("draw note card: only the title leaves the whiteboard", shown.textContent === "Exam plan" && !new XMLSerializer().serializeToString(shown).includes("secret-link-id") && hit(card, [120, 60], 4));
   check("draw rough rendering is deterministic", new XMLSerializer().serializeToString(render({ ...rect, rough: true }, "#000")) === new XMLSerializer().serializeToString(render({ ...rect, rough: true }, "#000")));
 }

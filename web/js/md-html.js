@@ -8,6 +8,7 @@ import {
 import { blockMath, inlineMath } from "./math-syntax.js";
 import { degrade } from "./refs.js";
 import { staticChart } from "./ext/chart-svg.js";
+import { redactCards } from "./ext/card-model.js";
 import { EXPORT_CSS, parseTable, staticTable } from "./ext/table-model.js";
 
 const STYLE = `<style>
@@ -26,7 +27,7 @@ const ATTACHMENT = /\.attachments\/([\w.-]+)$/;
 
 /** `image(name)` is the URL to write for an attachment ("" leaves the picture out). */
 export function exportBody(markdown, image = () => "") {
-  const md = degrade(String(markdown)).replace(/\r\n?/g, "\n").replace(FRONT, "");
+  const md = degrade(redactCards(String(markdown))).replace(/\r\n?/g, "\n").replace(FRONT, "");
   const { body, defs } = extractFootnotes(md);
   const order = [];
   let inline = 0;

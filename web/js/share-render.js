@@ -11,6 +11,7 @@ import { findFences } from "./extensions.js";
 import { parseScene, picture } from "./ext/draw-model.js";
 import { inkPicture, isInkSource, parseInk } from "./ext/ink-model.js";
 import { parseRef } from "./refs.js";
+import { redactCards } from "./ext/card-model.js";
 import { sanitize, safeHref } from "./share-sanitize.js";
 import { leftOut } from "./share-leftout.js";
 
@@ -182,7 +183,7 @@ export async function renderShare(body, { origin = "", exists = () => false } = 
   stage.append(host);
   document.body.append(stage);
   try {
-    const clean = body.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+    const clean = redactCards(body).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
     const { body: md, made } = await figures(clean, skipped);
     const preview = createPreview(host, { hasNote: () => true, staticView: true });
     const slow = new Promise((_, reject) => setTimeout(() => reject(new Error("render timeout")), 45000));

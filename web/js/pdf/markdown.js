@@ -4,6 +4,7 @@
 // (#"…"), so nothing in a note is ever read as markup. Only two things are written as source: math, after it has
 // been checked (latex.js), and the fixed function names below. Formulas are left as placeholders until assemble(),
 // because the caller first has to find out which of them Typst accepts.
+import { redactCards } from "../ext/card-model.js";
 import { formatDate, formatNumber, parseTable, safeUrl, tableData } from "../ext/table-model.js";
 import { staticChart } from "../ext/chart-svg.js";
 import { Marked } from "marked";
@@ -216,7 +217,7 @@ export function convert(notes, options = {}) {
       if (out) return out;
     }
     if (["mermaid", "nib-draw", "plot", "nib-plot", "plot3d"].includes(lang)) doc.unrendered.add(lang);
-    return `#raw(${str(t.text)}, block: true${/^[\w+#.-]+$/.test(lang) ? `, lang: ${str(lang)}` : ""});`;
+    return `#raw(${str(lang === "nib-draw" ? redactCards(t.text) : t.text)}, block: true${/^[\w+#.-]+$/.test(lang) ? `, lang: ${str(lang)}` : ""});`;
   }
 
   function list(t, ctx) {

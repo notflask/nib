@@ -16,7 +16,7 @@ export const TEXT = i18nObject("slash", {
   plot: "Plot", mermaid: "Mermaid diagram", chart: "Chart", cols2: "2 columns", cols3: "3 columns", kanban: "New kanban board", header: "Header", value: "Value",
   callout: f("Callout: {0}"), fold: "Foldable callout", details: "Collapsible section", deflist: "Definition list",
   footnote: "Footnote", toc: "Table of contents", highlight: "Highlight", kbd: "Keyboard key", due: "Due date",
-  summary: "Summary", term: "Term", definition: "Definition",
+  summary: "Summary", term: "Term", definition: "Definition", dictate: "Dictate",
 });
 
 let host = {};   // { openTemplates } — set by main.js
@@ -60,6 +60,7 @@ function entries() {
     { id: "wiki", kind: "text", text: "[[¦]]", hint: "[[ ]]", words: "note link wiki", complete: true },
     { id: "date", kind: "text", text: today(), hint: today(), words: "date today day" },
     { id: "time", kind: "text", text: now(), hint: now(), words: "time now clock" },
+    host.dictate && { id: "dictate", kind: "run", run: () => host.dictate(), words: "dictate voice speech microphone" },
     host.openTemplates && { id: "template", kind: "run", run: () => host.openTemplates(), words: "template snippet" },
     isEnabled("plot") && { id: "plot", kind: "block", text: "```plot\nx: -2pi..2pi\n¦sin(x)\n```", words: "plot graph chart function" },
     isEnabled("chart") && { id: "chart", kind: "run", run: () => commands().find((c) => c.id === "chart:insert")?.run(), words: "chart diagram graph bar line pie donut scatter" },

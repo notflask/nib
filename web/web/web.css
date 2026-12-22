@@ -87,6 +87,7 @@ html[data-layout="narrow"] .pane-bar #modes { position: static; transform: none;
 html[data-layout="narrow"] .pane-bar .segmented button { width: 44px; }
 html[data-layout="narrow"] #btn-outline, html[data-layout="narrow"] #btn-focus, html[data-layout="narrow"] #btn-back, html[data-layout="narrow"] #btn-forward, html[data-layout="narrow"] #btn-tags { display: none; }
 html[data-layout="narrow"] .pane-bar .bar-group { gap: 0; }
+html[data-layout="narrow"] .pane-bar:has(#btn-dictate) .icon-btn { width: 38px; min-width: 0; }
 
 /* the editor stays clear of the keyboard and the home indicator */
 html.web .toast, html.web #toasts { bottom: max(var(--s5, 20px), env(safe-area-inset-bottom)); }

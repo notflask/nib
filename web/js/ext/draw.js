@@ -148,11 +148,19 @@ export function activate(api) {
   // a handwriting block is unreadable as text, so the editor shows only its picture
   api.registerBlockRenderer(LANG, { preview: view, editorWidget: true, replaces: (source) => isInkSource(source) && source.trimEnd().endsWith("]}") });
 
-  const insertNew = (pos) => openEditor([], (text) => {
-    const block = "```" + LANG + "\n" + text + "\n```\n";
-    if (pos == null) api.note.insertAtCursor("\n" + block);
-    else api.note.replaceRange(pos, pos, block);
-  });
+  const insertNew = (pos) => {
+    let last = null; // once inserted, later autosaves rewrite that block instead of adding another
+    openEditor([], (text) => {
+      const mine = last != null && blocks().find((b) => b.source.trimEnd() === last);
+      if (mine) api.note.replaceRange(mine.from, mine.to, text + "\n");
+      else {
+        const block = "```" + LANG + "\n" + text + "\n```\n";
+        if (pos == null) api.note.insertAtCursor("\n" + block);
+        else api.note.replaceRange(pos, pos, block);
+      }
+      last = text;
+    });
+  };
   api.registerCommand({ id: "insert", title: TEXT.insert, icon: "pen", run: () => insertNew(null) });
   api.registerSlash({ id: "draw", label: TEXT.slash, detail: TEXT.slashHint, run: (_view, pos) => insertNew(pos) });
   const first = (ink) => blocks().findIndex((b) => isInkSource(b.source) === ink);
