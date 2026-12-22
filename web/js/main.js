@@ -5,6 +5,7 @@ import { i18nObject, tx, txn, N, locale, setLanguage, onLanguageChange, getLangu
 import { transfer, editorDrop, routeLink, listenLinks } from "./note-drag.js";
 import { dot, unreadFolders } from "./agent-activity.js";
 import { agentWriter } from "./agent-writer.js";
+import { suggestions } from "./suggest.js";
 import { platformTest } from "./platform.js";
 import { initWindowControls } from "./wincontrols.js";
 import { startConfigSync } from "./config-sync.js";
@@ -446,7 +447,7 @@ function noteRow(n, preview = false) {
   const status = c.rowStatus && n.status ? `<span class="status" aria-label="${STATUS_NAMES[n.status]}">${statusMark(n.status, 16)}</span>` : "";
   return `<button class="row" data-density="${c.listDensity}" style="--title-lines:${c.titleLines};--excerpt-lines:${c.excerptLines}" ${preview ? "inert" : `data-id="${n.id}" draggable="${!n.trashed}" aria-selected="${n.id === S.current}"`}>
     ${c.rowPath ? `<div class="row-top">${nbIcon(n.folder, 14, n.folder ? "notebook" : "notes")}<span>${esc(folderLabel(n.folder))}</span></div>` : ""}
-    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span></div>
+    <div class="row-title">${agentWriter.rowMark(n.id) || (n.unread && !n.trashed ? dot() : "")}${n.pinned ? `<span class="pin">${icon("pin", 14)}</span>` : ""}${status}<span class="t">${marked(n.title, hit?.title, esc)}</span>${preview || n.trashed ? "" : suggestions.rowMark(n.id)}</div>
     ${info ? `<div class="row-info">${info}</div>` : ""}
     ${c.rowExcerpt && excerpt ? `<div class="row-excerpt">${marked(excerpt, hit?.body, esc)}</div>` : ""}</button>`;
 }
@@ -706,6 +707,7 @@ async function refreshAll() {
   renderNav();
   renderChrome();
   tabs.reconcile();
+  suggestions.sync();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
   calendar?.refresh();
 }
@@ -770,6 +772,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   const at = switched && !fragment ? t.scroll : null;
   t.state = null;
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
+  suggestions.sync();
   setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
@@ -923,7 +926,7 @@ async function showFirstOrEmpty(at = 0) {
   const list = visible();
   const first = list[Math.max(0, Math.min(at, list.length - 1))];
   if (first) await openNote(first.id, { push: false });
-  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); }
+  else { S.current = null; tabs.model.empty(); showEmpty(true); renderList(); renderChrome(); tabs.render(); suggestions.sync(); }
 }
 
 async function go(delta) {
@@ -1363,6 +1366,8 @@ function paletteItems(q, notesOnly = false) {
   const commands = [
     ...telescope.extraCommands(),
     { id: "new", title: tx("New note"), keys: actionKeys("new"), icon: "compose", run: newNote },
+    ...(suggestions.pending() ? [["next", N("Next suggestion"), "arrowDown", "sg-next"], ["accept", N("Accept suggestion"), "check", "sg-accept"], ["reject", N("Reject suggestion"), "close", "sg-reject"], ["acceptAll", N("Accept all suggestions"), "check"], ["rejectAll", N("Reject all suggestions"), "close"]]
+      .map(([what, title, glyph, key]) => ({ id: "sg-" + what, title: tx(title), keys: key ? actionKeys(key) : "", icon: glyph, run: () => suggestions.run(what) })) : []),
     ...archiveCommands(cur, S.folders),
     shareItem(cur) && { ...shareItem(cur), icon: "globe" },
     ...org.commands(openNotebookPicker),
@@ -1393,7 +1398,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
+  const contextual = new Set(["sg-next", "sg-accept", "sg-reject", "new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1822,6 +1827,11 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...(typeof __WEB__ !== "undefined" && __WEB__ ? [] : [
+    { id: "sg-next", label: N("Next suggestion"), keys: "Mod+Alt+J", run: () => suggestions.run("next") },
+    { id: "sg-accept", label: N("Accept suggestion"), keys: "Mod+Alt+Y", run: () => suggestions.run("accept") },
+    { id: "sg-reject", label: N("Reject suggestion"), keys: "Mod+Alt+Backspace", run: () => suggestions.run("reject") },
+  ]),
   ...foldActions(() => editor.view),
   ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
@@ -3322,6 +3332,12 @@ async function boot() {
   });
   // every editor showing a note: the edited one and, side by side, the other pane
   agentWriter.init({ options: settings.get, views: () => [S.current != null && { editor, noteId: S.current }, tabs.ui.peerEditor()].filter(Boolean), onRows: () => renderList() });
+  // suggestions only in the edited pane, never in the read-only one
+  suggestions.init({
+    options: settings.get, views: () => (S.current != null && !byId(S.current)?.trashed ? [{ editor, noteId: S.current }] : []),
+    onRows: () => renderList(), saved: async () => { await flush(); return !S.dirty; },
+    preview: () => S.mode === "preview", show: () => setMode("source"), readOnly: () => S.readOnly,
+  });
   initAgents({ openNote: revealNote, onChanged: () => syncExternal(true), openSettings: () => { PREF.cat = "agents"; openSettings(); } });
   initTrayBridge({ newNote, openSettings, openAgents: () => { PREF.cat = "agents"; openSettings(); } });
   const paneBox = document.querySelector(".pane");
@@ -4181,6 +4197,7 @@ async function selftest() {
   await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
+  await (await import("./suggest-selftest.js")).suggestSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });
   await templates.templateVaultSelftest(check, templateContext());
   await conflictsTest(check, api);

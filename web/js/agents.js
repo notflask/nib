@@ -86,9 +86,9 @@ export async function initAgents({ openNote, onChanged, openSettings }) {
 
 // ── Settings page ────────────────────────────────────────
 export async function agentsPageHtml() {
-  let info, cfg, clients;
+  let info, cfg, clients, suggestOnly;
   try {
-    [info, cfg, clients] = await Promise.all([invoke("agents_info"), invoke("agents_get_config"), invoke("agents_detect")]);
+    [info, cfg, clients, suggestOnly] = await Promise.all([invoke("agents_info"), invoke("agents_get_config"), invoke("agents_detect"), invoke("suggestions_mode")]);
   } catch (e) {
     return `<div class="s-empty">${esc(tx("The agent server is not available. {error}", { error: String(e) }))}</div>`;
   }
@@ -107,6 +107,7 @@ export async function agentsPageHtml() {
   return `<div class="s-section">${tx("Server")}</div>
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-1)">${icon("info", 16)}</span><span class="s-text">${tx("Status")}<span class="s-hint">${tx("Local only. Agents authenticate with a private token.")}</span></span></div><span class="s-value ag-status">${status}</span></div>
     <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-2)">${icon("eye", 16)}</span><span class="s-text">${tx("Read-only")}<span class="s-hint">${tx("Agents can read and search, but not change notes.")}</span></span></div><button class="switch" role="switch" data-ag-readonly aria-checked="${cfg.readOnly}" aria-label="${tx("Read-only")}"></button></div>
+    <div class="s-row"><div class="s-label"><span class="s-ico" style="--hue:var(--tag-3)">${icon("marker", 16)}</span><span class="s-text">${tx("Changes to notes in this vault")}<span class="s-hint">${tx("Suggest only: a note changes when you accept the suggestion. New notes are still created.")}</span></span></div><div class="segmented text" role="group" aria-label="${tx("Changes to notes in this vault")}">${[[false, "edit", tx("Edit directly")], [true, "marker", tx("Suggest only")]].map(([on, glyph, label]) => `<button data-ag-suggest="${on}" aria-selected="${suggestOnly === on}">${icon(glyph, 16)}<span>${label}</span></button>`).join("")}</div></div>
     <div class="s-section">${tx("Agents")}</div>${rows}
     ${writing}
     ${showHint ? `<div class="s-block ag-hint"><p>${tx("Add an agent above and restart it. This hint disappears once an agent connects.")}</p><p>${tx("Another client? Copy the connection details:")}</p>
@@ -141,6 +142,8 @@ export function wireAgentsPage(root, rerender) {
       c.dataset.orig ??= c.textContent; c.textContent = tx("Copied"); clearTimeout(c._t); c._t = setTimeout(() => (c.textContent = c.dataset.orig), 1200);
       return;
     }
+    const mode = e.target.closest("[data-ag-suggest]");
+    if (mode) { await invoke("suggestions_set_mode", { only: mode.dataset.agSuggest === "true" }); return rerender(); }
     if (e.target.closest("[data-ag-show]")) { settings.set({ agentWrite: !settings.get().agentWrite }); return rerender(); }
     const speed = e.target.closest("[data-ag-speed]");
     if (speed) { settings.set({ agentSpeed: speed.dataset.agSpeed }); return rerender(); }
