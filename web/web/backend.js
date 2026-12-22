@@ -6,7 +6,7 @@ import { IdbStore, meta, wipeAll, setFence, fenceHolds, rescues } from "./store.
 import { TabOwner } from "./tabs.js";
 import { i18nObject } from "../js/i18n.js";
 import * as acct from "./account.js";
-import { LocalFiles, Drive, GoogleAuth, runCycle, conflictName, CONFIG, PROPERTIES } from "./sync.js";
+import { LocalFiles, Drive, GoogleAuth, runCycle, conflictName, CONFIG, PROPERTIES, SMART } from "./sync.js";
 import { emit } from "./tauri-event.js";
 import * as exporter from "./export.js";
 import * as pw from "./plugins-web.js";
@@ -298,6 +298,7 @@ const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padSt
 
 const layoutPath = ".nib/order.json";
 const scanned = new Map(); // body -> its calendar entries
+const scannedTasks = new Map(); // body -> all its tasks
 
 const handlers = {
   // — vault
@@ -308,6 +309,10 @@ const handlers = {
   },
   note_graph: () => V().linkEdges(),
   calendar_scan: async () => (await import("../js/calendar/model.js")).scanNotes(V().notes, scanned),
+  tasks_scan: async () => {
+    const m = await import("../js/calendar/model.js");
+    return m.scanNotes(V().notes, scannedTasks, m.scanTaskBody);
+  },
   calendar_export: ({ text }) => exporter.deliver([{ name: "calendar.ics", data: new TextEncoder().encode(text) }], "calendar"),
   read: ({ id }) => {
     const n = note(id);
@@ -370,6 +375,15 @@ const handlers = {
     let layout = { order: [], workspace: "" };
     try { layout = { ...layout, ...JSON.parse(V().readText(layoutPath) || "{}") }; } catch { /* unreadable: start over */ }
     return [V().generation, layout];
+  },
+  smart_read: () => V().readText(SMART),
+  smart_write: ({ json, base }) => {
+    JSON.parse(json);
+    const old = V().readText(SMART);
+    if (old !== (base ?? null)) fail("conflict");
+    if (old != null) try { JSON.parse(old); } catch { V().writeText(`.nib/smart-broken-${Date.now()}.json`, old); }
+    V().writeText(SMART, json);
+    syncSoon(1500);
   },
   config_read: () => V().readText(CONFIG),
   config_write: ({ json }) => { if (B.readOnly) return; V().writeText(CONFIG, json); syncSoon(1500); },
@@ -490,7 +504,7 @@ const handlers = {
 };
 
 // Refused in a read-only tab. (organization, config_write and resolve_link decide for themselves.)
-const WRITES = new Set(["write", "create", "rename", "set_status", "change_folder", "move_note", "set_pinned", "set_tags", "set_front", "properties_write", "trash", "restore", "replace_apply", "replace_undo", "conflict_apply", "save_image", "plugins_storage_set", "plugins_storage_delete"]);
+const WRITES = new Set(["write", "create", "rename", "set_status", "change_folder", "move_note", "set_pinned", "set_tags", "set_front", "properties_write", "trash", "restore", "replace_apply", "replace_undo", "conflict_apply", "save_image", "plugins_storage_set", "plugins_storage_delete", "smart_write"]);
 function refuseReadOnly() {
   if (!B.readOnly) return;
   announce({ blocked: true });

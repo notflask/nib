@@ -5,6 +5,8 @@ import { api } from "../api.js";
 import { applyPatch, itemsBetween, splice } from "./model.js";
 
 export const loadItems = () => invoke("calendar_scan");
+/** Every checkbox task, dated or not. */
+export const loadTasks = () => invoke("tasks_scan");
 /** Events and dated tasks between two dates ("YYYY-MM-DD", inclusive), one entry per occurrence. See itemsBetween. */
 export const eventsAndTasksBetween = async (from, to) => itemsBetween(await loadItems(), from, to);
 

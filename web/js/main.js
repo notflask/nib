@@ -36,6 +36,7 @@ import { openShare, sharesPage, TEXT as SHARE } from "./share-ui.js";
 import { keys as shareKeys } from "./share-api.js";
 import { icon, statusMark, STATUS_NAMES } from "./icons.js";
 import { createTabActions } from "./tabs-actions.js";
+import { createSmart, TEXT as SMART } from "./smart/index.js";
 import { mergeBodies } from "./recover.js";
 import { panes, TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
@@ -86,6 +87,7 @@ const S = {
   notes: [],
   matches: null,
   nav: "all",
+  view: "",       // "home" | "tasks" while that view covers the note
   query: "",
   current: null,
   dirty: false,
@@ -135,6 +137,7 @@ function inNav(n, nav) {
   if (n.trashed) return false;
   if (nav === "all") return true;
   if (nav === "pinned") return n.pinned;
+  if (nav.startsWith("smart:")) return smart.has(nav.slice(6), n.id);
   if (nav.startsWith("nb:")) { const p = nav.slice(3); return n.folder === p || n.folder.startsWith(p + "/"); }
   if (nav.startsWith("st:")) return n.status === Number(nav.slice(3));
   if (nav.startsWith("tag:")) return n.tags.includes(nav.slice(4));
@@ -156,6 +159,15 @@ function visible() {
 const folderLabel = (f) => (f ? f.split("/").join(" / ") : tx("Notes"));
 
 function setState(text) { $("save-state").textContent = tx(text); }  // literals passed here are extracted as translatable
+
+const smart = createSmart({
+  showMenu: (anchor, items) => showMenu(anchor, items),
+  changed: () => { renderNav(); renderList(); },
+  selected: () => S.nav,
+  pick: (key) => pickNav(key),
+  includes: (id) => { const n = byId(id); return !!n && inNav(n, "all"); },
+  readOnly: () => S.readOnly,
+});
 
 // ── Appearance ────────────────────────────────────────────
 const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -338,7 +350,7 @@ function navRow({ key, label, glyph, count, unread, indent = 0, branch = false }
   const toggle = branch ? `<span class="tree-fold" aria-expanded="${!S.fold[key]}">${icon("chevronDown", 14)}</span>` : "";
   const mark = pill || (book && !c.showIcons) ? "" : `<span class="glyph">${glyph}</span>`;
   const name = pill ? `<span class="pill" style="--hue:${tagCss(label)}">${esc(label)}</span>` : esc(label);
-  return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${S.nav === key}" style="--depth:${indent}">
+  return `<button class="nav-row" draggable="${book}" data-nav="${esc(key)}" aria-current="${(S.view || S.nav) === key}" style="--depth:${indent}">
     ${toggle}${mark}<span class="label">${name}</span>${unread ? dot() : ""}${c.showCounts ? `<span class="count">${count}</span>` : ""}</button>`;
 }
 
@@ -394,9 +406,17 @@ function renderNav() {
   $("nav").dataset.density = c.sidebarDensity;
   const live = S.notes.filter(n => inNav(n, "all"));
   const trash = S.notes.filter(n => inNav(n, "trash")).length;
-  let h = navRow({ key: "all", label: tx("All Notes"), glyph: icon("notes"), count: live.length });
+  let h = navRow({ key: "home", label: tx("Home"), glyph: icon("home"), count: "" });
+  h += navRow({ key: "all", label: tx("All Notes"), glyph: icon("notes"), count: live.length });
+  h += navRow({ key: "tasks", label: tx("Tasks"), glyph: icon("tasks"), count: "" });
   if (c.showTemplates) h += navRow({ key: "templates", label: tx("Templates"), glyph: icon("template"), count: "" });
   if (c.showPinned) h += navRow({ key: "pinned", label: tx("Pinned"), glyph: icon("pin"), count: live.filter((n) => n.pinned).length });
+
+  const saved = smart.rows();
+  if (saved.length) {
+    h += `<div class="section sec-head"><span class="sec-name">${SMART.title}</span><span class="sec-tools"><button class="sec-btn" id="add-smart" aria-label="${SMART.create}">${icon("plus", 16)}</button></span></div>`;
+    for (const row of saved) h += navRow(row);
+  }
 
   if (c.showNotebooks) {
     h += secHead("nb", tx("Notebooks"));
@@ -435,6 +455,7 @@ function listTitle() {
   if (n.startsWith("nb:")) return n.split("/").pop().replace(/^nb:/, "");
   if (n.startsWith("st:")) return STATUS_NAMES[Number(n.slice(3))];
   if (n.startsWith("tag:")) return "#" + n.slice(4);
+  if (n.startsWith("smart:")) return smart.name(n.slice(6));
   return { all: tx("All Notes"), pinned: tx("Pinned"), trash: tx("Trash") }[n] ?? tx("Notes");
 }
 
@@ -469,6 +490,7 @@ function renderList() {
   $("sort-chip").textContent = `${tx(sorts.find(([key]) => key === c.sortBy)[1])} ${c.sortDirection === "asc" ? "↑" : "↓"}`;
 
   $("list-title").textContent = listTitle();
+  $("smart-save").hidden = !S.query.trim();
   const rows = visible();
   const box = $("rows");
   $("sort-chip").disabled = !!S.matches;
@@ -714,6 +736,9 @@ async function refreshAll() {
   suggestions.sync();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
   calendar?.refresh();
+  home?.refresh();
+  tasks?.refresh();
+  smart.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -764,7 +789,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
   t.key = [o.meta.folder, o.meta.title];
   t.trashed = !!o.meta.trashed;
-  if (push) calendar?.close();
+  if (push) closeViews();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -896,6 +921,7 @@ function flush() {
       if (S.current === id) S.base = body;
       setState("Saved");
       touchPending();
+      smart.refresh();
       renderList();
       plg.emit("note-saved", { id });
     } catch (e) {
@@ -934,7 +960,7 @@ async function showFirstOrEmpty(at = 0) {
 }
 
 async function go(delta) {
-  calendar?.close();
+  closeViews();
   let p = S.hpos + delta;
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
@@ -945,7 +971,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
-  calendar?.close();
+  closeViews();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -1100,7 +1126,7 @@ function syncWindowTitle() {
 async function afterVaultSwitch(p) {
   hover?.reset();
   properties?.reset();
-  calendar?.close();
+  closeViews();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -1220,30 +1246,53 @@ async function showGraph(local = false) {
   }, { local });
 }
 
-// ── Calendar (web/js/calendar, loaded on first use) ───────
-let calendar = null;
+// ── Calendar, start page and tasks (web/js/calendar, home, tasks; loaded on first use) ──
+// Each takes the place of the list and the note; one at a time.
+let calendar = null, home = null, tasks = null;
 const calendarOpen = () => !!calendar?.isOpen();
+const viewOpen = () => calendarOpen() || !!S.view;
+function closeViews() { calendar?.close(); home?.close(); tasks?.close(); }
+const viewHost = () => ({
+  flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+  notes: () => S.notes.filter((n) => inNav(n, "all")), folders: () => S.folders.filter(org.includesFolder), refresh: refreshAll, readOnly: () => S.readOnly,
+  tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+  exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+  openAt: openNoteAt, showMenu, newNote, relTime, noteIcon: (folder) => nbIcon(folder, 16, folder ? "notebook" : "notes"),
+  openCalendar: () => showCalendar(), openTasks: () => showView("tasks"),
+  closed: (name) => {
+    if (name) { if (S.view === name) { S.view = ""; renderNav(); } }
+    else { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); }
+    tabs.render(); editor.view.requestMeasure();
+  },
+});
 async function showCalendar() {
   if (calendarOpen()) { calendar.close(); return; }
   await flush(); // dates typed just now count
   if (!calendar) {
     const { createCalendar } = await import("./calendar/view.js");
-    calendar ||= createCalendar({
-      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
-      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
-      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
-      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
-      openAt: openNoteAt,
-      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
-    });
+    calendar ||= createCalendar(viewHost());
   }
+  closeViews();
   closeSettings();
   $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
   await calendar.show();
 }
+async function showView(name) {
+  await flush();
+  if (name === "home" && !home) { const { createHome } = await import("./home/view.js"); home ||= createHome(viewHost()); }
+  if (name === "tasks" && !tasks) { const { createTasks } = await import("./tasks/view.js"); tasks ||= createTasks(viewHost()); }
+  const view = name === "home" ? home : tasks;
+  closeSettings();
+  closeVaultSearch();
+  if (view.isOpen()) return;
+  closeViews();
+  S.view = name;
+  renderNav();
+  await view.show();
+}
 /** Show a note and put the caret on a line of it (null: just the note). */
 async function openNoteAt(id, line) {
-  calendar?.close();
+  closeViews();
   await revealNote(id);
   if (S.current !== id) return;
   window.dispatchEvent(new Event("nib-open"));
@@ -1253,8 +1302,8 @@ async function openNoteAt(id, line) {
   editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
   editor.focus();
 }
-// shortcuts that still mean something while the calendar covers the note
-const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
+// shortcuts that still mean something while a view covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "home", "tasks", "graph", "back", "forward"]);
 
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
@@ -1362,7 +1411,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
+  const canEditCur = !!cur && !cur.trashed && !viewOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1386,7 +1435,11 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "home", title: tx("Home"), keys: actionKeys("home"), icon: "home", run: () => showView("home") },
+    { id: "tasks", title: tx("Tasks"), keys: actionKeys("tasks"), icon: "tasks", run: () => showView("tasks") },
     { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
+    { id: "smart-new", title: SMART.create, icon: "filter", run: () => smart.edit(null) },
+    S.query.trim() && { id: "smart-save", title: SMART.save, icon: "filter", run: () => smart.edit(null, S.query) },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
@@ -1402,7 +1455,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["sg-next", "sg-accept", "sg-reject", "new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
+  const contextual = new Set(["sg-next", "sg-accept", "sg-reject", "new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar", "home", "tasks"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1840,6 +1893,8 @@ const ACTIONS = [
   ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "home", label: N("Home"), keys: "Mod+Shift+H", run: () => showView("home") },
+  { id: "tasks", label: N("Tasks"), keys: "Mod+Alt+T", run: () => showView("tasks") },
   { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
@@ -2679,6 +2734,17 @@ function wire() {
   org.wire({ state: S, compare: compareFolders, render: renderNav, pick: pickNav, menu: showMenu, report: setState, refresh: () => syncExternal(true) });
   wireNotebookDrag();
   $("sort-chip").onclick = sortMenu;
+  $("smart-save").innerHTML = icon("filter", 14) + `<span></span>`;
+  const smartLabel = () => { $("smart-save").setAttribute("aria-label", SMART.save); $("smart-save").title = SMART.save; $("smart-save").lastChild.textContent = tx("Save search"); };
+  smartLabel();
+  onLanguageChange(smartLabel);
+  $("smart-save").onclick = () => smart.edit(null, S.query);
+  $("nav").addEventListener("contextmenu", (e) => {
+    const b = e.target.closest("[data-nav^='smart:']");
+    if (!b) return;
+    e.preventDefault();
+    smart.menu(b, b.dataset.nav.slice(6));
+  });
   $("nav").addEventListener("contextmenu", (e) => {
     const b = e.target.closest("[data-nav^='nb:']");
     if (!b) return;
@@ -2705,6 +2771,7 @@ function wire() {
     const add = e.target.closest("#add-nb");
     if (add) return showMenu(add, createItems(add, S.nav.startsWith("nb:") ? S.nav.slice(3) : null));
     if (e.target.closest("#add-tag")) return tagMenu("add-tag");
+    if (e.target.closest("#add-smart")) return smart.edit(null, S.query);
     if (e.target.closest(".tree-fold")) {
       const key = e.target.closest("[data-nav]").dataset.nav;
       S.fold[key] = !S.fold[key];
@@ -2724,6 +2791,7 @@ function wire() {
     const b = e.target.closest("[data-nav]");
     if (!b) return;
     if (b.dataset.nav === "templates") { openTemplates({ fresh: true }); return; }
+    if (b.dataset.nav === "home" || b.dataset.nav === "tasks") { showView(b.dataset.nav); return; }
     pickNav(b.dataset.nav);
   });
   $("rows").addEventListener("click", (e) => { const b = e.target.closest(".row"); if (!b) return;
@@ -2892,7 +2960,7 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
-    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+    if (viewOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the views have their own keys
       const combo = comboOf(e);
       const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
       if (!act || !OVER_CALENDAR.has(act.id)) return;
@@ -3408,6 +3476,7 @@ async function boot() {
     if (pick) await openNote(pick.id); else showEmpty(true);
   } else await openTabs(await api.vaultPath().catch(() => ""));
   if (flags.nav) await pickNav(flags.nav);
+  else if (settings.get().startView === "home" && !flags.selftest && flags.select == null) await showView("home");
   await listenLinks(openSafeUrl);
   if (flags.palette) {
     if (flags.palette === "tags") openTagPicker();
@@ -4245,6 +4314,7 @@ async function selftest() {
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
   await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
+  await (await import("./home/selftest.js")).homeSelftest({ check, sleep, api, showView, smart, pickNav, openNote, refreshAll, S, visible });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await (await import("./suggest-selftest.js")).suggestSelftest({ check, sleep, editor, S });

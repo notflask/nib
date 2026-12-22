@@ -1,0 +1,46 @@
+/* Smart folders (web/js/smart): the "save search" chip and the dialog. */
+.list-chips { display: flex; align-items: center; gap: var(--s2); margin: 0 var(--s4) var(--s3); }
+.list-chips #sort-chip { margin: 0; }
+#smart-save { display: inline-flex; align-items: center; gap: 5px; padding: var(--s1) var(--s2); border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-caption); white-space: nowrap; }
+#smart-save[hidden] { display: none; }
+#smart-save svg { display: block; flex: none; }
+.smart-scrim { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: var(--s4); background: color-mix(in srgb, var(--shadow-key) 45%, transparent); }
+.smart-dialog { display: flex; flex-direction: column; gap: var(--s3); width: min(440px, 100%); max-height: 100%; overflow-y: auto; padding: var(--s4); border-radius: var(--r-xl); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent), 0 0 0 1px var(--hairline-strong), 0 20px 48px var(--shadow-key), 0 2px 8px var(--shadow-ambient); animation: pop-in var(--t-base) var(--ease); }
+.smart-dialog :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.smart-dialog header { display: flex; align-items: center; gap: var(--s2); }
+.smart-dialog h2 { margin: 0; flex: 1; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.smart-badge { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent); }
+.smart-count { font-size: var(--fs-micro); color: var(--ink-soft); }
+.smart-count:not(:empty) { padding: 2px 8px; border-radius: var(--r-pill); background: var(--sunken); }
+.smart-x { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); color: var(--ink-faint); }
+.smart-x:hover { background: var(--hover); color: var(--ink); }
+.smart-label { display: flex; flex-direction: column; gap: 5px; }
+.smart-label > span:first-child { font-size: var(--fs-caption); color: var(--ink-faint); }
+.smart-field { display: flex; align-items: center; gap: var(--s2); height: 36px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink-faint); }
+.smart-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.smart-field input { flex: 1; min-width: 0; height: 100%; font-size: var(--fs-body); color: var(--ink); caret-color: var(--accent); }
+.smart-dialog .smart-field input:focus-visible { outline: none; }
+.smart-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 3px; border-radius: var(--r-lg); background: var(--sunken); }
+.smart-seg button { display: flex; align-items: center; justify-content: center; gap: 5px; height: 30px; border-radius: 9px; font-size: var(--fs-micro); color: var(--ink-soft); white-space: nowrap; }
+.smart-seg button[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px var(--shadow-ambient), 0 0 0 1px var(--hairline); }
+.smart-icons { display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px; }
+.smart-icons button { display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--r-md); color: var(--ink-soft); }
+.smart-icons button:hover { background: var(--hover); color: var(--ink); }
+.smart-icons button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
+.smart-dialog footer { display: flex; align-items: center; gap: var(--s2); }
+.smart-dialog footer > span { flex: 1; }
+.smart-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: var(--r-md); background: var(--sunken); font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+.smart-btn:hover { background: var(--hover); }
+.smart-btn.primary { background: var(--accent); color: var(--ink-on-accent); }
+.smart-btn:disabled { opacity: 0.4; }
+.smart-btn.danger { color: var(--status-4); }
+@media (max-width: 560px) {
+  .smart-scrim { place-items: end stretch; padding: 0; }
+  .smart-dialog { width: 100%; max-height: 90dvh; border-radius: 20px 20px 0 0; padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); }
+  .smart-icons { grid-template-columns: repeat(7, 1fr); }
+  .smart-seg { grid-template-columns: repeat(2, 1fr); }
+  html.web .smart-field input { font-size: 16px; }
+}
+:root[data-motion="off"] .smart-dialog { animation: none; }
+:root[data-glass="off"] .smart-dialog { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-layout="narrow"] .smart-dialog { background: var(--paper-c); -webkit-backdrop-filter: none; backdrop-filter: none; }

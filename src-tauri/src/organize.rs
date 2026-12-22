@@ -50,6 +50,49 @@ pub(crate) fn organization(
     })
 }
 
+/// The smart folders file as text; None when there is none. The frontend owns its format.
+fn smart_text(v: &Vault) -> Result<Option<String>, String> {
+    let path = v.root.join(crate::sync::SMART);
+    match files::read(&v.root, &path) {
+        Ok(mut f) => {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut f, &mut bytes).map_err(err)?;
+            Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(err(e)),
+    }
+}
+
+/// Writes only over the text the edit started from. A file that is not JSON is kept aside first.
+fn smart_save(v: &Vault, json: &str, base: Option<&str>) -> Result<(), String> {
+    if json.len() > 1 << 20 || serde_json::from_str::<serde_json::Value>(json).is_err() {
+        return Err("invalid smart folders".into());
+    }
+    let old = smart_text(v)?;
+    if old.as_deref() != base {
+        return Err("conflict".into());
+    }
+    if let Some(old) = old.filter(|t| serde_json::from_str::<serde_json::Value>(t).is_err()) {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(err)?.as_millis();
+        let aside = v.root.join(format!(".nib/smart-broken-{stamp}.json"));
+        files::write(&v.root, &aside, old.as_bytes(), true).map_err(err)?;
+    }
+    let path = v.root.join(crate::sync::SMART);
+    let new = !path.exists();
+    files::write(&v.root, &path, json.as_bytes(), new).map_err(err)
+}
+
+#[tauri::command]
+pub(crate) fn smart_read(app: State<App>) -> Result<Option<String>, String> {
+    with(&app, |v| smart_text(v))
+}
+
+#[tauri::command]
+pub(crate) fn smart_write(app: State<App>, json: String, base: Option<String>) -> Result<(), String> {
+    with(&app, |v| smart_save(v, &json, base.as_deref()))
+}
+
 #[tauri::command]
 pub(crate) async fn open_draft(
     handle: tauri::AppHandle,
@@ -121,6 +164,19 @@ mod tests {
         }
         std::fs::write(dir.path().join(".nib/order.json"), "{").unwrap();
         assert!(layout(&v, None).unwrap().workspace.is_empty());
+    }
+    #[test]
+    fn smart_folders_never_overwrite_blindly() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = Vault::load(dir.path()).unwrap();
+        assert_eq!(smart_text(&v).unwrap(), None);
+        smart_save(&v, r#"{"folders":[]}"#, None).unwrap();
+        assert!(smart_save(&v, "{}", None).is_err());
+        std::fs::write(dir.path().join(".nib/smart.json"), "{broken").unwrap();
+        smart_save(&v, r#"{"folders":[]}"#, Some("{broken")).unwrap();
+        let kept = std::fs::read_dir(dir.path().join(".nib")).unwrap().flatten()
+            .find(|e| e.file_name().to_string_lossy().starts_with("smart-broken-")).unwrap();
+        assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), "{broken");
     }
     #[test]
     fn drafts_never_replace_existing_notes() {

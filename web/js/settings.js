@@ -98,6 +98,9 @@ export const DEFAULTS = Object.freeze({
   calendarDaily: false,    // ...or the daily note of the day instead
   calendarCreated: false,  // show notes on the day they were created
   calendarWeekNumbers: false,
+  startView: "tabs",       // what opens at start: "tabs" (the last tabs) | "home"
+  homeOrder: [],           // start page sections in the user's order
+  homeHidden: [],          // ...and the ones switched off
 });
 
 export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
@@ -159,6 +162,8 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
   pick("previewProgress", (v) => typeof v === "boolean");
   for (const k of ["calendarDaily", "calendarCreated", "calendarWeekNumbers"]) pick(k, (v) => typeof v === "boolean");
+  pick("startView", (v) => ["tabs", "home"].includes(v));
+  for (const k of ["homeOrder", "homeHidden"]) pick(k, (v) => Array.isArray(v) && v.length <= 16 && v.every((x) => typeof x === "string"));
   if (typeof input.calendarNote === "string") o.calendarNote = input.calendarNote.replace(/[\r\n/\\]+/g, " ").slice(0, 120);
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
