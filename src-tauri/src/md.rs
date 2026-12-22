@@ -21,7 +21,7 @@ pub fn excerpt(body: &str) -> String {
             Some((kind, rest)) if kind.chars().all(|c| c.is_ascii_alphabetic()) => rest.trim_start_matches(['+', '-']).trim(),
             _ => t,
         };
-        if t.is_empty() || t.starts_with("```") {
+        if t.is_empty() || t.starts_with("```") || t.eq_ignore_ascii_case("[toc]") {
             continue;
         }
         return t.chars().filter(|c| !matches!(c, '`' | '*' | '_')).take(160).collect();
@@ -94,6 +94,7 @@ mod tests {
         assert_eq!(excerpt("## Goals\n\n- [x] Ship it\n"), "Ship it");
         assert_eq!(excerpt("> [!tip]- Read me\n> x"), "Read me");
         assert_eq!(excerpt("> [!NOTE]\n> Body"), "Body");
+        assert_eq!(excerpt("[toc]\n\nText"), "Text");
         assert_eq!(excerpt("```nib-table\n{\"table\":1}\n```\nAfter"), "After");
     }
 }
