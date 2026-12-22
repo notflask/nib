@@ -1,0 +1,34 @@
+/* Dictation: a glass pill over the foot of the editor, and the same glass for the first-use notice and messages. */
+.dct { position: fixed; z-index: 60; left: 50%; bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px)); translate: -50% 0; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); display: flex; align-items: center; gap: var(--s3); color: var(--ink); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent), 0 16px 40px var(--shadow-key), 0 3px 10px var(--shadow-ambient); animation: dct-in var(--t-base) var(--ease); font-size: var(--fs-body); }
+:root[data-glass="off"] .dct, :root[data-glass="off"] .dct-menu { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@keyframes dct-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+.dct-pill { height: 52px; padding: 0 var(--s2) 0 var(--s4); border-radius: var(--r-pill); width: min(440px, calc(100vw - 24px)); }
+.dct-note { align-items: flex-start; width: min(440px, calc(100vw - 24px)); padding: var(--s3); border-radius: var(--r-xl); }
+.dct-badge { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.dct-words { flex: 1; min-width: 0; display: grid; gap: var(--s2); }
+.dct-words p { margin: 0; line-height: 1.45; }
+.dct-words p:first-child { padding-top: 6px; }
+.dct-hint { color: var(--ink-soft); }
+.dct-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+.dct svg { display: block; flex: none; }
+.dct-btn, .dct-act, .dct-lang, .dct-menu button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); border: 0; font: inherit; color: var(--ink-soft); background: transparent; cursor: pointer; }
+.dct-btn { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+.dct-btn:hover, .dct-lang:hover, .dct-menu button:hover { background: var(--hover); color: var(--ink); }
+.dct-act { height: 34px; padding: 0 var(--s3); border-radius: var(--r-md); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.dct-act.primary { background: var(--accent); color: var(--ink-on-accent); }
+.dct-stop, .dct-stop:hover { background: var(--accent); color: var(--ink-on-accent); }
+.dct-lang { flex: none; height: 32px; padding: 0 var(--s3); border-radius: var(--r-pill); font-size: var(--fs-caption); }
+.dct-interim { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: left; text-overflow: ellipsis; color: var(--ink-faint); unicode-bidi: plaintext; }
+.dct-interim.on { color: var(--ink); }
+.dct-level { flex: none; display: flex; align-items: center; gap: 2px; height: 22px; }
+.dct-pill { --level: 0; }
+.dct-level i { width: 3px; border-radius: 2px; background: var(--accent); height: calc(4px + var(--level) * 18px); transition: height 90ms linear; }
+.dct-level i:nth-child(1), .dct-level i:nth-child(5) { height: calc(4px + var(--level) * 9px); }
+.dct-level i:nth-child(2), .dct-level i:nth-child(4) { height: calc(4px + var(--level) * 14px); }
+.dct-pill.heard:not(.metered) { --level: .6; }
+.dct-menu { position: absolute; right: 44px; bottom: calc(100% + var(--s2)); display: flex; flex-direction: column; gap: 1px; min-width: 200px; max-height: min(320px, 50vh); overflow-y: auto; padding: var(--s2); border-radius: var(--r-lg); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 12px 32px var(--shadow-key); }
+.dct-menu button { flex: none; justify-content: flex-start; min-height: 34px; padding: 0 var(--s3); border-radius: var(--r-md); color: var(--ink); }
+.dct-menu button[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
+:root[data-motion="off"] .dct { animation: none; }
+:root[data-motion="off"] .dct-level i { transition: none; }
+@media (prefers-reduced-motion: reduce) { .dct { animation: none; } .dct-level i { transition: none; } }
