@@ -33,5 +33,5 @@ export function errorKind(code) {
 export function systemName(platform, touch) {
   if (/iPhone|iPad|iPod/.test(platform) || (/Mac/.test(platform) && touch > 1)) return "ios";
   if (/Mac/.test(platform)) return "mac";
-  return /Win/.test(platform) ? "windows" : "other";
+  return /Win/.test(platform) ? "windows" : "elsewhere";
 }

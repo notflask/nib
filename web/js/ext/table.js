@@ -1,6 +1,6 @@
 // Database table (extension): ```nib-table blocks are a small database inside a note (format: table-model.js).
 // The editor shows the block as a live grid (table-view.js); preview, presentations and exports show a static table.
-import { findFences } from "../extensions.js";
+import { findFences, isEnabled } from "../extensions.js";
 import { diffChange } from "../ext-host.js";
 import { LANG, fromGrid, markdownTableAt, parseDelimited, parseTable, serializeTable, sniffDelimiter, staticTable } from "./table-model.js";
 import { i18nObject, f, tx, txn, locale } from "../i18n.js";
@@ -54,6 +54,7 @@ export const TEXT = i18nObject("table", {
   calculate: "Calculate",
   count: "Count", filled: "Filled", sum: "Sum", avg: "Average", min: "Min", max: "Max", checked: "Checked",
   hide: "Hide column", hidden: "Hidden columns", show: "Show",
+  makeChart: "Make a chart",
   moveLeft: "Move left", moveRight: "Move right", insertLeft: "Insert left", insertRight: "Insert right",
   duplicate: "Duplicate", delete: "Delete",
   insertAbove: "Insert above", insertBelow: "Insert below", moveUp: "Move up", moveDown: "Move down",
@@ -132,6 +133,13 @@ function io(api, at) {
       const b = locate(api.note.body(), at.index, expected);
       if (b) api.note.reveal(b.f.from);
     },
+    /** "Make a chart" (null while the chart extension is off). */
+    chart: isEnabled("chart") ? async (expected, name) => {
+      const { makeChart } = await import("./chart-view.js");
+      const b = locate(api.note.body(), at.index, expected);
+      if (!b) { api.toast(TEXT.moved); return; }
+      makeChart(api, b.f.fenceTo, { to: b.f.fenceTo, name });
+    } : null,
     undo: () => api.note.undo(),
     redo: () => api.note.redo(),
   };

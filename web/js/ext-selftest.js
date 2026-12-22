@@ -76,7 +76,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   check("drawing shows an editor widget below its block", !!document.querySelector(".cm-ext-widget .nd-block"));
   document.querySelector(".cm-ext-widget .nd-edit").click(); await sleep(800);
   const ov = document.querySelector(".nd-overlay");
-  check("Edit drawing opens the whiteboard overlay", !!ov && !!ov.querySelector(".nd-canvas") && ov.querySelectorAll(".nd-btn.tool").length === 10);
+  check("Edit drawing opens the whiteboard overlay", !!ov && !!ov.querySelector(".nd-canvas") && ov.querySelectorAll(".nd-btn.tool").length === 11);
   if (ov) {
     const cv = ov.querySelector(".nd-canvas"), r = cv.getBoundingClientRect();
     const fire = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, button: 0, pointerId: 7, isPrimary: true }));
@@ -143,6 +143,9 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
     check("undo takes the cell edit back", editor.getDoc().includes('{"a":"Rent","b":2}') && cell()?.textContent === "Rent");
     setMode("preview"); await sleep(900);
     check("preview shows a static table with an edit button", !!$("preview").querySelector(".nt-static td") && !!$("preview").querySelector(".nt-preview button"));
+    editor.view.dispatch({ changes: { from: editor.getDoc().length, insert: "\n```nib-chart\ntype: bar\ndata: Costs\n```\n" } });
+    await sleep(900);
+    check("a chart draws the table's numbers", !!$("preview").querySelector(".nib-chart svg .ch-m[data-tip='Rent: 2']"));
     setMode("source");
   }
 

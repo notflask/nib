@@ -537,6 +537,7 @@ export function createGrid(root, ctx) {
       "-",
       { label: TEXT.importCsv, icon: "download", run: () => pickCsv(ctx.api, importModel) },
       { label: TEXT.exportCsv, icon: "share", run: () => saveCsv(ctx.api, model.head.name, T.toCsv(model)) },
+      ctx.chart && { label: TEXT.makeChart, icon: "barChart", run: () => ctx.chart(source, model.head.name) },
       { label: TEXT.toMarkdown, icon: "table", run: toMarkdown },
       { label: TEXT.editSource, icon: "code", run: () => ctx.revealSource(source) },
     ]);

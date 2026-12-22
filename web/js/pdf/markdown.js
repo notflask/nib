@@ -6,6 +6,7 @@
 // because the caller first has to find out which of them Typst accepts.
 import { redactCards } from "../ext/card-model.js";
 import { formatDate, formatNumber, parseTable, safeUrl, tableData } from "../ext/table-model.js";
+import { staticChart } from "../ext/chart-svg.js";
 import { Marked } from "marked";
 import { blockStart, blockMath, inlineMath } from "../math-syntax.js";
 import { arrange, blockExtensions, inlineExtensions, inlineFootnote, TEXT as CALLOUT } from "../md-ext.js";
@@ -102,6 +103,7 @@ export function convert(notes, options = {}) {
   const doc = { formulas: [], images: new Set(), drawings: new Map(), unrendered: new Set() };
   const chapters = notes.length > 1;
   let footnotes = 0;
+  let ctxBody = "";   // the note being converted: a chart reads its tables
 
   function formula(t, display) {
     let src = t.expr, typ = null, problem = null, tag = "";
@@ -203,6 +205,14 @@ export function convert(notes, options = {}) {
         return `#nib-image(${str(path)}, auto, "");`;
       }
     }
+    if (lang === "nib-chart") {
+      const svg = staticChart(t.text, ctxBody, { dark: options.dark });
+      if (svg) {
+        const path = `/img/chart-${doc.drawings.size + 1}.svg`;
+        doc.drawings.set(path, svg.replace(/font-family="[^"]*"/g, 'font-family="New Computer Modern"').replace(' style="max-width:100%;height:auto"', ""));
+        return `#nib-image(${str(path)}, auto, "");`;
+      }
+    }
     if (lang === "nib-table") {
       const out = database(t.text);
       if (out) return out;
@@ -279,6 +289,7 @@ export function convert(notes, options = {}) {
         const title = given.length ? inline(given, ctx) : words(t.type === "callout" ? CALLOUT[t.kind] : CALLOUT.details);
         return `#nib-callout([${title}])[\n${blocks(t.tokens, { ...ctx, nested: true })}\n];`;
       }
+      case "columns": return `#grid(columns: (${"1fr, ".repeat(t.cols.length)}), gutter: 1.6em, ${t.cols.map((c) => `[\n${blocks(c.tokens, { ...ctx, nested: true })}\n]`).join(", ")});`;
       case "deflist": return `#terms(${t.items.map((x) => `terms.item([${inline(x.term, ctx)}], [${x.defs.map((d) => inline(d, ctx)).join("#parbreak();")}])`).join(", ")});`;
       case "toc": return "#outline(depth: 3, indent: auto);";
       case "list": return list(t, ctx);
@@ -319,6 +330,7 @@ export function convert(notes, options = {}) {
   const clean = (s) => String(s || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f]/g, "");
   const parts = notes.map((note) => {
     const { body, defs } = takeFootnotes(clean(note.body).replace(/^---\n[\s\S]*?\n---\n?/, ""));
+    ctxBody = body;
     let tokens = lex(body);
     const name = clean(note.title).trim();
     // the note's own "# Title" would repeat the title above it

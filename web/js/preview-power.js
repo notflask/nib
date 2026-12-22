@@ -721,15 +721,16 @@ export function attachPreviewPower(host, { fetchGithubSnippet, nested = false })
       const lang = el.dataset.extLang;
       const item = ctx.extBlocks[Number(el.dataset.extIdx)];
       const index = counts.get(lang) ?? 0; counts.set(lang, index + 1);
-      if (!item || el.dataset.rendered === "1") return;   // kept from the last render as it was
+      if (!item || (el.dataset.rendered === "1" && !blockRenderer(lang)?.live)) return;   // kept from the last render as it was
       const id = claimedLang(lang);
       if (id) await ensureLoaded(id);
       const r = blockRenderer(lang);
       if (!isCurrent() || !el.isConnected) return;
       if (!r) { el.replaceWith(fallbackBlock(item.text, lang)); return; }
       try {
-        const out = await r.preview(item.text, { host, el, lang, index, isCurrent });
+        const out = await r.preview(item.text, { host, el, lang, index, isCurrent, doc: ctx.doc });
         if (!isCurrent() || !el.isConnected) return;
+        if (out && out === el.firstChild) return;
         el.textContent = "";
         if (typeof out === "string") el.innerHTML = renderSafeHtml(out); else if (out) el.append(out);
         el.dataset.rendered = "1";

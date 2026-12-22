@@ -68,6 +68,10 @@
   --tag-3: #7B54C9;      /* violet */
   --tag-4: #BE4767;      /* rose */
 
+  /* Chart series (validated for colour blindness in this order, light and dark) */
+  --chart-1: #257de0; --chart-2: #f47230; --chart-3: #00b894; --chart-4: #f2a600;
+  --chart-5: #ee7fac; --chart-6: #008a17; --chart-7: #6a4ce2; --chart-8: #ec4647;
+
   /* Syntax */
   --syntax-marker: #BDB6A9;
   --syntax-heading: #8C5A10;
@@ -169,6 +173,9 @@
   --tag-2: #E9BC6A;
   --tag-3: #B79BEF;
   --tag-4: #EE9AAE;
+
+  --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #d28e05;
+  --chart-5: #e24d8b; --chart-6: #0aac23; --chart-7: #9887ef; --chart-8: #eb6263;
 
   --syntax-marker: #6A655C;
   --syntax-heading: #E8CB8F;

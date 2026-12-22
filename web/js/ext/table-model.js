@@ -570,7 +570,7 @@ export function fromGrid(header, grid, decimal = ".", name = "") {
 }
 
 // ── Markdown tables ──────────────────────────────────────────────────────────
-const splitRow = (line) => {
+export const splitRow = (line) => {
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
@@ -582,7 +582,7 @@ const splitRow = (line) => {
   }
   return cells.map((c) => c.trim().replace(/<br\s*\/?>/gi, "\n"));
 };
-const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+export const DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
 /** The Markdown table around character `pos`: { from, to, header, rows } or null. */
 export function markdownTableAt(body, pos) {

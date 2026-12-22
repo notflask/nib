@@ -85,3 +85,15 @@ html body .cm-tooltip.cm-tooltip {
   color: var(--alert) !important;
 }
 .cm-editor .power-mark-text { background: var(--accent-soft); border-radius: 2px; }
+
+.cm-editor .cm-line.power-cols { background: color-mix(in srgb, var(--accent) 5%, transparent); box-shadow: inset 2px 0 var(--accent-line); }
+.cm-editor .cm-line.power-cols-edge { color: var(--ink-faint); }
+
+.power-bar.table-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; width: max-content; max-width: calc(100vw - 24px); margin: var(--s1) 0; padding: var(--s1); color: var(--ink); }
+.table-bar button { min-width: 28px; height: 28px; color: var(--ink-soft); border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; }
+.table-bar button:hover { background: var(--hover); color: var(--ink); }
+.table-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.table-bar button { display: grid; place-items: center; padding: 0; }
+.table-bar button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.table-sep { width: 1px; height: 16px; margin: 0 var(--s1); background: var(--hairline-strong); }
+@media (max-width: 500px) { .table-bar .table-sep { display: none; } }

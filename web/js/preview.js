@@ -180,6 +180,7 @@ export function createPreview(host, options) {
     source = md;
     const { body, defs, map } = extractFootnotes(md.replace(/\r\n?/g, "\n").replace(FRONT, ""));
     const ctx = beginParse(defs);
+    ctx.doc = md;
     let parsed;
     try { parsed = parseParts(md, body, map, () => renderFootnotesHtml(ctx, (s) => marked.parseInline(s))); }
     finally { endParse(); }

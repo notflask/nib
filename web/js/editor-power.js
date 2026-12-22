@@ -1,8 +1,13 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
 import { slashComplete } from "./slash.js";
-import { CALLOUTS, CALLOUT_LINE, calloutType } from "./md-ext.js";
+import { alignOf, cellAt, cells, gridTable, tableEdit, tsvGrid } from "./md-table.js";
+import { commands as commandList, isEnabled } from "./extensions.js";
+import { mathAt } from "./math-context.js";
+import { isolateHistory } from "@codemirror/commands";
+import { icon } from "./icons.js";
+import { CALLOUTS, CALLOUT_LINE, calloutType, columnBlocks } from "./md-ext.js";
 import { mathComplete } from "./math-snippets.js";
-import { EditorSelection, Prec } from "@codemirror/state";
+import { EditorSelection, Prec, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
 import * as commands from "@codemirror/commands";
 import { selectNextOccurrence, selectSelectionMatches } from "@codemirror/search";
@@ -55,6 +60,12 @@ export const TEXT = i18nObject("editor-power", {
   dropCol: "Table · Delete column",
   rise: "Table · Move row up",
   fall: "Table · Move row down",
+  colLeft: "Table · Move column left",
+  colRight: "Table · Move column right",
+  alignLeft: "Table · Align column left",
+  alignCenter: "Table · Align column centre",
+  alignRight: "Table · Align column right",
+  chart: "Table · Make a chart",
   block: "Code block",
   rule: "Horizontal rule",
   table: "Table",
@@ -243,95 +254,55 @@ function editLines(view, id) {
   return true;
 }
 
-function cells(s) {
-  const clean = s.trim().replace(/^\|/, "").replace(/\|$/, "");
-  const out = [""];
-  for (let i = 0; i < clean.length; i++) {
-    if (clean[i] === "\\" && i + 1 < clean.length) out[out.length - 1] += clean[i] + clean[++i];
-    else if (clean[i] === "|") out.push("");
-    else out[out.length - 1] += clean[i];
-  }
-  return out.map((x) => x.trim());
+// ── Markdown tables ──
+/** The table around the caret line: { from, to, lines, r, c }. Not in code, formulas or a quote. */
+function tableAt(state, pos = state.selection.main.head) {
+  const { doc } = state, line = doc.lineAt(pos);
+  const row = (n) => doc.line(n).text.trimStart().startsWith("|");
+  if (!row(line.number) || inFence(state, line.from) || mathAt(state, line.from + line.text.indexOf("|"))) return null;
+  let a = line.number, b = a;
+  while (a > 1 && row(a - 1)) a--;
+  while (b < doc.lines && row(b + 1)) b++;
+  if (b === a) return null;
+  const from = doc.line(a).from, to = doc.line(b).to;
+  const lines = doc.sliceString(from, to).split("\n");
+  const sep = cells(lines[1]);
+  if (!sep.every((x) => /^:?-+:?$/.test(x)) || cells(lines[0]).length !== sep.length) return null;
+  return { from, to, lines, r: line.number - a, c: Math.min(sep.length - 1, cellAt(line.text, pos - line.from)) };
 }
-function tableEdit(lines, id, r, c) {
-  const rows = lines.map(cells);
-  if (!rows[1]?.every((x) => /^:?-+:?$/.test(x)) || rows[0].length !== rows[1].length) return;
-  const width = rows.reduce((n, row) => Math.max(n, row.length), 0);
-  for (const row of rows) while (row.length < width) row.push("");
-  c = Math.min(c, width - 1);
-  if (id === "row") {
-    r = Math.max(2, r + 1);
-    rows.splice(r, 0, Array(width).fill(""));
-  }
-  if (id === "dropRow" && r >= 2) {
-    rows.splice(r, 1);
-    r = Math.min(r, rows.length - 1);
-  }
-  if (id === "col") {
-    c++;
-    rows.forEach((row, i) => row.splice(c, 0, i === 1 ? "---" : ""));
-  }
-  if (id === "dropCol" && width > 1) {
-    rows.forEach((row) => row.splice(c, 1));
-    c = Math.min(c, width - 2);
-  }
-  const dest = r + (id === "rise" ? -1 : id === "fall" ? 1 : 0);
-  if (r >= 2 && dest >= 2 && dest < rows.length) {
-    [rows[r], rows[dest]] = [rows[dest], rows[r]];
-    r = dest;
-  }
-  const sizes = rows[1].map((s, j) =>
-    rows.reduce((n, row) => Math.max(n, row[j].length), 3 + s.replace(/-/g, "").length),
-  );
-  const rendered = rows.map((row, i) =>
-    row.map((s, j) =>
-      i === 1 ? s.replace(/-+/, "-".repeat(sizes[j] - s.replace(/-/g, "").length)) : s.padEnd(sizes[j]),
-    ),
-  );
-  const output = rendered.map((row) => "| " + row.join(" | ") + " |");
-  const offset =
-    output.slice(0, r).reduce((n, s) => n + s.length + 1, 0) +
-    2 +
-    rendered[r].slice(0, c).reduce((n, s) => n + s.length + 3, 0);
-  return { insert: output.join("\n"), offset };
+
+/** Writes an edited table as one undo step, with the caret's cell selected. */
+function writeTable(view, t, edit, userEvent = "input.format") {
+  const at = t.from + edit.offset;
+  const same = edit.insert === view.state.sliceDoc(t.from, t.to);
+  view.dispatch({
+    changes: same ? [] : { from: t.from, to: t.to, insert: edit.insert },
+    selection: { anchor: at, head: at + edit.text.length },
+    scrollIntoView: true,
+    userEvent,
+    annotations: isolateHistory.of("full"),
+  });
 }
+
 function tableCommand(view, id) {
-  const { doc, selection } = view.state;
-  const line = doc.lineAt(selection.main.head);
-  let a = line.number,
-    b = a;
-  if (inFence(view.state, line.from) || !line.text.includes("|")) return;
-  while (a > 1 && doc.line(a - 1).text.includes("|")) a--;
-  while (b < doc.lines && doc.line(b + 1).text.includes("|")) b++;
-  const from = doc.line(a).from,
-    to = doc.line(b).to;
-  const c = cells(line.text.slice(0, selection.main.head - line.from) + "x").length - 1;
-  const edit = tableEdit(doc.sliceString(from, to).split("\n"), id, line.number - a, c);
-  if (edit)
-    view.dispatch({
-      changes: { from, to, insert: edit.insert },
-      selection: { anchor: from + edit.offset },
-      scrollIntoView: true,
-    });
+  if (view.state.readOnly) return;
+  const t = tableAt(view.state);
+  const edit = t && tableEdit(t.lines, id, t.r, t.c);
+  if (edit) writeTable(view, t, edit);
 }
 
 // Tab, Shift-Tab and Enter inside a table move between cells; a row is added at the end, an empty last row leaves the table.
 function tableKey(view, key) {
   const { state } = view, sel = state.selection.main, { doc } = state;
   const line = doc.lineAt(sel.head);
-  if (!line.text.startsWith("|") || doc.lineAt(sel.anchor).number !== line.number || inFence(state, line.from)) return false;
+  if (state.readOnly || doc.lineAt(sel.anchor).number !== line.number) return false;
   if (key === "enter" && (!sel.empty || sel.head === line.from)) return false;
   const vim = getCM(view)?.state.vim;
   if (vim && !vim.insertMode) return false;
-  let a = line.number, b = a;
-  while (a > 1 && doc.line(a - 1).text.startsWith("|")) a--;
-  while (b < doc.lines && doc.line(b + 1).text.startsWith("|")) b++;
-  const from = doc.line(a).from, to = doc.line(b).to;
-  const lines = doc.sliceString(from, to).split("\n");
-  const width = cells(lines[0]).length;
-  if (lines.length < 2 || !cells(lines[1]).every((x) => /^:?-+:?$/.test(x))) return false;
-  let r = line.number - a;
-  let c = Math.min(width - 1, Math.max(0, cells(line.text.slice(0, sel.head - line.from) + "x").length - 1));
+  const t = tableAt(state);
+  if (!t) return false;
+  const lines = t.lines, width = cells(lines[0]).length;
+  let { r, c } = t;
   if (key === "enter") {
     if (r >= 2 && r === lines.length - 1 && cells(line.text).every((x) => !x)) {
       view.dispatch({ changes: { from: line.from - 1, to: line.to, insert: "\n" }, selection: { anchor: line.from }, scrollIntoView: true, userEvent: "delete" });
@@ -346,17 +317,127 @@ function tableKey(view, key) {
     if (r === 1) r += step;
     if (r < 0) { r = 0; c = 0; }
   }
-  if (r >= lines.length) lines.push("|" + "  |".repeat(width));
+  if (r >= lines.length) lines.push(/^[ \t]*/.exec(lines[0])[0] + "|" + "  |".repeat(width));
   const edit = tableEdit(lines, "format", r, c);
   if (!edit) return false;
-  const text = cells(edit.insert.split("\n")[r])[c] || "";
-  const at = from + edit.offset;
-  view.dispatch({
-    changes: edit.insert === doc.sliceString(from, to) ? [] : { from, to, insert: edit.insert },
-    selection: { anchor: at, head: at + text.length },
-    scrollIntoView: true,
-    userEvent: "input",
-  });
+  writeTable(view, t, edit, "input");
+  return true;
+}
+
+// A table that was typed in lines its columns up once the caret has left it.
+const tableTidy = ViewPlugin.fromClass(class {
+  constructor() { this.dirty = null; }   // a position in the edited table
+  update(u) {
+    if (u.docChanged && this.dirty !== null) this.dirty = u.changes.mapPos(this.dirty);
+    if (u.transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo"))) { this.dirty = null; return; }
+    if (u.docChanged && u.transactions.some((tr) => tr.isUserEvent("input.type") || tr.isUserEvent("delete"))) {
+      const head = u.state.selection.main.head;
+      if (u.state.doc.lineAt(head).text.trimStart().startsWith("|")) this.dirty = head;
+    }
+    if (this.dirty === null || !u.selectionSet) return;
+    const { doc } = u.state;
+    const here = doc.lineAt(u.state.selection.main.head).number, there = doc.lineAt(Math.min(this.dirty, doc.length)).number;
+    for (let n = Math.min(here, there); n <= Math.max(here, there); n++) {
+      if (doc.line(n).text.trimStart().startsWith("|")) continue;
+      // another block lies between: the caret is outside the table
+      const pos = this.dirty;
+      this.dirty = null;
+      queueMicrotask(() => {
+        const { view } = u;
+        if (view.state.readOnly || !view.dom.isConnected || view.state.doc !== doc) return;
+        const t = tableAt(view.state, pos);
+        const edit = t && tableEdit(t.lines, "format", t.r, t.c);
+        if (edit && edit.insert !== view.state.sliceDoc(t.from, t.to)) view.dispatch({ changes: { from: t.from, to: t.to, insert: edit.insert }, userEvent: "input.format", annotations: isolateHistory.of("full") });
+      });
+      return;
+    }
+  }
+});
+
+// The buttons of the table the caret is in.
+const TABLE_TOOLS = [["row", "rowAdd"], ["dropRow", "rowRemove"], ["rise", "arrowUp"], ["fall", "arrowDown"], null, ["col", "colAdd"], ["dropCol", "colRemove"], ["colLeft", "arrowLeft"], ["colRight", "arrowRight"], null, ["alignLeft", "textLeft"], ["alignCenter", "textCenter"], ["alignRight", "textRight"], null, ["chart", "barChart"]];
+function tableBar(view) {
+  const dom = document.createElement("div");
+  dom.className = "power-bar table-bar";
+  dom.setAttribute("role", "toolbar");
+  dom.setAttribute("aria-label", TEXT.table);
+  for (const tool of TABLE_TOOLS) {
+    if (!tool) { dom.append(Object.assign(document.createElement("i"), { className: "table-sep" })); continue; }
+    const [id, glyph] = tool;
+    if (id === "chart" && !isEnabled("chart")) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.title = id === "chart" ? TEXT.chart : TEXT[id];
+    button.setAttribute("aria-label", button.title);
+    button.innerHTML = icon(glyph, 16);
+    button.dataset.id = id;
+    button.onmousedown = (e) => e.preventDefault();
+    button.onclick = () => {
+      if (id !== "chart") return run(view, id);
+      const t = tableAt(view.state);
+      if (t) commandList().find((c) => c.id === "chart:insert")?.run();
+    };
+    dom.append(button);
+  }
+  dom.onkeydown = (e) => {
+    const all = [...dom.querySelectorAll("button")], at = all.indexOf(e.target);
+    if (e.key === "Escape") view.focus();
+    if (e.key === "ArrowRight") all[(at + 1) % all.length].focus();
+    if (e.key === "ArrowLeft") all[(at + all.length - 1) % all.length].focus();
+  };
+  const press = (state) => {
+    const t = tableAt(state);
+    const on = t && alignOf(cells(t.lines[1])[t.c]);
+    for (const b of dom.querySelectorAll("[data-id^=align]")) b.setAttribute("aria-pressed", String(b.dataset.id.toLowerCase() === "align" + on));
+  };
+  press(view.state);
+  return { dom, update: (u) => { if (u.docChanged || u.selectionSet) press(u.state); } };
+}
+const tableTools = StateField.define({
+  create: (state) => tableTip(state),
+  update: (value, tr) => (tr.docChanged || tr.selection ? tableTip(tr.state) : value),
+  provide: (f) => showTooltip.from(f),
+});
+const tips = new Map();   // start of table -> tooltip, so that moving inside a table keeps its bar
+function tableTip(state) {
+  const sel = state.selection.main;
+  if (state.readOnly || state.selection.ranges.length > 1 || state.doc.lineAt(sel.anchor).number !== state.doc.lineAt(sel.head).number) return null;
+  const t = tableAt(state);
+  if (!t) return null;
+  let tip = tips.get(t.from);
+  if (!tip) { if (tips.size > 50) tips.clear(); tips.set(t.from, (tip = { pos: t.from, above: true, create: tableBar })); }
+  return tip;
+}
+
+// Cells copied from a spreadsheet become a table (or fill the cells from the caret on).
+function pasteTable(e, view) {
+  const grid = tsvGrid(e.clipboardData?.getData("text/plain"));
+  const { state } = view, sel = state.selection.main;
+  if (!grid || state.readOnly || state.selection.ranges.length > 1 || inFence(state, sel.from) || mathAt(state, sel.from)) return false;
+  e.preventDefault();
+  const t = tableAt(state);
+  if (t) {
+    const rows = t.lines.map(cells);
+    const at = t.r < 2 ? (t.r === 0 ? 0 : 2) : t.r;
+    const width = Math.max(rows[0].length, t.c + grid[0].length);
+    grid.forEach((values, i) => {
+      // the header row is followed by the separator
+      const r = at === 0 && i > 0 ? i + 1 : at + i;
+      while (rows.length <= r) rows.push([]);
+      values.forEach((v, j) => { while (rows[r].length < t.c + j) rows[r].push(""); rows[r][t.c + j] = v; });
+    });
+    for (const [i, row] of rows.entries()) while (row.length < width) row.push(i === 1 ? "---" : "");
+    const indent = /^[ \t]*/.exec(t.lines[0])[0];
+    const edit = tableEdit(rows.map((row) => indent + "| " + row.join(" | ") + " |"), "format", t.r, t.c);
+    if (edit) writeTable(view, t, edit, "input.paste");
+    return true;
+  }
+  const line = state.doc.lineAt(sel.from);
+  const before = state.sliceDoc(line.from, sel.from).trim() ? "\n\n" : line.number > 1 && state.doc.line(line.number - 1).text.trim() ? "\n" : "";
+  const rest = state.sliceDoc(sel.to, state.doc.lineAt(sel.to).to).trim();
+  const next = state.doc.lineAt(sel.to).number < state.doc.lines ? state.doc.line(state.doc.lineAt(sel.to).number + 1).text.trim() : "";
+  const insert = before + gridTable(grid) + (rest || next ? "\n\n" : "\n");
+  view.dispatch({ changes: { from: sel.from, to: sel.to, insert }, selection: { anchor: sel.from + insert.length }, userEvent: "input.paste", scrollIntoView: true });
   return true;
 }
 
@@ -389,7 +470,7 @@ const native = {
   right: commands.cursorSubwordForward,
 };
 const defaults = { bold: "Mod+B", italic: "Mod+I", link: "Mod+K", quote: "Mod+'", next: "Mod+D", all: "Mod+Shift+D", above: "Mod+Alt+Shift+ArrowUp", below: "Mod+Alt+Shift+ArrowDown", comment: "Mod+/" };
-const tables = ["format", "row", "dropRow", "col", "dropCol", "rise", "fall"];
+const tables = ["format", "row", "dropRow", "col", "dropCol", "rise", "fall", "colLeft", "colRight", "alignLeft", "alignCenter", "alignRight"];
 function run(view, id) {
   view.focus();
   if (native[id]) native[id](view);
@@ -436,6 +517,7 @@ export function powerTests(check) {
   check("power · delete column", tableEdit(t, "dropCol", 2, 1).insert.split("\n")[0] === "| a    |");
   check("power · escaped pipe", cells("| a\\|b | c |").length === 2);
   check("power · add column", cells(tableEdit(t, "col", 2, 0).insert.split("\n")[0]).length === 3);
+  check("power · move column", tableEdit(t, "colRight", 0, 0).insert.startsWith("| b"));
 }
 
 const emojiOptions = EMOJI.emoji.split("\n").map((entry) => {
@@ -509,9 +591,14 @@ function toolbar(view) {
   };
   return { dom };
 }
+const isCell = (state, r) => {
+  const line = state.doc.lineAt(r.from);
+  return r.to <= line.to && line.text.trimStart().startsWith("|") && cells(line.text)[cellAt(line.text, r.from - line.from)] === state.sliceDoc(r.from, r.to);
+};
 const selectionTools = showTooltip.compute(["selection"], (state) => {
   const r = state.selection.main;
-  return r.empty || state.selection.ranges.length > 1 ? null : { pos: r.head, above: true, create: toolbar };
+  // not for the cell that Tab selects: that is where the table's own bar is
+  return r.empty || state.selection.ranges.length > 1 || isCell(state, r) ? null : { pos: r.head, above: true, create: toolbar };
 });
 
 function codeText(state, block) {
@@ -569,6 +656,24 @@ function calloutAt(state, line) {
   return null;
 }
 
+// Where the column blocks are. The note is only read again when a change touches a line that could open, part or
+// close one (or a code fence around it).
+const MARKERS = /:::|\+\+\+|```|~~~/;
+const findColumns = (doc) => {
+  const lines = doc.toString().split("\n");
+  return columnBlocks(lines).map((b) => ({ from: b.open + 1, to: b.end + 1 }));   // line numbers
+};
+const columnLines = StateField.define({
+  create: (state) => findColumns(state.doc),
+  update(value, tr) {
+    if (!tr.docChanged) return value;
+    let again = tr.startState.doc.lines !== tr.state.doc.lines && value.length > 0;
+    const near = (doc, from, to) => MARKERS.test(doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to));
+    tr.changes.iterChangedRanges((a, b, c, d) => { again ||= near(tr.startState.doc, a, b) || near(tr.state.doc, c, d); });
+    return again ? findColumns(tr.state.doc) : value;
+  },
+});
+
 const highlighted = /(?<![\p{L}\p{N}_=])==(?![\s=])(?:(?!==)[^\n])+?(?<![\s=])==(?![=\p{L}\p{N}_])/gu;
 const isCode = (state, pos) => {
   for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (/Code/.test(n.name)) return true;
@@ -586,6 +691,11 @@ function decorate(view) {
       if (line.from === previous) continue;
       previous = line.from;
       const text = line.text;
+      const cols = state.field(columnLines, false)?.find((b) => line.number >= b.from && line.number <= b.to);
+      if (cols) {
+        const edge = line.number === cols.from || line.number === cols.to || /^ {0,3}\+\+\+[ \t]*$/.test(text);
+        ranges.push(Decoration.line({ class: "power-cols" + (edge ? " power-cols-edge" : "") }).range(line.from));
+      }
       const callout = calloutAt(state, line);
       if (callout)
         ranges.push(Decoration.line({ class: "power-alert power-" + callout.type.toUpperCase() + (callout.head ? " power-alert-head" : "") }).range(line.from));
@@ -637,7 +747,11 @@ const powerMarks = ViewPlugin.fromClass(
 
 export const powerExtensions = [
   selectionTools,
+  columnLines,
   powerMarks,
+  tableTools,
+  tableTidy,
+  EditorView.domEventHandlers({ paste: pasteTable }),
   Prec.highest(
     keymap.of([
       {
@@ -720,6 +834,9 @@ export async function powerViewTests(check, createEditor, settings) {
     v.dispatch({ selection: { anchor: 1 } });
     v.state.facet(EditorView.inputHandler).some((h) => h(v, 1, 1, " ", () => v.state.update({})));
     check("power · space drops the paired star", ed.getDoc() === "* ");
+    ed.setDoc("::: columns\na\n+++\nb\n:::\nafter");
+    await wait();
+    check("power · column lines are tinted", host.querySelectorAll(".cm-line.power-cols").length === 5);
     ed.setDoc("> [!TIP]\n- [x] done\n```js\nlet n=1\n```");
     await wait();
     check("power · alert and checked task", host.querySelector(".power-TIP") && host.querySelector(".power-done"));
