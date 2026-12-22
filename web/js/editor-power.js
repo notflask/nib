@@ -1,5 +1,6 @@
 import { TEXT as EMOJI } from "./editor-emoji.js";
 import { slashComplete } from "./slash.js";
+import { CALLOUTS, CALLOUT_LINE, calloutType } from "./md-ext.js";
 import { mathComplete } from "./math-snippets.js";
 import { EditorSelection, Prec } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, showTooltip } from "@codemirror/view";
@@ -66,7 +67,6 @@ export const TEXT = i18nObject("editor-power", {
   toolbar: "Formatting",
   header: "Header",
   value: "Value",
-  types: Object.freeze(["NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION"]),  // Markdown syntax keywords: not translated
   hints: "↑ ↓  ↵",
   symbols: Object.freeze({
     bold: "B",
@@ -460,7 +460,8 @@ const languageOptions = [
       .map((s) => s.toLowerCase()),
   ),
 ].map((label) => ({ label, type: "language" }));
-const alerts = TEXT.types.map((label) => ({
+// Markdown syntax keywords, not translated: GitHub writes its five in capitals, Obsidian the rest in lower case
+const alerts = CALLOUTS.map((type, i) => (i < 5 ? type.toUpperCase() : type)).map((label) => ({
   label,
   apply(view, _, from, to) {
     if (view.state.sliceDoc(to, to + 1) === "]") to++;
@@ -479,7 +480,7 @@ export function powerComplete({ state, pos, explicit }) {
   if (fence) return null;
   const menu = slashComplete({ state, pos }) || mathComplete({ state, pos });
   if (menu) return menu;
-  if (/^\s*>\s*\[![a-z]*$/i.test(before)) return { from: line.from + before.indexOf("!") + 1, options: alerts };
+  if (/^\s*(?:>\s*)+\[![a-z]*$/i.test(before)) return { from: line.from + before.indexOf("!") + 1, options: alerts };
   if (/(?:^|[^\w]):[\w+-]{2,}$/.test(before))
     return { from: line.from + before.lastIndexOf(":") + 1, options: emojiOptions };
   return null;
@@ -555,6 +556,25 @@ class CopyCode extends WidgetType {
     return anchor;
   }
 }
+/** The type of the innermost callout around a line, and whether the line is its first. */
+function calloutAt(state, line) {
+  const at = line.from + Math.max(0, line.text.search(/\S/));
+  for (let n = syntaxTree(state).resolveInner(at, 1); n; n = n.parent) {
+    if (n.name !== "Blockquote") continue;
+    const first = state.doc.lineAt(n.from);
+    const m = CALLOUT_LINE.exec(first.text.slice(n.from - first.from));
+    const type = m && calloutType(m[2]);
+    if (type) return { type, head: first.number === line.number };
+  }
+  return null;
+}
+
+const highlighted = /(?<![\p{L}\p{N}_=])==(?![\s=])(?:(?!==)[^\n])+?(?<![\s=])==(?![=\p{L}\p{N}_])/gu;
+const isCode = (state, pos) => {
+  for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (/Code/.test(n.name)) return true;
+  return false;
+};
+
 function decorate(view) {
   const ranges = [];
   const { state } = view;
@@ -566,6 +586,12 @@ function decorate(view) {
       if (line.from === previous) continue;
       previous = line.from;
       const text = line.text;
+      const callout = calloutAt(state, line);
+      if (callout)
+        ranges.push(Decoration.line({ class: "power-alert power-" + callout.type.toUpperCase() + (callout.head ? " power-alert-head" : "") }).range(line.from));
+      if (text.includes("=="))
+        for (const h of text.matchAll(highlighted))
+          if (!isCode(state, line.from + h.index)) ranges.push(Decoration.mark({ class: "power-mark-text" }).range(line.from + h.index, line.from + h.index + h[0].length));
       const fence = inFence(state, line.from + text.search(/\S|$/));
       if (fence) {
         if (fence.from >= line.from && fence.from <= line.to)
@@ -575,9 +601,6 @@ function decorate(view) {
           );
         continue;
       }
-      const alert = /^\s*>\s*\[!(\w+)\]/.exec(text);
-      if (alert && TEXT.types.includes(alert[1]))
-        ranges.push(Decoration.line({ class: "power-alert power-" + alert[1] }).range(line.from));
       const m = list.exec(text);
       if (!m) continue;
       const start = line.from + m[1].length;

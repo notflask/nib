@@ -192,4 +192,12 @@ await t("the whole document compiles, light and dark, a chapter per note", async
     if (mathMode === "latex") await compiles(prelude({ dark, paper: "a5", size: 12, lang: "de", preamble: "#let RR = $bb(R)$" }) + front({ title: doc.title, date: "1.1.2026", toc: true, numbered: true }) + body, mathMode);
   }
 });
+await t("callouts, highlights, details, definition lists, inline footnotes, captions and [toc] compile", async () => {
+  const body = "[toc]\n\n## A\n\n> [!tip] My title\n> ==marked== <kbd>K</kbd> @2026-01-31 x^[inline [l](https://a.b)]\n\n<details>\n<summary>S</summary>\n\n- [x] in\n\n</details>\n\nTerm\n: def\n\n|a|\n|-|\n|1|\n\n: Caption #panic()\n\n> [!bug]-\n> :smile: #panic()";
+  const doc = convert([{ title: "N", body }]);
+  const out = assemble(doc).body;
+  for (const part of ["#outline", "#nib-callout", "#highlight", "#terms", "#footnote", "Caption"]) assert.ok(out.includes(part), part);
+  await compiles(lib + front({ title: "N", date: "today" }) + out, "extras");
+});
+
 console.log(`${n} passed`);

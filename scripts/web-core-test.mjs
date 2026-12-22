@@ -22,7 +22,8 @@ assert.deepEqual(c.splitFront("---\r\na: 1\r\n---\r\nbody"), ["---\r\na: 1\r\n--
 // status, pinned, tags
 assert.equal(c.status(front), 1);
 assert.deepEqual(c.tags(front), ["a", "b"]);
-assert.deepEqual(c.tags("---\ntags:\n  - x\n  - '#y'\n---\n"), ["x", "'#y'"].map((t) => t.replace(/^#+/, "")));
+assert.deepEqual(c.tags("---\ntags:\n  - x\n  - '#y'\n---\n"), ["x", "y"]);
+assert.deepEqual(c.tags("---\ntags: [\"two words\", b, \"it's\"]\n---\n"), ["two words", "b", "\"it's\""]);
 assert.deepEqual(c.tags("---\ntags: [one, two]\n---\n"), ["one", "two"]);
 assert.deepEqual(c.tags("---\ntags: [\n  one,\n  two\n]\n---\n"), ["one", "two"]);
 assert.deepEqual(c.tags("---\ntitle: x\n---\n"), []);

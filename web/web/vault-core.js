@@ -110,7 +110,7 @@ export function tags(front) {
     else if (flow) value = item.endsWith("]") ? item.slice(0, -1) : item;
     else value = item;
     for (const t of value.split(",")) {
-      const c = t.trim().replace(/^#+/, "");
+      const c = t.trim().replace(/^(["'])([^"'\\]*)\1$/, "$2").trim().replace(/^#+/, "");   // "two words" is the tag two words
       if (c) out.push(c);
     }
   }
@@ -309,7 +309,8 @@ export function excerpt(body) {
     if (line.trimStart().startsWith("#")) continue;
     let t = line.trim().replace(/^[#>\-* ]+/, "").trim();
     t = t.replace(/^\[ \]/, "").replace(/^\[x\]/, "").trim();
-    if (!t || t.startsWith("```")) continue;
+    t = t.replace(/^\[![A-Za-z]+\][+-]*/, "").trim();   // a callout marker is not text, its title is
+    if (!t || t.startsWith("```") || /^\[toc\]$/i.test(t)) continue;
     return chars(t).filter((c) => !"`*_".includes(c)).slice(0, 160).join("");
   }
   return "";

@@ -24,6 +24,14 @@ export const EXTRA_ROWS = [
     type: "switch",
   },
 
+  {
+    cat: "editor",
+    key: "blockHandle",
+    label: N("Block handle"),
+    hint: N("A + and a grip beside the hovered block, to move blocks or change them."),
+    type: "switch",
+  },
+
   { cat: "general", section: N("Calendar") },
   { cat: "general", key: "calendarNote", label: N("Note for new entries"), hint: N("Where events and tasks you add in the calendar are written."), type: "input", placeholder: "Calendar" },
   { cat: "general", key: "calendarDaily", label: N("Use the daily note instead"), hint: N("Write each entry into the daily note of its day."), type: "switch" },

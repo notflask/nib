@@ -46,6 +46,8 @@ import { vimSelftest } from "./vim/selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
+import { foldActions, setFoldKey } from "./editor-fold.js";
+import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
@@ -772,6 +774,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   const at = switched && !fragment ? t.scroll : null;
   t.state = null;
   if (back) editor.restore(back, o.body); else editor.setDoc(o.body);
+  setFoldKey(editor.view, byId(id)?.linkId);
   telescope.onNoteOpened(id);
   if (!swapped) { const c = $("column"); c.classList.remove("swap"); void c.offsetWidth; c.classList.add("swap"); }
   if (S.mode !== "source") previewNow();
@@ -1025,6 +1028,27 @@ async function togglePin() {
 let properties = null, hover = null;
 const loadNote = createNoteLoader(S, () => editor.getDoc());
 const hasWiki = (t) => { const r = parseRef(t, noteExists(S)); return !r.name || noteExists(S)(r.name); };
+// what the note's own preview may do with the note (preview-interact.js); writes go through the editor: undo, autosave
+const openRow = () => (S.current == null ? null : byId(S.current));
+const previewActions = {
+  canEdit: () => !!openRow() && !openRow().trashed && !S.readOnly,
+  source: () => editor.getDoc(),
+  change: (change) => editor.change(change),
+  undo: () => editor.undo(),
+  redo: () => editor.redo(),
+  previewOnly: () => S.mode === "preview" && !document.querySelector("dialog[open]") && $("palette").hidden,
+  canJump: () => S.mode !== "source" && !!openRow(),
+  jump(line) {
+    if (S.mode === "preview") setMode("source");
+    const view = editor.view, at = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, line))).from;
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    view.focus();
+  },
+  noteKey: () => [openRow()?.folder, openRow()?.title].filter(Boolean).join("/"),
+  noteTitle: () => openRow()?.title ?? "",
+  progress: () => settings.get().previewProgress,
+};
+
 // what previews need to resolve links and fill embeds
 const openNoteRef = () => (S.current != null && byId(S.current) ? { id: S.current, title: byId(S.current).title } : null);
 const previewRefs = { loadNote, exists: noteExists(S), hasNote: hasWiki, current: openNoteRef };
@@ -1802,6 +1826,8 @@ const ACTIONS = [
   { id: "toSide", label: N("Focus sidebar"), keys: isMac ? "Mod+Ctrl+B" : "Mod+Alt+B", run: () => zoneFocus("side") },
   { id: "toEdit", label: N("Focus editor"), keys: "Mod+Enter", run: () => zoneFocus("edit") },
   ...powerActions(() => editor.view),
+  ...foldActions(() => editor.view),
+  ...blockActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
   { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
@@ -1880,6 +1906,7 @@ const ROWS = [
   ...font("fonts", "codeFont", N("Font"), N("Code blocks, inline code and line numbers.")),
   weight("fonts", "codeWeight"),
   { cat: "fonts", key: "ligatures", label: N("Ligatures"), hint: N("Join characters like -> => != when the font supports it."), type: "switch" },
+  { cat: "editor", key: "previewProgress", label: N("Task progress in the preview"), hint: N("A ring beside headings whose section has tasks."), type: "switch" },
   { cat: "fonts", section: N("Preview") },
   ...font("fonts", "previewFont", N("Font"), N("Body text of the rendered note.")),
   ...font("fonts", "previewHeadFont", N("Heading font")),
@@ -1964,8 +1991,8 @@ const ROW_ICON = {
   lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
-  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
-  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
+  tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
+  previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
   ...SEASON_ROW_ICONS,
   ...VIM_ROW_ICONS,
 };
@@ -3222,6 +3249,7 @@ async function boot() {
     onOpenUrl: openSafeUrl,
     ...previewRefs,
     fetchGithubSnippet: api.fetchGithubSnippet,
+    interact: previewActions,
   });
   editor = createEditor($("editor"), {
     onChange: onEdit,
@@ -3253,6 +3281,7 @@ async function boot() {
   initNoteCards();
   initExtensions();
   setSlashHost({ openTemplates });
+  setBlockHost({ showMenu, toast, noteTitle: () => byId(S.current)?.title });
   await ext.init();
   extHost.refresh();
   telescope.init();
@@ -3261,7 +3290,7 @@ async function boot() {
     const ed = editor.view.scrollDOM, pv = $("preview");
     const anchors = () => {
       const base = pv.getBoundingClientRect().top - pv.scrollTop;
-      const list = [...pv.querySelectorAll(":scope > [data-line]")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
+      const list = [...pv.querySelectorAll(":scope > [data-line]:not(.pv-folded)")].map((el) => ({ line: Number(el.dataset.line), top: el.getBoundingClientRect().top - base }));
       return list.length >= 2 ? list : null;
     };
     const edToPv = () => {
@@ -3321,6 +3350,7 @@ async function boot() {
       $("meta").hidden = !cur.showMeta;
     }
     if ("appearance" in changed || "theme" in changed || "uiScale" in changed || "scrollbars" in changed) { applyAppearance(); requestAnimationFrame(renderPluginSections); }
+    if ("previewProgress" in changed && S.mode !== "source") previewNow();
     if ("language" in changed) setLanguage(cur.language);  // dictionaries re-render through onLanguageChange; other keys still apply below
     editor.configure(cur);
     tabs.render();
@@ -3402,6 +3432,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await blockSelftest(check, createEditor, settings.get());
   await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));

@@ -212,3 +212,4 @@
 }
 
 :root[data-glass="off"] { --a-pop: 100% !important; --pop-blur: none !important; --a-paper: 100% !important; --a-list: 100% !important; --a-sidebar: 100% !important; }
+:root[data-glass="off"] *, :root[data-glass="off"] ::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
