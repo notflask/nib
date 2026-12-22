@@ -6,9 +6,9 @@ import { icon } from "./icons.js";
 export const TEXT = i18nObject("agent-activity", {
   settings: "Settings", close: "Close", activity: "Agent activity", copy: "Copy agent instructions", copied: "Copied", failed: "Copy failed",
   unread: "Unread agent update", empty: "No note activity yet", seen: "Last seen",
-  verbRead: "Read", verbWrite: "Updated", verbCreate: "Created", verbDelete: "Trashed",
+  verbRead: "Read", verbSuggest: "Suggested changes to", verbWrite: "Updated", verbCreate: "Created", verbDelete: "Trashed",
 });
-const VERBS = { read: "verbRead", write: "verbWrite", create: "verbCreate", delete: "verbDelete" };
+const VERBS = { suggest: "verbSuggest", read: "verbRead", write: "verbWrite", create: "verbCreate", delete: "verbDelete" };
 /** The unread marker, rebuilt on each use so its label follows the language. */
 export const dot = () => `<span class="agent-unread" role="img" aria-label="${TEXT.unread}" title="${TEXT.unread}"></span>`;
 
@@ -31,7 +31,7 @@ export function flash({ noteId, action }) {
   row?.animate([{backgroundColor: "var(--accent-line)"}, {}], {duration: 900, easing: "ease-out"});
 }
 
-const KIND = { read: ["eye", "read"], write: ["edit", "write"], create: ["edit", "write"], delete: ["trash", "delete"] };
+const KIND = { suggest: ["marker", "write"], read: ["eye", "read"], write: ["edit", "write"], create: ["edit", "write"], delete: ["trash", "delete"] };
 /** One quiet line per event: what it did (icon), which note, how long ago. */
 export function feed({connected, activity}, glyph, esc, rel) {
   const events = activity.map(e => {

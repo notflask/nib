@@ -2,7 +2,7 @@
 //! One JSON file per note, named after the note's path in the vault; the note file itself is never touched here.
 //! `.nib` is not synced (except `config.json`), so suggestions stay on this device. They follow in-app renames,
 //! moves and trashing through `history::moved`; a note renamed outside the app is found again by its text.
-//! A suggestion finds its place by the text around it (`locate`, mirrored in web/js/suggest-core.js).
+//! A suggestion finds its place by the text around it (`locate`, mirrored in web/js/suggest.js).
 
 use crate::{mcp::Entry, meta, vault::Vault, App};
 use serde::{Deserialize, Serialize};
