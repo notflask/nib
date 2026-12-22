@@ -9,6 +9,12 @@
 //   the compiler), then its formulas are tried one by one, so only the one that never finishes fails.
 // - Each formula ends up as one small <img> of a self-contained SVG: a single DOM node, no stylesheet, no script,
 //   nothing a formula could run, and no layout read to align it (the baseline is measured inside the worker).
+import { i18nObject } from "../i18n.js";
+
+export const TEXT = i18nObject("typst", { offline: "Typst is downloaded once, on first use. Connect to the internet, then open the note again." });
+const OFFLINE = "nib:typst-offline";   // as core.js throws it
+const readable = (message) => (message === OFFLINE ? TEXT.offline : message);
+
 const BATCH = 48;
 const CACHE_MAX = 1500;
 const BATCH_MS = 15000, ONE_MS = 8000;   // generous: a first @preview package of the definitions downloads in here
@@ -51,7 +57,7 @@ function getWorker() {
       if (e.data.started) { c.timer = setTimeout(expire, c.ms, e.data.id); return; }
       clearTimeout(c.timer);
       calls.delete(e.data.id);
-      e.data.ok ? c.resolve(e.data.result) : c.reject(new Error(e.data.error));
+      e.data.ok ? c.resolve(e.data.result) : c.reject(new Error(readable(e.data.error)));
     };
     worker.onerror = (e) => {
       // The script itself failed to load or start: use the main thread from now on, and retry what was pending there.
@@ -66,7 +72,8 @@ function getWorker() {
 let coreP = null;
 async function local(msg) {
   const core = await (coreP ||= import("./core.js"));
-  return msg.type === "warm" ? core.warmUp() : msg.type === "pdf" ? core.compilePdf(msg.source, msg.files) : core.compileBatch(msg.group, msg.items);
+  const run = msg.type === "warm" ? core.warmUp() : msg.type === "pdf" ? core.compilePdf(msg.source, msg.files) : core.compileBatch(msg.group, msg.items);
+  return run.catch((e) => { throw new Error(readable(e?.message || String(e))); });
 }
 /** Ends the worker; whatever else was waiting on it goes to a new one. */
 function restart() {

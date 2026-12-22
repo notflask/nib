@@ -7,6 +7,27 @@
 // costs a few extra compiles instead of hiding every formula of the note.
 import { MARK, splitPages, typstMessage } from "./svg.js";
 
+export const OFFLINE = "nib:typst-offline";   // engine.js puts it into words
+
+// The engine and its fonts are many megabytes. In the browser they are downloaded when first needed and kept in a
+// cache of their own, which app updates leave alone: their names carry a hash of their content (see sw.template.js).
+// Stored from here rather than by the service worker, which may not control the page yet on a first visit.
+async function asset(url) {
+  const cache = typeof __WEB__ !== "undefined" && __WEB__ ? await globalThis.caches?.open("nib-lazy").catch(() => null) : null;
+  const hit = await cache?.match(url);
+  if (hit) return hit;
+  const res = await fetch(url).catch(() => null);
+  // a server that answers a missing file with index.html must not get that cached as the engine
+  if (!res?.ok || res.headers.get("content-type")?.startsWith("text/html")) throw new Error(OFFLINE);
+  if (!cache) return res;
+  try {
+    await cache.put(url, res);   // resolves once the whole body has arrived
+    return await cache.match(url);
+  } catch {
+    return fetch(url).catch(() => { throw new Error(OFFLINE); });   // no room to keep it, or the download broke off
+  }
+}
+
 let typstP = null;
 function typst() {
   return (typstP ||= (async () => {
@@ -17,12 +38,15 @@ function typst() {
     ]);
     const $t = ts.$typst;
     // Fonts ship with the app: no download from a CDN (the app is offline-first and its CSP forbids it).
-    const fonts = await Promise.all([
+    // Everything is fetched before typst.ts sees any of it: a download that fails can be tried again later.
+    const at = async (m) => asset(new URL((await m).default, import.meta.url).href);
+    const fonts = Promise.all([
       import("../../fonts/typst/NewCMMath-Regular.otf"), import("../../fonts/typst/NewCM10-Regular.otf"), import("../../fonts/typst/NewCM10-Italic.otf"),
       import("../../fonts/typst/NewCM10-Bold.otf"), import("../../fonts/typst/NewCM10-BoldItalic.otf"), import("../../fonts/typst/DejaVuSansMono.ttf"),
-    ].map(async (m) => new Uint8Array(await (await fetch(new URL((await m).default, import.meta.url))).arrayBuffer())));
-    $t.setCompilerInitOptions({ beforeBuild: [ts.loadFonts(fonts, { assets: false })], getModule: () => new URL(comp.default, import.meta.url).href });
-    $t.setRendererInitOptions({ getModule: () => new URL(rend.default, import.meta.url).href });
+    ].map(async (m) => new Uint8Array(await (await at(m)).arrayBuffer())));
+    const [compiler, renderer, loaded] = await Promise.all([at(comp), at(rend), fonts]);
+    $t.setCompilerInitOptions({ beforeBuild: [ts.loadFonts(loaded, { assets: false })], getModule: () => ({ module_or_path: compiler }) });
+    $t.setRendererInitOptions({ getModule: () => ({ module_or_path: renderer }) });
     await $t.svg({ mainContent: "$x$" });   // instantiate both WebAssembly modules now
     return $t;
   })().catch((e) => { typstP = null; throw e; }));
@@ -56,6 +80,7 @@ async function compile(group, items) {
  */
 export async function compileBatch(group, items) {
   const pad = Math.max(2, group.px * 0.3);
+  await typst();   // an engine that cannot load is not the formulas' fault: do not go hunting for the broken one
   const run = async (list) => {
     if (!list.length) return [];
     try {

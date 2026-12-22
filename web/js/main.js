@@ -2983,6 +2983,7 @@ function initExtensions() {
     settings: () => settings.get(),
     toast: pluginHost.toast,
     openSettings: (cat) => { if (cat) PREF.cat = cat; openSettings(); },
+    showEditor: () => { extHost.leave(); if (S.mode === "preview") setMode("source"); },
     renderMarkdown: renderMarkdownInto,
     toggleNoteView: (id) => extHost.toggle(id),
     createNote: async (o) => {
