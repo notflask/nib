@@ -65,6 +65,12 @@ export function miniEditor(parent, { doc, onChange }) {
 }
 
 const el = (tag, className, text) => Object.assign(document.createElement(tag), { className: className || "", ...(text != null && { textContent: text }) });
+const withIcon = (glyph, className, label, onclick) => {
+  const b = Object.assign(el("button", className), { type: "button", onclick });
+  b.innerHTML = icon(glyph, 15);
+  b.append(label);
+  return b;
+};
 const button = (name, label, run, className = "hc-btn") => {
   const b = el("button", className);
   b.type = "button"; b.ariaLabel = label; b.title = label;
@@ -190,14 +196,16 @@ export function installHoverCards({ preview, view, host }) {
     node.tabIndex = -1;
     node.style.zIndex = String(70 + card.depth);
     const head = el("header", "hc-head");
-    const name = el("button", "ref-card-head hc-title", refLabel(title, card.ref));
+    const name = el("button", "ref-card-head hc-title");
     name.type = "button";
+    name.innerHTML = icon("notes", card.sheet ? 18 : 14);
+    name.append(el("span", "", refLabel(title, card.ref)));
     name.onclick = () => openInApp(card);
     const tools = el("div", "hc-tools");
     card.tools = {
       edit: button("edit", TEXT.edit, () => (card.edit ? stopEdit(card) : startEdit(card))),
       pin: button("pin", TEXT.pin, () => setPinned(card, !card.pinned)),
-      open: card.sheet ? Object.assign(el("button", "btn primary hc-open", TEXT.open), { type: "button", onclick: () => openInApp(card) }) : button("arrowRight", TEXT.open, () => openInApp(card)),
+      open: card.sheet ? withIcon("arrowRight", "btn primary hc-open", TEXT.open, () => openInApp(card)) : button("arrowRight", TEXT.open, () => openInApp(card)),
       close: button("close", TEXT.close, () => dismiss(card)),
     };
     card.tools.pin.setAttribute("aria-pressed", "false");
@@ -238,9 +246,7 @@ export function installHoverCards({ preview, view, host }) {
     if (card.tools.tab) card.tools.tab.hidden = !note || note.trashed;
     if (card.tools.side) card.tools.side.hidden = !note || note.trashed || !host.canSplit?.();
     if (!note) {
-      const create = el("button", "btn primary", TEXT.create);
-      create.type = "button";
-      create.onclick = async () => {
+      const create = withIcon("plus", "btn primary", TEXT.create, async () => {
         create.disabled = true;
         try {
           const id = await host.create(card.ref.name);
@@ -248,7 +254,7 @@ export function installHoverCards({ preview, view, host }) {
           await fill(card);
           startEdit(card);
         } catch (e) { console.error(e); toast(TEXT.failed, { kind: "error" }); create.disabled = false; }
-      };
+      });
       card.body.replaceChildren(el("p", "hc-missing", TEXT.missing(card.ref.name)), create);
       return;
     }

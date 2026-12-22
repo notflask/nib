@@ -66,6 +66,12 @@ const input = (label, value = "", type = "text") => h("input", {
   inputMode: type === "number" ? "decimal" : type === "url" ? "url" : "text",
 });
 
+const footButton = (glyph, label, run) => {
+  const b = h("button", { type: "button", className: "prop-text-btn", onclick: run });
+  b.innerHTML = icon(glyph, 14);
+  b.append(label);
+  return b;
+};
 export const item = (label, { iconHtml = "", checked = false, run, className = "" } = {}) => {
   const b = h("button", { type: "button", className: "menu-item" + (checked ? " checked" : "") + (className ? " " + className : "") });
   b.innerHTML = `<span class="m-icon">${iconHtml}</span><span class="m-label"></span>${checked ? `<span class="m-check">${icon("check", 14)}</span>` : ""}`;
@@ -245,8 +251,8 @@ export function dateEditor(pop, { value, commit }) {
     render(true);
   });
   const foot = h("div", { className: "prop-foot" },
-    h("button", { type: "button", className: "prop-text-btn", textContent: TEXT.today, onclick: () => choose(today) }),
-    value && h("button", { type: "button", className: "prop-text-btn", textContent: TEXT.clear, onclick: () => choose("") }));
+    footButton("calendar", TEXT.today, () => choose(today)),
+    value && footButton("close", TEXT.clear, () => choose("")));
   pop.el.append(h("div", { className: "prop-cal-head" }, title, nav("arrowLeft", TEXT.prevMonth, -1), nav("arrowRight", TEXT.nextMonth, 1)), grid, foot);
   render();
   pop.place();

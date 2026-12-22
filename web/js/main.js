@@ -2995,6 +2995,7 @@ function initExtensions() {
     settings: () => settings.get(),
     toast: pluginHost.toast,
     openSettings: (cat) => { if (cat) PREF.cat = cat; openSettings(); },
+    showEditor: () => { extHost.leave(); if (S.mode === "preview") setMode("source"); },
     renderMarkdown: renderMarkdownInto,
     toggleNoteView: (id) => extHost.toggle(id),
     createNote: async (o) => {
@@ -4104,6 +4105,14 @@ async function selftest() {
     getSelection: () => { const r = editor.view.state.selection.main; return editor.view.state.sliceDoc(r.from, r.to); },
   });
   await tabsSelftest({ check, sleep, tabs, openNote, newNote, api, refreshAll, S, editor, $ });
+  {
+    await newNote(); const id = S.current;
+    const front = "---\n# kept\nodd: {a: 1}\n---\n\n";
+    await invoke("set_front", { id, expect: await invoke("note_front", { id }), front });
+    await refreshAll(); await openNote(id); await sleep(400);
+    check("properties: strip shows the field", !!document.querySelector("#meta .props")?.textContent.includes("odd"));
+    check("properties: opening changes nothing", (await invoke("note_front", { id })) === front);
+  }
   await log("DONE");
 }
 

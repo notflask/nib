@@ -531,7 +531,8 @@ pub fn set(front: &str, key: &str, next: Option<(&str, &Value)>) -> Option<Strin
     Some(lines.concat())
 }
 
-/// Renames a key in place; the value is not touched.
+/// Renames a key in place; the value is not touched. Only the frontend renames: here it is held to the same fixtures.
+#[cfg(test)]
 pub fn rename(front: &str, key: &str, to: &str) -> Option<String> {
     let d = scan(front)?;
     let mut found = d.entries.iter().filter(|e| e.field.key == key);

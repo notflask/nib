@@ -1,8 +1,8 @@
 // Editor side of the extensions: block widgets below fenced blocks whose language an extension renders,
 // and the extra slash-menu items. All of it is data-driven from the registry, so nothing is left behind when an extension is off.
-import { EditorView, Decoration, WidgetType, keymap } from "@codemirror/view";
-import { Prec, StateEffect, StateField } from "@codemirror/state";
-import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems } from "./extensions.js";
+import { EditorView, Decoration, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
+import { Compartment, Prec, StateEffect, StateField } from "@codemirror/state";
+import { blockRenderer, ensureLoaded, claimedLang, editorWidgetLangs, findFences, slashItems, editorExtensions, onChange } from "./extensions.js";
 
 export const refreshExtWidgets = StateEffect.define();
 
@@ -92,6 +92,22 @@ const field = StateField.define({
   provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
 
+// CodeMirror extensions registered by extensions. Every editor follows the registry by itself.
+const slot = new Compartment();
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+// What the editor holds is read from its state: a tab may bring back a state from before an extension was switched.
+const follow = ViewPlugin.define((view) => {
+  let gone = false;
+  const sync = () => queueMicrotask(() => {
+    const next = editorExtensions();
+    if (gone || same(slot.get(view.state) || [], next)) return;
+    view.dispatch({ effects: slot.reconfigure(next) });
+  });
+  const off = onChange(sync);
+  sync();
+  return { destroy() { gone = true; off(); } };
+});
+
 /** Backspace or Delete next to a guarded block selects it first, so one key press never removes a whole table. */
 const guard = (forward) => (view) => {
   const { main } = view.state.selection, doc = view.state.doc;
@@ -106,7 +122,7 @@ const guard = (forward) => (view) => {
   return false;
 };
 
-export const extWidgets = () => [field, Prec.highest(keymap.of([{ key: "Backspace", run: guard(false) }, { key: "Delete", run: guard(true) }]))];
+export const extWidgets = () => [field, Prec.highest(keymap.of([{ key: "Backspace", run: guard(false) }, { key: "Delete", run: guard(true) }])), slot.of(editorExtensions()), follow];
 export const refreshWidgets = (view) => view.dispatch({ effects: refreshExtWidgets.of(null) });
 
 /** Slash-menu completions contributed by extensions. `insert` may contain ¦ for the caret; or `run(view, from, to)`. */

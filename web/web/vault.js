@@ -114,11 +114,8 @@ export class Vault {
     return { unread: false, path, folder, title: baseOf(path).replace(/\.md$/i, ""), front, body, created: rec.created, modified: rec.mtime, trashed, revision: rec.text };
   }
 
-  scan() {
-    const out = [];
-    for (const p of [...this.files.keys()].sort()) if (isNote(p) && !hidden(p)) out.push(this.makeNote(p));
-    return out;
-  }
+  paths() { return [...this.files.keys()].sort().filter((p) => isNote(p) && !hidden(p)); }
+  scan() { return this.paths().map((p) => this.makeNote(p)); }
   scanTrash() {
     const out = [];
     for (const p of [...this.files.keys()].sort()) if (isNote(p) && p.startsWith(TRASH + "/")) out.push(this.makeNote(p, true));
@@ -133,9 +130,12 @@ export class Vault {
     const seen = new Set();
     const at = new Map();   // path -> index of the live note
     this.notes.forEach((n, i) => { if (!n.trashed && !at.has(n.path)) at.set(n.path, i); });
-    for (const d of this.scan()) {
-      seen.add(d.path);
-      const i = at.get(d.path) ?? -1;
+    for (const path of this.paths()) {
+      seen.add(path);
+      const i = at.get(path) ?? -1;
+      // a note whose file still is what it was read from is not parsed again
+      if (i >= 0 && this.notes[i].revision === this.files.get(path).text) continue;
+      const d = this.makeNote(path);
       if (i < 0) { this.notes.push(d); changed.push(this.notes.length - 1); continue; }
       const n = this.notes[i];
       if (i === protect) { if (n.revision !== d.revision) this.stale = true; continue; }   // picked up by a later rescan
@@ -245,7 +245,7 @@ export class Vault {
     const title = this.notes[i].title.toLowerCase();
     const out = [];
     const isTitle = (t) => this.findTitle(t) >= 0;
-    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && core.wikilinks(n.body).some((t) => core.pointsTo(t, title, isTitle))) out.push(j); });
+    this.notes.forEach((n, j) => { if (j !== i && !n.trashed && [...linkTargets(n)].some((t) => core.pointsTo(t, title, isTitle))) out.push(j); });
     return out;
   }
 
