@@ -9,7 +9,7 @@ import { icon } from "./icons.js";
 import * as settings from "./settings.js";
 import { blocks as refBlocks } from "./refs.js";
 import { moveBlocks, deleteBlocks, duplicateBlocks, insertBlock, turnInto, highlight, dropTargets, reach, contentColumn, ITEM } from "./block-model.js";
-import { docModel, folded, refold, textLeft, hoveredLine } from "./editor-fold.js";
+import { docModel, folded, foldAt, refold, textLeft, hoveredLine } from "./editor-fold.js";
 
 export const TEXT = i18nObject("blocks", {
   add: "Add block below",
@@ -98,9 +98,13 @@ function chosen(view) {
 }
 const headOf = (m, source) => m.blocks.find((b) => b.line === source.line) || null;
 
+const FENCE_LINE = /^[ \t]*(```|~~~)/;
+/** Where the caret stands for a block: the end of its first line. In a rendered fence that would show the source. */
+const restAt = (doc, line) => { const l = doc.line(line + 1); return FENCE_LINE.test(l.text) ? l.from : l.to; };
+
 function select(view, sources, { focus = true } = {}) {
   if (!sources?.length) return;
-  view.dispatch({ selection: { anchor: view.state.doc.line(sources[0].line + 1).to }, effects: pick.of(sources), userEvent: "select.block" });
+  view.dispatch({ selection: { anchor: restAt(view.state.doc, sources[0].line) }, effects: pick.of(sources), userEvent: "select.block" });
   if (focus) view.focus();
 }
 function extend(view, to) {
@@ -131,7 +135,7 @@ function apply(view, result, { userEvent = "input.block", flash = true, caret } 
   for (let i = 0; i < first; i++) at += lines[i].length + 1;
   view.dispatch({
     changes: { from: a, to: old.length - z, insert: next.slice(a, next.length - z) },
-    selection: { anchor: caret ?? at + lines[first].length },
+    selection: { anchor: caret ?? at + (FENCE_LINE.test(lines[first]) ? 0 : lines[first].length) },
     effects: before.length ? [refold.of({ before, after })] : [],
     annotations: isolateHistory.of("full"),
     userEvent, scrollIntoView: true,
@@ -289,7 +293,7 @@ export function openMenu(view, rect) {
   }
   const anchor = anchorFor(view, rect);
   const head = headOf(docModel(view.state), s[0]);
-  const item = (label, name, run, shortcut) => ({ label, icon: icon(name, 16), run, shortcut });
+  const item = (label, name, run, shortcut) => ({ label, icon: icon(name, 16), run, shortcut: coarse() ? undefined : shortcut });
   const kinds = [["text", "type"], ["h1", "hash"], ["h2", "hash"], ["h3", "hash"], ["bullet", "bullets"], ["ordered", "listNum"], ["task", "tasks"], ["quote", "outline"], ["callout", "info"], ["code", "code"]];
   const submenu = () => host.showMenu(anchor, [{ head: TEXT.turnHead }, ...kinds.map(([k, i]) => item(TEXT[k], i, () => { select(view, s); turn(view, k); }))]);
   host.showMenu(anchor, [
@@ -398,7 +402,7 @@ const handle = ViewPlugin.fromClass(class {
     let edge = textLeft(view) - 18;
     if (gutter?.offsetWidth) {
       const g = gutter.getBoundingClientRect();
-      edge = Math.max(g.left - 2, g.right - 30 - String(view.state.doc.lines).length * view.defaultCharacterWidth);
+      edge = Math.max(g.left - 2, g.right - 28 - String(view.state.doc.lines).length * view.defaultCharacterWidth);
     }
     const pane = view.dom.closest(".column")?.getBoundingClientRect().left ?? 0;
     this.block = { line: b.line };
@@ -425,6 +429,20 @@ const handle = ViewPlugin.fromClass(class {
     if (u.docChanged) { this.hide(); if (this.drag) this.cancel(); return; }
     if (u.geometryChanged && !this.drag && !coarse()) this.hide();
     if (u.selectionSet && !this.drag) this.follow();
+    if (u.startState.field(picked, false) !== u.state.field(picked, false) || u.startState.field(lifted, false) !== u.state.field(lifted, false)) this.widgets();
+  }
+
+  /** Rendered blocks have no lines to tint: their widgets carry the mark themselves. */
+  widgets() {
+    this.view.requestMeasure({
+      key: "nib-widgets",
+      read: (view) => [...view.contentDOM.querySelectorAll(":scope > .cm-ext-widget")].map((el) => {
+        const line = view.state.doc.lineAt(view.posAtDOM(el)).number - 1;
+        const in_ = (field) => !!view.state.field(field, false)?.sources?.some((s) => line >= s.line && line <= s.end);
+        return [el, in_(picked), in_(lifted)];
+      }),
+      write: (list) => { for (const [el, p, l] of list) { el.classList.toggle("cm-picked", p); el.classList.toggle("cm-lifted", l); } },
+    });
   }
 
   // ── keyboard while blocks are picked ──
@@ -432,7 +450,8 @@ const handle = ViewPlugin.fromClass(class {
     if (!this.el.hidden && !this.el.contains(e.target) && !coarse() && !["Shift", "Meta", "Control", "Alt"].includes(e.key)) this.hide();
     if (this.drag) return;
     const have = pickedBlocks(this.view);
-    if (!have || e.isComposing) return;
+    // keys typed in a table cell or another widget are that widget's
+    if (!have || e.isComposing || e.target !== this.view.contentDOM) return;
     const view = this.view, m = docModel(view.state);
     const done = () => { e.preventDefault(); e.stopPropagation(); };
     const mod = e.metaKey || e.ctrlKey;
@@ -467,7 +486,7 @@ const handle = ViewPlugin.fromClass(class {
   }
   clipboard(e) {
     const have = pickedBlocks(this.view);
-    if (!have) return;
+    if (!have || e.target.closest?.(".cm-ext-widget")) return;
     e.preventDefault(); e.stopPropagation();
     e.clipboardData.setData("text/plain", textOf(this.view, have));
     if (e.type === "cut") remove(this.view);
@@ -695,3 +714,39 @@ const handle = ViewPlugin.fromClass(class {
 });
 
 export const blockExtension = [picked, lifted, landed, handle];
+
+// Selftest: in a hidden editor of its own, never in a note.
+export async function blockSelftest(check, createEditor, config) {
+  const box = document.createElement("div");
+  box.style.cssText = "position:fixed;top:0;width:600px;opacity:0;pointer-events:none";
+  document.body.append(box);
+  const ed = createEditor(box, { settings: { ...config, vim: false }, onChange() {} });
+  const v = ed.view, wait = () => new Promise((r) => setTimeout(r, 50));
+  const at = (s) => v.dispatch({ selection: { anchor: ed.getDoc().indexOf(s) + s.length } });
+  try {
+    const text = "# A\n\n- one\n- two\n  child\n\n# B\n\nlast";
+    ed.setDoc(text);
+    at("two");
+    moveStep(v, -1);
+    check("blocks · move an item with its child", ed.getDoc().startsWith("# A\n\n- two\n  child\n- one"));
+    ed.undo();
+    check("blocks · a move is one undo step", ed.getDoc() === text);
+    at("# B");
+    foldAt(v);
+    await wait();
+    at("# A");
+    moveStep(v, 1);
+    await wait();
+    check("blocks · folds travel with their section", folded(v.state).length === 1 && v.state.doc.line(folded(v.state)[0].line + 1).text === "# B");
+    v.dispatch({ selection: { anchor: ed.getDoc().indexOf("last") } });
+    check("fold · the caret inside opens", folded(v.state).length === 0);
+    ed.setDoc("plain");
+    turn(v, "task");
+    check("blocks · turn into a task", ed.getDoc() === "- [ ] plain");
+    ed.setReadOnly(true);
+    check("blocks · nothing changes when read-only", !turn(v, "h1") && !duplicate(v) && ed.getDoc() === "- [ ] plain");
+  } finally {
+    v.destroy();
+    box.remove();
+  }
+}

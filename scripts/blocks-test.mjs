@@ -40,6 +40,9 @@ test("list items: order, nesting, numbering", () => {
   assert.equal(move(n, "  - b", null, 0), "- a\n- c\n- b\n  body");
   assert.equal(move(n, "- c", "  - b", 1), "- a\n  - c\n  - b\n    body");
 });
+test("a list does not turn loose because another list stands nearby", () => {
+  assert.equal(move("- a\n\n1. one\n2. two", "2. two", "1. one"), "- a\n\n1. two\n2. one");
+});
 test("heading takes its section", () => {
   const t = "# A\n\na\n\n# B\n\nb\n";
   assert.equal(move(t, "# B", "# A"), "# B\n\nb\n\n# A\n\na\n");

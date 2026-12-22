@@ -328,7 +328,7 @@ function paste(body, chunks, at, depth) {
   // Blank lines around: between list items the list's own spacing, elsewhere one line (or what was there).
   const loose = () => {
     const sibs = rest.blocks.filter((b) => b.type === "item" && b.depth === d);
-    return sibs.some((b, i) => i && sibs[i - 1].end === b.line - 2 && blank(body[b.line - 1].t) && Math.abs(b.line - idx) < 40);
+    return sibs.some((b, i) => i && sibs[i - 1].end === b.line - 2 && delim(body[sibs[i - 1].line].t) === delim(body[b.line].t) && blank(body[b.line - 1].t) && Math.abs(b.line - idx) < 40);
   };
   const edge = p < 0 || idx >= body.length;   // no gap to take after from: the start or the end of the text
   const space = (upper, lower, have, listy) => {

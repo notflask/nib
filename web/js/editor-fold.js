@@ -70,6 +70,9 @@ function animated(view, headPos, endPos, change) {
   }
 }
 
+/** Fold effects for ranges; CodeMirror wants them in document order. */
+const shut = (ranges) => [...ranges].sort((a, b) => a.from - b.from || b.to - a.to).map((r) => foldEffect.of(r));
+
 /** Fold the foldable blocks in `list`; a caret that would be hidden goes to the end of the line that stays. */
 function close(view, list) {
   const { state } = view;
@@ -78,7 +81,7 @@ function close(view, list) {
   if (!ranges.length) return false;
   const sel = state.selection.main;
   const over = ranges.filter((r) => sel.to > r.from && sel.from < r.to).sort((a, b) => a.from - b.from)[0];
-  const spec = { effects: ranges.map((r) => foldEffect.of(r)), userEvent: "select.fold", ...(over ? { selection: { anchor: over.from } } : {}) };
+  const spec = { effects: shut(ranges), userEvent: "select.fold", ...(over ? { selection: { anchor: over.from } } : {}) };
   animated(view, ranges[0].from, ranges[0].to, () => view.dispatch(spec));
   return true;
 }
@@ -192,7 +195,7 @@ const foldPlugin = ViewPlugin.fromClass(class {
     const map = byLine(view.state);
     const open = folded(view.state);
     if (open.length) view.dispatch({ effects: open.map((f) => unfoldEffect.of({ from: f.from, to: f.to })) });
-    const effects = lines.map((l) => map.get(l)).filter(Boolean).map((f) => foldEffect.of(rangeOf(view.state, f)));
+    const effects = shut(lines.map((l) => map.get(l)).filter(Boolean).map((f) => rangeOf(view.state, f)));
     if (effects.length) view.dispatch({ effects });
   }
   schedule(ms) {
@@ -220,7 +223,7 @@ const foldPlugin = ViewPlugin.fromClass(class {
     if (!stored?.length) return;
     const map = find(this.view.state, stored);
     const caret = this.view.state.selection.main.head;
-    const effects = map.map((f) => rangeOf(this.view.state, f)).filter((r) => r.to > r.from && !(caret > r.from && caret < r.to)).map((r) => foldEffect.of(r));
+    const effects = shut(map.map((f) => rangeOf(this.view.state, f)).filter((r) => r.to > r.from && !(caret > r.from && caret < r.to)));
     if (effects.length) this.view.dispatch({ effects });
   }
   destroy() { if (this.timer) this.save(); this.gone = true; }

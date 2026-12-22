@@ -40,7 +40,7 @@ import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
 import { setSlashHost } from "./slash.js";
 import { foldActions, setFoldKey } from "./editor-fold.js";
-import { blockActions, setBlockHost } from "./editor-blocks.js";
+import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
 import { initTrayBridge } from "./tray-bridge.js";
@@ -3247,6 +3247,7 @@ async function selftest() {
   await importSelftest(check);
   powerTests(check);
   await powerViewTests(check, createEditor, settings.get());
+  await blockSelftest(check, createEditor, settings.get());
   await mathSnippetTests(check, createEditor, settings.get());
   await newNote();
   statsTest(check); await historyTest(check, api, byId(S.current));

@@ -30,7 +30,8 @@ body.nib-dragging, body.nib-dragging * { cursor: grabbing !important; -webkit-us
 .cm-editor .cm-line:is(.cm-picked, .cm-landed).last { border-bottom-left-radius: var(--r-xs); border-bottom-right-radius: var(--r-xs); }
 .cm-editor .cm-line.cm-landed { animation: nib-land 600ms var(--ease) forwards; }
 @keyframes nib-land { 60% { background: var(--accent-soft); box-shadow: -6px 0 0 var(--accent-soft), 6px 0 0 var(--accent-soft); } to { background: transparent; box-shadow: -6px 0 0 transparent, 6px 0 0 transparent; } }
-.cm-editor .cm-line.cm-lifted { opacity: 0.35; }
+.cm-editor .cm-ext-widget.cm-picked { border-radius: var(--r-md); box-shadow: 0 0 0 2px var(--accent-line); background: var(--accent-soft); }
+.cm-editor :is(.cm-line, .cm-ext-widget).cm-lifted { opacity: 0.35; }
 .cm-editor.nib-picking .cm-cursorLayer { visibility: hidden; }
 .cm-editor.nib-picking .cm-activeLine:not(.cm-picked) { background: transparent; }
 
