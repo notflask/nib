@@ -40,6 +40,7 @@ import { mergeBodies } from "./recover.js";
 import { panes, TEXT as TABS } from "./tabs.js";
 import { tabsSelftest } from "./tabs-selftest.js";
 import { multiCursorSelftest } from "./editor-cursors.js";
+import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
@@ -704,6 +705,7 @@ async function refreshAll() {
   renderChrome();
   tabs.reconcile();
   if (S.mode !== "source") preview?.refreshEmbeds();   // another note may have changed
+  calendar?.refresh();
 }
 
 // ── Open / save ───────────────────────────────────────────
@@ -754,6 +756,7 @@ async function openNote(id, { push = true, fragment = "", tab = null, newTab = f
   if (switched) { S.history = t.history; S.fragments = t.fragments; S.hpos = t.hpos; }
   t.key = [o.meta.folder, o.meta.title];
   t.trashed = !!o.meta.trashed;
+  if (push) calendar?.close();
   S.current = id;
   S.base = o.body;
   S.dirty = false;
@@ -921,6 +924,7 @@ async function showFirstOrEmpty(at = 0) {
 }
 
 async function go(delta) {
+  calendar?.close();
   let p = S.hpos + delta;
   const ok = (i) => { const n = byId(S.history[i]); return n && !n.trashed && !tabs.model.elsewhere(n.id); };
   while (p >= 0 && p < S.history.length && !ok(p)) p += delta; // skip notes that are gone
@@ -931,6 +935,7 @@ async function go(delta) {
 }
 
 async function pickNav(key) {
+  calendar?.close();
   closeVaultSearch();
   await flush();
   S.nav = key;
@@ -1064,6 +1069,7 @@ function syncWindowTitle() {
 async function afterVaultSwitch(p) {
   hover?.reset();
   properties?.reset();
+  calendar?.close();
   resetVaultSearch();
   lastTrash = null;
   S.nav = "all"; S.query = ""; $("filter").value = ""; S.current = null; S.history = []; S.fragments = []; S.hpos = -1;
@@ -1183,6 +1189,42 @@ async function showGraph(local = false) {
   }, { local });
 }
 
+// ── Calendar (web/js/calendar, loaded on first use) ───────
+let calendar = null;
+const calendarOpen = () => !!calendar?.isOpen();
+async function showCalendar() {
+  if (calendarOpen()) { calendar.close(); return; }
+  await flush(); // dates typed just now count
+  if (!calendar) {
+    const { createCalendar } = await import("./calendar/view.js");
+    calendar ||= createCalendar({
+      flush, unsaved: () => S.dirty, current: () => S.current, editor: () => editor, upsert, toggleSidebar: () => $(document.documentElement.dataset.layout ? "btn-sidebar-open" : "btn-sidebar").click(),
+      notes: () => S.notes.filter((n) => inNav(n, "all")), refresh: refreshAll, readOnly: () => S.readOnly,
+      tagColor: tagCss, setTagColor: (tag, color) => { setTagColor(tag, color); renderNav(); renderList(); },
+      exclusive: (action) => { const step = S.saving.then(action); S.saving = step.catch(() => {}); return step; },
+      openAt: openNoteAt,
+      closed: () => { $("btn-calendar").classList.remove("on"); $("btn-calendar").setAttribute("aria-pressed", "false"); tabs.render(); editor.view.requestMeasure(); },
+    });
+  }
+  closeSettings();
+  $("btn-calendar").classList.add("on"); $("btn-calendar").setAttribute("aria-pressed", "true");
+  await calendar.show();
+}
+/** Show a note and put the caret on a line of it (null: just the note). */
+async function openNoteAt(id, line) {
+  calendar?.close();
+  await revealNote(id);
+  if (S.current !== id) return;
+  window.dispatchEvent(new Event("nib-open"));
+  if (line == null) return;
+  if (S.mode === "preview") setMode("source");
+  const at = editor.view.state.doc.line(Math.min(line + 1, editor.view.state.doc.lines));
+  editor.view.dispatch({ selection: { anchor: at.to }, effects: EditorView.scrollIntoView(at.from, { y: "center" }) });
+  editor.focus();
+}
+// shortcuts that still mean something while the calendar covers the note
+const OVER_CALENDAR = new Set(["palette", "paletteAlt", "settings", "sidebar", "new", "quick", "global", "tags", "calendar", "graph", "back", "forward"]);
+
 // ── Command palette & pickers ─────────────────────────────
 const PALETTE_TEXT = i18nObject("palette", {
   commandAria: "Command palette",
@@ -1289,7 +1331,7 @@ const telescope = createTelescope({
 function paletteItems(q, notesOnly = false) {
   const trimmed = notesOnly ? q.trim() : parsePrefix(q).query;
   const cur = S.current != null ? byId(S.current) : null;
-  const canEditCur = !!cur && !cur.trashed;
+  const canEditCur = !!cur && !cur.trashed && !calendarOpen();
   const cmdHints = [{ label: PALETTE_TEXT.hintRun, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const noteHints = [{ label: PALETTE_TEXT.hintOpen, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
   const nbHints = [{ label: PALETTE_TEXT.hintOpenNotebook, keys: ["⏎"] }, { label: PALETTE_TEXT.hintClose, keys: ["Esc"] }];
@@ -1311,6 +1353,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "m-edit", title: tx("Edit Markdown"), keys: actionKeys("edit"), icon: "edit", run: () => setMode("source") },
     { id: "m-split", title: tx("Edit and preview"), keys: actionKeys("split"), icon: "split", run: () => setMode("split") },
     { id: "m-preview", title: tx("Preview"), keys: actionKeys("preview"), icon: "eye", run: () => setMode("preview") },
+    { id: "calendar", title: tx("Calendar"), keys: actionKeys("calendar"), icon: "calendar", run: () => showCalendar() },
     { id: "graph", title: tx("Graph view"), keys: actionKeys("graph"), icon: "graph", run: () => showGraph() },
     canEditCur && { id: "graph-local", title: tx("Local graph of this note"), icon: "graph", run: () => showGraph(true) },
     { id: "settings", title: tx("Settings…"), keys: actionKeys("settings"), icon: "gear", run: openSettings },
@@ -1326,7 +1369,7 @@ function paletteItems(q, notesOnly = false) {
     { id: "welcome", title: OB_TEXT.paletteEntry, sub: OB_TEXT.paletteHint, icon: "sparkle", run: () => onboarding.open() },
   ].filter(Boolean);
   // Commands with contextual labels or picker callbacks are defined above.
-  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph"]);
+  const contextual = new Set(["new", "tags", "move-to", "status-pick", "template", "trash", "pin", "edit", "split", "preview", "settings", "sidebar", "focus", "graph", "calendar"]);
   const cmds = commands
     .concat(ACTIONS.filter(a => !contextual.has(a.id) && (!a.editorOnly || canEditCur))
       .map(a => a.editorOnly ? { id: a.id, title: tx(a.label), icon: "edit", run: () => { if (S.mode === "preview") setMode("source"); a.run(); } } : { id: a.id, title: tx(a.label), icon: "keyboard", run: a.run }))
@@ -1757,6 +1800,7 @@ const ACTIONS = [
   ...powerActions(() => editor.view),
   { id: "palette", label: N("Command palette"), keys: "Mod+K", always: true, run: () => (P.open ? closePalette() : openPalette()) },
   { id: "graph", label: N("Graph view"), keys: "Mod+Alt+G", run: () => showGraph() },
+  { id: "calendar", label: N("Calendar"), keys: "Mod+Alt+C", run: () => showCalendar() },
   { id: "settings", label: N("Settings"), keys: "Mod+,", always: true, run: () => (settingsOpen() ? closeSettings() : openSettings()) },
   { id: "new", label: N("New note"), keys: "Mod+N", run: () => newNote() },
   { id: "template", label: N("Insert template"), keys: "Mod+T", run: () => openTemplates() },
@@ -1841,7 +1885,6 @@ const ROWS = [
 
   { cat: "editor", section: N("Display") },
   { cat: "editor", key: "lineNumbers", label: N("Line numbers"), hint: N("Relative counts the distance from the cursor line."), type: "seg", options: [["off", N("Off")], ["absolute", N("Absolute")], ["relative", N("Relative")]] },
-  { cat: "editor", key: "smoothCursor", label: N("Smooth cursor"), hint: N("Soft blink, gliding caret and fading selections."), type: "switch" },
   { cat: "editor", key: "activeLine", label: N("Highlight current line"), type: "switch" },
   { cat: "editor", key: "inlineImages", get label() { return IMAGE_TEXT.setting; }, type: "switch" },
   { cat: "editor", key: "wordWrap", label: N("Word wrap"), type: "switch" },
@@ -1888,7 +1931,7 @@ function controlFor(r, cur) {
       <div class="s-section">${tx("Built-in")}</div>${grid(false)}`;
   }
   if (r.type === "input") return `<input class="s-input" type="text" data-text="${r.key}" value="${esc(v)}" placeholder="${r.placeholder}" spellcheck="false" autocomplete="off" aria-label="${r.label}">`;
-  if (r.type === "sample") return `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
+  if (r.type === "sample") return r.html || `<div class="font-sample"><div class="fs-edit"><div><b># ${tx("Morning notes")}</b></div><div>- ${tx("ship the settings window")}</div><div>if (a != b) =&gt; x -&gt; y</div><div>\`let n = 42;\` // 0O 1lI</div></div><div class="fs-prev"><h3>${tx("Morning notes")}</h3><p>${tx("Ship the settings window, then call {code} done.", { code: "<code>a != b</code>" })}</p></div></div>`;
   if (r.type === "slide") return `<div class="slide"><input type="range" data-slide="${r.key}" min="${r.min}" max="${r.max}" step="${r.step}" value="${v}" aria-label="${r.label}" style="--p:${((v - r.min) / (r.max - r.min)) * 100}%"><output>${r.fmt(v)}</output></div>`;
   if (r.type === "switch") return `<button class="switch" role="switch" data-toggle="${r.key}" aria-checked="${v}" aria-label="${r.label}"></button>`;
   if (r.type === "resetAppearance") return `<button class="btn quiet" id="appearance-reset">${tx("Reset")}</button>`;
@@ -1912,8 +1955,9 @@ const ROW_ICON = {
   language: ["globe", 1], defaultMode: ["split", 1], transparency: ["drop", 2], glass: ["sliders", 2], animations: ["sparkle", 3],
   theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
-  lineNumbers: ["listNum", 1], smoothCursor: ["caret", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
+  lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
   vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4],
   ...SEASON_ROW_ICONS,
@@ -2635,6 +2679,7 @@ function wire() {
   $("btn-focus").onclick = toggleFocus;
   $("btn-settings").onclick = openSettings;
   $("btn-graph").onclick = () => showGraph();
+  $("btn-calendar").onclick = () => showCalendar();
   $("btn-back").onclick = () => go(-1);
   $("btn-forward").onclick = () => go(1);
   $("btn-pin").onclick = togglePin;
@@ -2762,6 +2807,11 @@ function wire() {
   window.addEventListener("keydown", (e) => {
     if (e.key === (isMac ? "Meta" : "Control")) document.body.classList.add("mod");
     if (HK.recording || e.defaultPrevented || e.isComposing || $("onboarding") || $("season-prompt")) return;
+    if (calendarOpen() && !P.open && !settingsOpen() && !document.getElementById("menu")) { // the calendar has its own keys
+      const combo = comboOf(e);
+      const act = combo && ACTIONS.find((x) => keysOf(x).toLowerCase() === combo.toLowerCase());
+      if (!act || !OVER_CALENDAR.has(act.id)) return;
+    }
     if (e.target.closest?.(".vsearch") && !e.metaKey && !e.ctrlKey) return; // the search panel owns its keys
     if (e.target.closest?.("dialog.tpl, .ext-scrim, .ext-view")) return; // extension overlays and board views own their keys
     const dialog = document.querySelector(".key-help[open]");
@@ -3102,6 +3152,7 @@ async function boot() {
   $("btn-sidebar-open").innerHTML = icon("sidebar");
   $("btn-settings").innerHTML = icon("gear");
   $("btn-graph").innerHTML = icon("graph");
+  $("btn-calendar").innerHTML = icon("calendar");
   $("btn-new").innerHTML = icon("compose");
   $("filter-icon").innerHTML = icon("search", 14);
   $("btn-focus").innerHTML = icon("focusOut");
@@ -3488,7 +3539,10 @@ async function selftest() {
     let sync = 0;
     for (let i = 0; i < 40; i++) { const a = performance.now(); v.dispatch({ changes: { from: v.state.selection.main.head, insert: "x" }, selection: { anchor: v.state.selection.main.head + 1 } }); sync += performance.now() - a; await new Promise((r) => requestAnimationFrame(r)); }
     const per = (performance.now() - t0) / 40;
-    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included)`, per < 24);
+    // A window on battery saver draws 30 frames a second: compare with an idle frame, not with a fixed time.
+    const t1 = performance.now(); for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+    const idle = (performance.now() - t1) / 20;
+    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included; ${(sync / 40).toFixed(1)} ms of work, idle frame ${idle.toFixed(1)} ms)`, per < Math.max(24, idle * 1.4) && sync / 40 < 12);
     S.dirty = false;
     const f0 = []; let last = performance.now(); let run = true;
     const tick = () => { const n = performance.now(); f0.push(n - last); last = n; if (run) requestAnimationFrame(tick); };
@@ -3831,6 +3885,7 @@ async function selftest() {
   const x1 = bar.getBoundingClientRect().left;
   check("caret moves with an animation", x1 > x0 && (reduced ? !glide : xMid > x0 && xMid < x1));
   await multiCursorSelftest({ check, sleep, editor, actions: ACTIONS });
+  await editorMotionSelftest({ check, sleep, editor });
   settings.set({ vim: true });
   await sleep(200);
   editor.focus();
@@ -3838,7 +3893,7 @@ async function selftest() {
   editor.view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: ":", shiftKey: true, bubbles: true }));
   await sleep(300);
   const vp = document.querySelector(".cm-vim-panel"), pb = document.querySelector(".pane").getBoundingClientRect();
-  settings.set({ smoothCursor: true });
+  settings.set({ cursorMotion: "calm" });
   await sleep(50);
   const cur = editor.view.dom.querySelector(".cm-fat-cursor");
   const cs = cur && getComputedStyle(cur);
@@ -4092,6 +4147,7 @@ async function selftest() {
   await org.selftest(check);
   selftestTray(check);
   await (await import("./graph/selftest.js")).graphSelftest({ check, sleep, api, showGraph, openNote, S });
+  await (await import("./calendar/selftest.js")).calendarSelftest({ check, sleep, api, showCalendar, calendar: () => calendar, openNote, S, editor });
   setMode("source");
   await (await import("./agent-writer-selftest.js")).agentWriterSelftest({ check, sleep, editor, S });
   await extSelftest({ check, sleep, editor, preview, setMode, openSettings, closeSettings, setCat, pluginHost, openNote, byId, S, $ });

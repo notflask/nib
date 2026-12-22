@@ -11,7 +11,9 @@ export async function agentWriterSelftest({ check, sleep, editor, S }) {
   check("agent writer: the whole text is in the document at once", editor.getDoc() === after);
   if (agentWriter.playing(editor)) { // not when the window is hidden or motion is off
     await sleep(150);
-    check("agent writer: a second cursor with the agent's name", editor.view.dom.querySelector(".cm-aw-flag")?.textContent === "Claude");
+    // the text ends below the window in a small one: then the pill says who writes instead
+    const seen = editor.view.dom.querySelector(".cm-aw-flag")?.textContent === "Claude" || /Claude/.test(document.querySelector(".aw-pill")?.textContent);
+    check("agent writer: a second cursor with the agent's name, or the pill when it is out of sight", seen);
     check("agent writer: the user's caret and focus stay", editor.view.state.selection.main.head === caret && document.activeElement === focus);
   }
   await sleep(3300);
