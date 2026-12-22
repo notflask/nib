@@ -7,6 +7,7 @@ import {
 } from "./md-ext.js";
 import { blockMath, inlineMath } from "./math-syntax.js";
 import { degrade } from "./refs.js";
+import { staticChart } from "./ext/chart-svg.js";
 import { EXPORT_CSS, parseTable, staticTable } from "./ext/table-model.js";
 
 const STYLE = `<style>
@@ -44,7 +45,9 @@ export function exportBody(markdown, image = () => "") {
       html: ({ text }) => renderSafeHtml(text),
       // database tables: a static table with every row (false = an ordinary code block)
       code({ text, lang }) {
-        if (lang?.trim().split(/\s+/)[0] !== "nib-table") return false;
+        const kind = lang?.trim().split(/\s+/)[0];
+        if (kind === "nib-chart") { const svg = staticChart(text, md); return svg ? `<figure class="nib-chart">${svg}</figure>\n` : false; }
+        if (kind !== "nib-table") return false;
         const r = parseTable(text);
         return r.error || r.blank ? false : staticTable(r.model, { view: false, limit: Infinity });
       },

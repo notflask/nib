@@ -1,0 +1,51 @@
+/* Charts (web/js/ext/chart*.js). The marks carry light colours; these rules give them the theme's. */
+.nib-chart-box { position: relative; margin: var(--s4) 0; font-family: var(--font-ui); white-space: normal; }
+.cm-ext-widget .nib-chart-box { margin: var(--s2) var(--s4) var(--s3); max-width: var(--prose-max); }
+.nib-chart { margin: 0; padding: var(--s4); border-radius: var(--r-lg); background: var(--paper-c); box-shadow: 0 0 0 1px var(--hairline); }
+.nib-chart:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.nib-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.nib-chart .ch-s1 { --series: var(--chart-1); } .nib-chart .ch-s2 { --series: var(--chart-2); }
+.nib-chart .ch-s3 { --series: var(--chart-3); } .nib-chart .ch-s4 { --series: var(--chart-4); }
+.nib-chart .ch-s5 { --series: var(--chart-5); } .nib-chart .ch-s6 { --series: var(--chart-6); }
+.nib-chart .ch-s7 { --series: var(--chart-7); } .nib-chart .ch-s8 { --series: var(--chart-8); }
+.nib-chart .ch-fill { fill: var(--series); }
+.nib-chart .ch-line { stroke: var(--series); }
+.nib-chart path.ch-m[stroke], .nib-chart circle.ch-m { stroke: var(--paper-c); }
+.nib-chart .ch-grid { stroke: var(--hairline-strong); }
+.nib-chart .ch-chip { fill: var(--paper-c); }
+.nib-chart text { fill: var(--ink-soft); }
+.nib-chart text[fill="#1D1B18"] { fill: var(--ink); }
+.nib-chart .ch-m { transition: opacity var(--t-fast) var(--ease); }
+.nib-chart svg:hover .ch-m:not(:hover) { opacity: 0.55; }
+.nib-chart .ch-m.ch-on { opacity: 1; stroke: var(--ink); stroke-width: 2; }
+.nib-chart-edit { position: absolute; top: var(--s2); right: var(--s2); display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r-md); color: var(--ink-soft); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), inset 0 1px 0 var(--hairline), 0 4px 12px var(--shadow-ambient); cursor: pointer; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.nib-chart-edit[hidden] { display: none; }
+.nib-chart-box:hover .nib-chart-edit, .nib-chart-box:focus-within .nib-chart-edit { opacity: 1; }
+.nib-chart-edit:hover { color: var(--accent); }
+.nib-chart-edit:focus-visible { outline: 2px solid var(--focus-ring); }
+@media (hover: none) { .nib-chart-edit { opacity: 1; } }
+.nib-chart-empty { display: flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 72px; color: var(--ink-faint); font-size: var(--fs-caption); text-align: center; }
+.nib-chart-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nib-chart-tip { position: fixed; z-index: 95; max-width: min(320px, calc(100vw - 16px)); padding: 5px var(--s3); border-radius: var(--r-md); color: var(--ink); font: var(--fw-medium) var(--fs-caption)/1.4 var(--font-ui); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), inset 0 1px 0 var(--hairline), 0 8px 24px var(--shadow-key); pointer-events: none; }
+
+.menu.nt-pop.ch-pop { width: 340px; max-width: calc(100vw - 16px); padding: var(--s3); }
+.menu.nt-pop.ch-pop.sheet { width: auto; max-width: none; }
+.ch-head { display: flex; align-items: center; gap: var(--s2); padding: 0 0 var(--s2); }
+.ch-badge { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-md); color: var(--accent); background: var(--accent-soft); }
+.ch-row { display: flex; flex-direction: column; gap: 6px; padding: var(--s2) var(--s3); margin-top: 6px; border-radius: var(--r-lg); background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: inset 0 0 0 1px var(--hairline); }
+.ch-row.inline { flex-direction: row; align-items: center; justify-content: space-between; }
+.ch-label { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-caption); color: var(--ink-soft); }
+.ch-label svg { flex: none; }
+.ch-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-chip, .ch-type { border: 0; cursor: pointer; color: var(--ink); font: inherit; font-size: var(--fs-caption); background: transparent; box-shadow: inset 0 0 0 1px var(--hairline-strong); border-radius: var(--r-pill); transition: background var(--t-fast) var(--ease); }
+.ch-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; padding: 0 var(--s3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ch-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.ch-type { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; border-radius: var(--r-md); }
+.ch-chip:hover, .ch-type:hover { background: var(--hover); }
+.ch-chip[aria-pressed="true"], .ch-type[aria-pressed="true"] { background: var(--accent); color: var(--ink-on-accent); box-shadow: none; }
+.ch-dot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.ch-pop .switch { border: 0; padding: 0; cursor: pointer; }
+.ch-pop .nt-input { margin: 0; }
+[data-motion="off"] :is(.nib-chart .ch-m, .nib-chart-edit, .ch-chip, .ch-type) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .nib-chart .ch-m, .nib-chart-edit, .ch-chip, .ch-type { transition: none; } }
+@media print { .nib-chart-edit { display: none; } }

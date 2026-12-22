@@ -13,7 +13,7 @@ export const TEXT = i18nObject("slash", {
   bullet: "Bullet list", ordered: "Numbered list", task: "Task list", quote: "Block quote", alert: "Callout",
   code: "Code block", math: "Math block", inline: "Inline formula", table: "Table", rule: "Horizontal rule",
   image: "Image", wiki: "Note link", date: "Today’s date", time: "Current time", template: "Template",
-  plot: "Plot", mermaid: "Mermaid diagram", kanban: "New kanban board", header: "Header", value: "Value",
+  plot: "Plot", mermaid: "Mermaid diagram", chart: "Chart", kanban: "New kanban board", header: "Header", value: "Value",
   callout: f("Callout: {0}"), fold: "Foldable callout", details: "Collapsible section", deflist: "Definition list",
   footnote: "Footnote", toc: "Table of contents", highlight: "Highlight", kbd: "Keyboard key", due: "Due date",
   summary: "Summary", term: "Term", definition: "Definition",
@@ -61,6 +61,7 @@ function entries() {
     { id: "time", kind: "text", text: now(), hint: now(), words: "time now clock" },
     host.openTemplates && { id: "template", kind: "run", run: () => host.openTemplates(), words: "template snippet" },
     isEnabled("plot") && { id: "plot", kind: "block", text: "```plot\nx: -2pi..2pi\n¦sin(x)\n```", words: "plot graph chart function" },
+    isEnabled("chart") && { id: "chart", kind: "run", run: () => commands().find((c) => c.id === "chart:insert")?.run(), words: "chart diagram graph bar line pie donut scatter" },
     isEnabled("mermaid") && { id: "mermaid", kind: "block", text: "```mermaid\nflowchart LR\n  ¦A --> B\n```", words: "mermaid diagram flowchart" },
   ];
   const board = isEnabled("kanban") && commands().find((c) => c.id === "kanban:new");

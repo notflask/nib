@@ -121,6 +121,12 @@ async function tidy(host, made, skipped, origin, exists) {
   }
   for (const p of host.querySelectorAll("p")) { const f = made.get(p.textContent.trim()); if (f) p.replaceWith(f); }
   plots(host, skipped);
+  // the app shows its own readout; a shared page has the browser's
+  for (const mark of host.querySelectorAll(".nib-chart [data-tip]")) {
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    title.textContent = mark.dataset.tip;
+    mark.append(title);
+  }
   // the preview's due chips are buttons and its contents list jumps by script: both become plain text here
   for (const chip of host.querySelectorAll("button.pv-due")) chip.replaceWith(make("span", "pv-due", chip.textContent));
   for (const nav of host.querySelectorAll("nav.pv-toc")) { const box = make("div", "pv-toc"); box.append(...nav.childNodes); nav.replaceWith(box); }

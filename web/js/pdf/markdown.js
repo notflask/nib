@@ -5,6 +5,7 @@
 // been checked (latex.js), and the fixed function names below. Formulas are left as placeholders until assemble(),
 // because the caller first has to find out which of them Typst accepts.
 import { formatDate, formatNumber, parseTable, safeUrl, tableData } from "../ext/table-model.js";
+import { staticChart } from "../ext/chart-svg.js";
 import { Marked } from "marked";
 import { blockStart, blockMath, inlineMath } from "../math-syntax.js";
 import { arrange, blockExtensions, inlineExtensions, inlineFootnote, TEXT as CALLOUT } from "../md-ext.js";
@@ -100,6 +101,7 @@ export function convert(notes, options = {}) {
   const doc = { formulas: [], images: new Set(), drawings: new Map(), unrendered: new Set() };
   const chapters = notes.length > 1;
   let footnotes = 0;
+  let ctxBody = "";   // the note being converted: a chart reads its tables
 
   function formula(t, display) {
     let src = t.expr, typ = null, problem = null, tag = "";
@@ -198,6 +200,14 @@ export function convert(notes, options = {}) {
       if (svg) {
         const path = `/img/drawing-${doc.drawings.size + 1}.svg`;
         doc.drawings.set(path, svg);
+        return `#nib-image(${str(path)}, auto, "");`;
+      }
+    }
+    if (lang === "nib-chart") {
+      const svg = staticChart(t.text, ctxBody, { dark: options.dark });
+      if (svg) {
+        const path = `/img/chart-${doc.drawings.size + 1}.svg`;
+        doc.drawings.set(path, svg.replace(/font-family="[^"]*"/g, 'font-family="New Computer Modern"').replace(' style="max-width:100%;height:auto"', ""));
         return `#nib-image(${str(path)}, auto, "");`;
       }
     }
@@ -317,6 +327,7 @@ export function convert(notes, options = {}) {
   const clean = (s) => String(s || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f]/g, "");
   const parts = notes.map((note) => {
     const { body, defs } = takeFootnotes(clean(note.body).replace(/^---\n[\s\S]*?\n---\n?/, ""));
+    ctxBody = body;
     let tokens = lex(body);
     const name = clean(note.title).trim();
     // the note's own "# Title" would repeat the title above it
