@@ -199,5 +199,16 @@ await t("callouts, highlights, details, definition lists, inline footnotes, capt
   for (const part of ["#outline", "#nib-callout", "#highlight", "#terms", "#footnote", "Caption"]) assert.ok(out.includes(part), part);
   await compiles(lib + front({ title: "N", date: "today" }) + out, "extras");
 });
+await t("charts and columns compile, light and dark", async () => {
+  const body = "| M | A | B |\n|--|--|--|\n| Jänner | 12 | 8 |\n| Лютий | 15 | 9 |\n\n" + ["bar", "line", "area", "scatter", "pie", "donut"].map((k) => "```nib-chart\ntype: " + k + "\ntitle: T " + k + "\n```\n\n").join("") + "::: columns\n### L\n\n- [ ] a\n+++\nR\n:::\n";
+  for (const dark of [false, true]) {
+    const doc = convert([{ title: "N", body }], { dark });
+    assert.equal(doc.drawings.size, 6);
+    for (const [path, svg] of doc.drawings) compiler.mapShadow(path, new TextEncoder().encode(svg));
+    const src = prelude({ dark, paper: "a4", size: 11, lang: "de" }) + front({ title: "N", date: "today" }) + assemble(doc).body;
+    await compiles(src, "charts");
+    if (process.env.PDF_OUT) (await import("node:fs")).writeFileSync(`${process.env.PDF_OUT}/charts-${dark ? "dark" : "light"}.pdf`, await compile(src));
+  }
+});
 
 console.log(`${n} passed`);
