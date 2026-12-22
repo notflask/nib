@@ -22,6 +22,8 @@ Change app shortcuts in **Settings → Hotkeys**. Click a shortcut, press a comb
 Editor shortcuts include ⌘B for bold, ⌘I for italic and ⌘click to open a link.
 On other platforms use Ctrl for ⌘ and Alt for ⌥. The list and sidebar use Ctrl+Alt+L and Ctrl+Alt+B.
 
+With the Language check extension on: F8 / ⇧F8 next / previous issue, ⌘. suggestions for the issue at the cursor (arrows move, Esc closes), ⌥Enter accept the first suggestion. On a Mac keyboard F8 may need Fn.
+
 ## Vim navigation
 
 Enable **Settings → Hotkeys → Vim navigation**. The badge shows the zone, mode and pending keys. Sequences expire after 900 ms. Text fields accept normal typing. Press Esc to navigate search results, then / to type again.

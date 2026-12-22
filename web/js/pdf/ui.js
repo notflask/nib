@@ -65,7 +65,7 @@ export async function buildPdf(notes, options, title, math = mathConfig()) {
     try { await typstPdf(head(), {}); } catch (e) { preambleError = e.message; preamble = ""; }
   }
   const doc = convert(notes, {
-    mathMode: math.mode, macros: parseLatexMacros(math.preambleLatex), numberedEquations: math.numbering,
+    mathMode: math.mode, macros: parseLatexMacros(math.preambleLatex), numberedEquations: math.numbering, preamble,
     boxHeadings: options.boxes, title, drawing: (lang, code) => drawingSvg(code, options.dark),
   });
   // every formula is compiled on its own first: one that Typst rejects must not stop the document

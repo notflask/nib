@@ -65,7 +65,11 @@ export const DEFAULTS = Object.freeze({
   vimStatus: true,         // status line while Vim keys are on
   vimLeap: false,          // s + two characters jumps (g s always does)
   vimrc: "",               // the user's .vimrc, parsed as data (web/js/vim/vimrc.js)
-  smoothCursor: true,      // animated caret and selection
+  cursorMotion: "calm",    // calm (glide) | elastic | trail | off
+  cursorSpeed: "normal",   // slow | normal | fast
+  modeColors: true,        // each Vim mode has its own cursor colour
+  landingFlash: true,      // light up the line a jump lands on
+  glidingText: true,       // lines slide after delete, paste, move, fold
   activeLine: true,        // highlight the caret line
   spellcheck: true,
   tabSize: 2,              // 2 | 4 | 8 spaces per tab
@@ -82,10 +86,16 @@ export const DEFAULTS = Object.freeze({
   glass: 55,               // % see-through when transparency is on
   transparency: true,      // translucent window, macOS style
   animations: true,
+  agentWrite: true,        // show an MCP agent typing into the open note
+  agentSpeed: "normal",    // calm | normal | instant
   seasonSnow: false,       // December–January falling snow (off by default)
   seasonLights: false,     // December–January top-edge garland (off by default)
   seasonSnowIntensity: 50, // % snow particle density (10..100)
   language: "auto",        // auto | en | de | uk | ru
+  calendarNote: "",        // note new calendar entries go to ("" = "Calendar")
+  calendarDaily: false,    // ...or the daily note of the day instead
+  calendarCreated: false,  // show notes on the day they were created
+  calendarWeekNumbers: false,
 });
 
 export const RANGE = { fontSize: [11, 28], lineHeight: [1.2, 2.4], previewLineHeight: [1.2, 2.4], previewSize: [12, 28], previewWidth: [560, 1100], glass: [10, 85], seasonSnowIntensity: [10, 100] };
@@ -125,7 +135,9 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("vimrc", (v) => typeof v === "string" && v.length <= 20000);
   // Without a hardware keyboard there is no Esc key, and a synced desktop setting must not trap the editor.
   if (!vimAvailable()) { o.vim = false; o.vimNavigation = false; }
-  pick("smoothCursor", (v) => typeof v === "boolean");
+  pick("cursorMotion", (v) => ["calm", "elastic", "trail", "off"].includes(v));
+  pick("cursorSpeed", (v) => ["slow", "normal", "fast"].includes(v));
+  for (const k of ["modeColors", "landingFlash", "glidingText"]) pick(k, (v) => typeof v === "boolean");
   pick("activeLine", (v) => typeof v === "boolean");
   pick("spellcheck", (v) => typeof v === "boolean");
   // Segmented controls pass dataset strings, so coerce numeric tab sizes before checking.
@@ -143,8 +155,12 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("editorWidth", (v) => ["full", "readable"].includes(v));
   if (Number.isFinite(input.previewWidth)) o.previewWidth = Math.round(clamp(input.previewWidth, RANGE.previewWidth) / 20) * 20;
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
+  for (const k of ["calendarDaily", "calendarCreated", "calendarWeekNumbers"]) pick(k, (v) => typeof v === "boolean");
+  if (typeof input.calendarNote === "string") o.calendarNote = input.calendarNote.replace(/[\r\n/\\]+/g, " ").slice(0, 120);
   pick("transparency", (v) => typeof v === "boolean");
   pick("animations", (v) => typeof v === "boolean");
+  pick("agentWrite", (v) => typeof v === "boolean");
+  pick("agentSpeed", (v) => ["calm", "normal", "instant"].includes(v));
   pick("seasonSnow", (v) => typeof v === "boolean");
   pick("seasonLights", (v) => typeof v === "boolean");
   if (Number.isFinite(input.seasonSnowIntensity)) o.seasonSnowIntensity = Math.round(clamp(input.seasonSnowIntensity, RANGE.seasonSnowIntensity) / 10) * 10;
@@ -163,6 +179,8 @@ function migrate(i) {
   }
   const pv = { mixed: ["geist", "newsreader"], sans: ["geist", "geist"], serif: ["newsreader", "newsreader"], system: ["system", "system"], mono: ["geistmono", "geistmono"] }[o.previewFont];
   if (pv) [o.previewFont, o.previewHeadFont] = pv;
+  // "Smooth cursor" was a switch: on is today's Calm, off stays off.
+  if ("smoothCursor" in o && !("cursorMotion" in o)) o.cursorMotion = o.smoothCursor === false ? "off" : "calm";
   return o;
 }
 
@@ -215,7 +233,9 @@ export function applyCss(s = state, root = document.documentElement) {
   root.dataset.cursor = s.cursorStyle;
   root.dataset.cursorBlink = s.cursorBlink;
   // Keep data-smooth="on" driving the smooth caret CSS, gated by cursorBlink === "smooth".
-  root.dataset.smooth = s.smoothCursor && s.cursorBlink === "smooth" ? "on" : "off";
+  root.dataset.smooth = s.cursorMotion !== "off" && s.cursorBlink === "smooth" ? "on" : "off";
+  set("--cursor-ms", Math.round(95 * ({ slow: 1.6, fast: 0.65 }[s.cursorSpeed] || 1)) + "ms");
+  root.dataset.modeColors = s.modeColors ? "on" : "off";
   root.dataset.scrollPastEnd = s.scrollPastEnd ? "on" : "off";
   root.dataset.editorWidth = s.editorWidth;
   set("--editor-max", s.editorWidth === "readable" ? "760px" : "none");
@@ -226,7 +246,7 @@ export function applyCss(s = state, root = document.documentElement) {
   set("--a-paper", Math.round(100 - s.glass * 0.3) + "%");
   set("--a-list", Math.round(100 - s.glass * 0.85) + "%");
   set("--a-sidebar", Math.max(14, 85 - s.glass) + "%");
-  set("--a-pop", Math.round(100 - s.glass * 0.2) + "%");
+  set("--a-pop", Math.round(100 - s.glass * 0.5) + "%");
   root.dataset.smoothScroll = s.smoothScroll ? "on" : "off";
   root.dataset.motion = s.animations ? "on" : "off";
 }

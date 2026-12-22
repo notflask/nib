@@ -38,7 +38,7 @@ const vimState = (view) => {
 };
 const wanted = (view) => view.state.selection.ranges.length > 1 && !vimState(view).block;   // Vim draws its own block selection
 
-function baseOf(view) {
+export function baseOf(view) {
   const r = view.scrollDOM.getBoundingClientRect();
   const left = view.textDirection === Direction.LTR ? r.left : r.right - view.scrollDOM.clientWidth * view.scaleX;
   return { left: left - view.scrollDOM.scrollLeft * view.scaleX, top: r.top - view.scrollDOM.scrollTop * view.scaleY };

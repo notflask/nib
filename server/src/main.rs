@@ -40,6 +40,11 @@ pub struct Config {
     pub quota: u64,
     /// Registration closes by itself once this many accounts exist (0 = no limit).
     pub max_users: u64,
+    /// Largest encrypted shared page, and the space one account has for them (bytes).
+    pub share_max: usize,
+    pub share_quota: u64,
+    /// The built reader page (`web/dist-share`).
+    pub share_web: PathBuf,
 }
 
 pub struct AppState {
@@ -47,6 +52,8 @@ pub struct AppState {
     cfg: Config,
     fails: Mutex<HashMap<String, (u32, Instant)>>,
     dummy: String,
+    /// Request counters of the share routes (see `shares::allow`).
+    hits: Mutex<HashMap<String, (u32, Instant)>>,
 }
 type Shared = Arc<AppState>;
 
@@ -299,6 +306,7 @@ async fn delete_account(State(st): State<Shared>, headers: HeaderMap, Json(c): J
     if !tokio::task::spawn_blocking(move || verify_password(&pw, &hash)).await.map_err(internal)? {
         return Err(ApiError(StatusCode::FORBIDDEN, "The password is wrong."));
     }
+    shares::remove_all(&st, id);
     {
         let db = st.db.lock().unwrap();
         db.execute("DELETE FROM files WHERE user_id = ?1", params![id]).map_err(internal)?;
@@ -451,15 +459,22 @@ pub fn open_db(file: &FsPath) -> rusqlite::Result<Connection> {
          CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS secrets (user_id INTEGER PRIMARY KEY, blob TEXT NOT NULL, updated INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS files (user_id INTEGER NOT NULL, vault TEXT NOT NULL, path TEXT NOT NULL, md5 TEXT NOT NULL,
-            size INTEGER NOT NULL, modified INTEGER NOT NULL, PRIMARY KEY (user_id, vault, path));",
+            size INTEGER NOT NULL, modified INTEGER NOT NULL, PRIMARY KEY (user_id, vault, path));
+         CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL,
+            updated INTEGER NOT NULL, expires INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS shares_user ON shares (user_id);",
     )?;
     Ok(db)
 }
 
 pub fn app(cfg: Config, db: Connection) -> Router {
+    build(cfg, db).0
+}
+
+fn build(cfg: Config, db: Connection) -> (Router, Shared) {
     let dummy = hash_password("not a real password").unwrap_or_default();
-    let st = Arc::new(AppState { db: Mutex::new(db), cfg, fails: Mutex::new(HashMap::new()), dummy });
-    Router::new()
+    let st = Arc::new(AppState { db: Mutex::new(db), cfg, fails: Mutex::new(HashMap::new()), dummy, hits: Mutex::new(HashMap::new()) });
+    let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/register", post(register))
         .route("/v1/login", post(login))
@@ -470,8 +485,10 @@ pub fn app(cfg: Config, db: Connection) -> Router {
         .route("/v1/secret", get(get_secret).put(put_secret).delete(delete_secret))
         .route("/v1/vaults/{vault}/files", get(list_files))
         .route("/v1/vaults/{vault}/files/{*path}", get(get_file).put(put_file).delete(delete_file))
+        .merge(shares::routes())
         .layer(DefaultBodyLimit::max(MAX_FILE + 1024))
-        .with_state(st)
+        .with_state(st.clone());
+    (router, st)
 }
 
 #[tokio::main]
@@ -483,11 +500,25 @@ async fn main() {
     let allow_register = std::env::var("NIB_ALLOW_REGISTER").map(|v| v != "0").unwrap_or(true);
     let max_users: u64 = std::env::var("NIB_MAX_USERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let db = open_db(&data.join("nib.sqlite")).expect("cannot open the database");
-    let router = app(Config { data, allow_register, quota: quota_mb * 1024 * 1024, max_users }, db);
+    let mb = |name: &str, default: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default) * 1024 * 1024;
+    let share_max = (mb("NIB_SHARE_MAX_MB", 16) as usize).min(MAX_FILE);
+    let share_quota = mb("NIB_SHARE_QUOTA_MB", 200);
+    let share_web = PathBuf::from(std::env::var("NIB_SHARE_WEB").unwrap_or_else(|_| "share-web".into()));
+    let (router, st) = build(Config { data, allow_register, quota: quota_mb * 1024 * 1024, max_users, share_max, share_quota, share_web }, db);
+    // expired pages are deleted even when nobody asks for them
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_secs(600));
+        loop {
+            every.tick().await;
+            shares::purge(&st);
+        }
+    });
     let listener = tokio::net::TcpListener::bind(bind).await.expect("cannot bind");
     println!("nib-server listening on http://{bind} (registration {})", if allow_register { "open" } else { "closed" });
     axum::serve(listener, router).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await.expect("server error");
 }
+
+mod shares;
 
 #[cfg(test)]
 mod tests;
