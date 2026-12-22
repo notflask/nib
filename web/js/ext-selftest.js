@@ -41,7 +41,7 @@ export async function extSelftest({ check, sleep, editor, preview, setMode, open
   // Settings page
   openSettings(); setCat("plugins"); await sleep(600);
   const rows = document.querySelectorAll(".ext-row");
-  check("settings Plugins page lists the built-in extensions with a row per extension", rows.length === 7 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
+  check("settings Plugins page lists the built-in extensions with a row per extension", rows.length >= 8 && !!document.querySelector('[data-ext-toggle="kanban"][role="switch"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(250);
   check("settings toggle disables an extension and its toolbar button", !ext.isEnabled("present") && !ext.commands().some((c) => c.ext === "present") && !document.querySelector('[data-ext-btn="present"]'));
   document.querySelector('[data-ext-toggle="present"]').click(); await sleep(400);

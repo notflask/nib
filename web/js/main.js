@@ -3427,7 +3427,10 @@ async function selftest() {
     let sync = 0;
     for (let i = 0; i < 40; i++) { const a = performance.now(); v.dispatch({ changes: { from: v.state.selection.main.head, insert: "x" }, selection: { anchor: v.state.selection.main.head + 1 } }); sync += performance.now() - a; await new Promise((r) => requestAnimationFrame(r)); }
     const per = (performance.now() - t0) / 40;
-    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included)`, per < 24);
+    // A window on battery saver draws 30 frames a second: compare with an idle frame, not with a fixed time.
+    const t1 = performance.now(); for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame);
+    const idle = (performance.now() - t1) / 20;
+    check(`typing in 5,000 lines: ${per.toFixed(1)} ms per keystroke (frame included; ${(sync / 40).toFixed(1)} ms of work, idle frame ${idle.toFixed(1)} ms)`, per < Math.max(24, idle * 1.4) && sync / 40 < 12);
     S.dirty = false;
     const f0 = []; let last = performance.now(); let run = true;
     const tick = () => { const n = performance.now(); f0.push(n - last); last = n; if (run) requestAnimationFrame(tick); };
