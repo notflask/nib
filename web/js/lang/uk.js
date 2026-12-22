@@ -2025,5 +2025,8 @@ export default {
   "slash.chart": "Діаграма",
   "table.makeChart": "Створити діаграму",
   "slash.cols2": "2 колонки",
-  "slash.cols3": "3 колонки"
+  "slash.cols3": "3 колонки",
+  "ui.sticky_heading_1omwqb6": "Закріплений заголовок",
+  "ui.show_the_headings_you_are_inside_on_top_1idyyw4": "Показує вгорі заголовки, у розділі яких ви перебуваєте.",
+  "sticky-heading.label": "Поточний розділ"
 };

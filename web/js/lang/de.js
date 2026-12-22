@@ -1967,5 +1967,8 @@ export default {
   "slash.chart": "Diagramm",
   "table.makeChart": "Diagramm erstellen",
   "slash.cols2": "2 Spalten",
-  "slash.cols3": "3 Spalten"
+  "slash.cols3": "3 Spalten",
+  "ui.sticky_heading_1omwqb6": "Angeheftete Überschrift",
+  "ui.show_the_headings_you_are_inside_on_top_1idyyw4": "Zeigt oben die Überschriften, unter denen du gerade bist.",
+  "sticky-heading.label": "Aktueller Abschnitt"
 };

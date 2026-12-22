@@ -26,6 +26,13 @@ export const EXTRA_ROWS = [
 
   {
     cat: "editor",
+    key: "stickyHeading",
+    label: N("Sticky heading"),
+    hint: N("Show the headings you are inside on top of the text."),
+    type: "switch",
+  },
+  {
+    cat: "editor",
     key: "blockHandle",
     label: N("Block handle"),
     hint: N("A + and a grip beside the hovered block, to move blocks or change them."),

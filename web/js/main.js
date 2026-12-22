@@ -43,6 +43,7 @@ import { multiCursorSelftest } from "./editor-cursors.js";
 import { editorMotionSelftest } from "./editor-motion.js";
 import { setSlashHost } from "./slash.js";
 import { foldActions, setFoldKey } from "./editor-fold.js";
+import { createStickyHeadings } from "./sticky-heading.js";
 import { blockActions, blockSelftest, setBlockHost } from "./editor-blocks.js";
 import { mathSnippetTests } from "./math-snippets.js";
 import { createPreview } from "./preview.js";
@@ -1983,7 +1984,7 @@ const ROW_ICON = {
   theme: ["palette", 4], appearance: ["contrast", 4], codeTheme: ["code", 4],
   fontSize: ["type", 0], lineHeight: ["ruler", 0], ligatures: ["arrowRight", 0], previewSize: ["type", 0], previewLineHeight: ["ruler", 0],
   lineNumbers: ["listNum", 1], activeLine: ["activeLine", 1], wordWrap: ["wrap", 1], spellcheck: ["spell", 3],
-  vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
+  vim: ["keyboard", 2], editorWidth: ["width", 1], scrollPastEnd: ["scrollEnd", 1], stickyHeading: ["hash", 1], cursorStyle: ["caret", 1], cursorBlink: ["clock", 1],
   cursorMotion: ["sparkle", 1], cursorSpeed: ["clock", 1], modeColors: ["palette", 2], landingFlash: ["activeLine", 2], glidingText: ["sliders", 2],
   tabSize: ["tabKey", 2], indentWithTabs: ["indent", 2], autoPair: ["braces", 3], continueLists: ["bullets", 3], pasteUrlAsLink: ["link", 3], blockHandle: ["grip", 2],
   previewWidth: ["width", 4], previewCodeNumbers: ["listNum", 4], previewProgress: ["tasks", 4],
@@ -3237,6 +3238,8 @@ async function boot() {
   await ext.init();
   extHost.refresh();
   telescope.init();
+  const sticky = createStickyHeadings({ scroller: $("scroller"), column: $("column"), body: $("body"), preview: $("preview"), getView: () => editor.view, enabled: () => settings.get().stickyHeading });
+  settings.subscribe((_, changed) => { if ("stickyHeading" in changed) sticky.refresh(); });
   // split: keep both panes on the same part of the note. Blocks carry their source line (data-line); in between, interpolate.
   {
     const ed = editor.view.scrollDOM, pv = $("preview");

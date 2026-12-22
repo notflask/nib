@@ -1,0 +1,20 @@
+/* The current heading path (web/js/sticky-heading.js): a slim glass bar that takes no room in the text. */
+.sh-slot { height: 0; z-index: 8; pointer-events: none; }
+.scroller > .sh-slot { position: sticky; top: 0; }
+.column[data-mode="split"] .body { position: relative; }
+.column[data-mode="split"] .body > .sh-slot { position: absolute; top: 0; left: 0; right: 0; }
+.column[data-mode="split"] .body > .sh-editor { grid-area: 1 / 1; }
+.column[data-mode="split"] .body > .sh-preview { grid-area: 1 / 2; padding-left: var(--s6); }
+@media (max-width: 900px) { .column[data-mode="split"] .body > .sh-preview { grid-area: 2 / 1; padding-left: 0; } }
+.pane[data-split]:not([data-split=""]) .column[data-mode="split"] .body > .sh-preview { grid-area: 2 / 1; padding-left: 0; }
+.sh-bar { display: inline-flex; align-items: center; gap: 2px; box-sizing: border-box; max-width: calc(100% - var(--s8)); height: 30px; margin: var(--s1) var(--s4) 0; padding: 0 var(--s2); border-radius: var(--r-md); font: var(--fs-caption)/1 var(--font-ui); color: var(--ink-soft); background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), inset 0 1px 0 var(--hairline), 0 6px 16px var(--shadow-ambient), 0 1px 3px var(--shadow-ambient); pointer-events: auto; animation: fade var(--t-fast) var(--ease); user-select: none; -webkit-user-select: none; }
+.sh-bar[hidden], .sh-slot[hidden] { display: none; }
+.sh-mark, .sh-sep { display: flex; flex: none; color: var(--ink-faint); }
+.sh-mark { color: var(--accent); margin-right: 2px; }
+.sh-bar button { min-width: 0; flex: 0 1 auto; height: 22px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.sh-bar button:last-child { color: var(--ink); font-weight: var(--fw-medium); flex-shrink: 0; max-width: 60%; }
+.sh-bar button:hover { background: var(--hover); color: var(--ink); }
+.sh-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+[data-motion="off"] .sh-bar { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sh-bar { animation: none; } }
+@media print { .sh-slot { display: none; } }

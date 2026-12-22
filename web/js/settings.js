@@ -76,6 +76,7 @@ export const DEFAULTS = Object.freeze({
   blockHandle: true,       // + and grip beside a hovered block
   cursorStyle: "line",     // block | line | underline
   cursorBlink: "smooth",   // smooth | classic | off
+  stickyHeading: true,     // the path of headings you are in, on top of the text
   scrollPastEnd: true,     // extra space after the last line
   editorWidth: "full",     // full | readable
   previewWidth: 760,       // px, max width of rendered preview
@@ -147,6 +148,7 @@ export function sanitize(input = {}, base = DEFAULTS) {
   pick("cursorStyle", (v) => ["block", "line", "underline"].includes(v));
   pick("cursorBlink", (v) => ["smooth", "classic", "off"].includes(v));
   pick("scrollPastEnd", (v) => typeof v === "boolean");
+  pick("stickyHeading", (v) => typeof v === "boolean");
   pick("editorWidth", (v) => ["full", "readable"].includes(v));
   if (Number.isFinite(input.previewWidth)) o.previewWidth = Math.round(clamp(input.previewWidth, RANGE.previewWidth) / 20) * 20;
   pick("previewCodeNumbers", (v) => typeof v === "boolean");
