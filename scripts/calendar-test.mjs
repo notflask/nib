@@ -15,6 +15,7 @@ test("shared fixtures", () => {
   const fx = JSON.parse(readFileSync(new URL("./fixtures/calendar.json", import.meta.url), "utf8"));
   for (const [line, want] of fx.lines) assert.deepEqual(strip(m.parseLine(line)), want, line);
   for (const [body, want] of fx.bodies) assert.deepEqual(m.scanBody(body).map((i) => [i.line, i.kind, i.date, i.title]), want, body);
+  for (const [body, want] of fx.tasks) assert.deepEqual(m.scanTaskBody(body).map((i) => [i.line, i.date, i.title, i.done, i.tags]), want, body);
 });
 
 test("events format and parse back", () => {

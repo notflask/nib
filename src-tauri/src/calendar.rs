@@ -161,9 +161,12 @@ fn due(text: &str) -> Option<(String, usize, usize)> {
     None
 }
 
-fn task(text: &str, done: bool) -> Option<Item> {
-    let (day, cut, end) = due(text)?;
-    let rest = format!("{} {}", &text[..cut], &text[end..]);
+fn task(text: &str, done: bool, undated: bool) -> Option<Item> {
+    let (day, rest) = match due(text) {
+        Some((day, cut, end)) => (day, format!("{} {}", &text[..cut], &text[end..])),
+        None if undated => (String::new(), text.to_string()),
+        None => return None,
+    };
     let mut tags = Vec::new();
     let mut title = Vec::new();
     for w in words(&rest) {
@@ -182,15 +185,14 @@ pub fn parse_line(line: &str) -> Option<Item> {
     let m = LIST.captures(line)?;
     let text = m.get(3)?.as_str();
     match m.get(2) {
-        Some(mark) => task(text, mark.as_str() != " "),
+        Some(mark) => task(text, mark.as_str() != " ", false),
         None if text.starts_with('@') => event(text),
         None => None,
     }
 }
 
-/// Every event and dated task of a note body. Code fences and HTML comments are skipped.
-pub fn scan_body(body: &str) -> Vec<Item> {
-    let mut out = Vec::new();
+/// Calls `visit(line without its newline, index)` for every line outside code fences and HTML comments.
+fn each_prose_line(body: &str, mut visit: impl FnMut(&str, usize)) {
     let mut fence: Option<(char, usize)> = None;
     let mut comment = false;
     for (i, line) in body.split('\n').enumerate() {
@@ -207,13 +209,38 @@ pub fn scan_body(body: &str) -> Vec<Item> {
             fence = Some((c, run(c)));
             continue;
         }
-        if !s.contains(['-', '.']) { continue; }
+        visit(s, i);
+    }
+}
+
+/// Every event and dated task of a note body. Code fences and HTML comments are skipped.
+pub fn scan_body(body: &str) -> Vec<Item> {
+    let mut out = Vec::new();
+    each_prose_line(body, |s, i| {
+        if !s.contains(['-', '.']) { return; }
         if let Some(mut item) = parse_line(s) {
             item.line = i;
             item.raw = s.to_string();
             out.push(item);
         }
-    }
+    });
+    out
+}
+
+/// Every checkbox task of a note body; `date` is empty for a task without one.
+pub fn scan_task_body(body: &str) -> Vec<Item> {
+    let mut out = Vec::new();
+    each_prose_line(body, |s, i| {
+        if !s.contains('[') { return; }
+        let Some(m) = LIST.captures(s) else { return };
+        let (Some(mark), Some(text)) = (m.get(2), m.get(3)) else { return };
+        if let Some(mut item) = task(text.as_str(), mark.as_str() != " ", true) {
+            if item.title.is_empty() && item.date.is_empty() { return; }
+            item.line = i;
+            item.raw = s.to_string();
+            out.push(item);
+        }
+    });
     out
 }
 
@@ -221,16 +248,25 @@ fn is_template(folder: &str) -> bool {
     folder == "Templates" || folder.starts_with("Templates/")
 }
 
-#[tauri::command]
-pub async fn calendar_scan(app: State<'_, crate::App>) -> Result<Vec<Item>, String> {
-    crate::with(&app, |v| {
+fn scan_vault(app: &State<'_, crate::App>, scan: fn(&str) -> Vec<Item>) -> Result<Vec<Item>, String> {
+    crate::with(app, |v| {
         let mut out = Vec::new();
         for (id, n) in v.notes.iter().enumerate() {
             if n.trashed || is_template(&n.folder) { continue; }
-            out.extend(scan_body(&n.body).into_iter().map(|mut item| { item.note = id; item }));
+            out.extend(scan(&n.body).into_iter().map(|mut item| { item.note = id; item }));
         }
         Ok(out)
     })
+}
+
+#[tauri::command]
+pub async fn calendar_scan(app: State<'_, crate::App>) -> Result<Vec<Item>, String> {
+    scan_vault(&app, scan_body)
+}
+
+#[tauri::command]
+pub async fn tasks_scan(app: State<'_, crate::App>) -> Result<Vec<Item>, String> {
+    scan_vault(&app, scan_task_body)
 }
 
 /// Save an .ics export where the user chooses. None when cancelled.
@@ -263,6 +299,16 @@ mod tests {
         for case in fx["bodies"].as_array().unwrap() {
             let body = case[0].as_str().unwrap();
             let got: Vec<_> = scan_body(body).iter().map(|i| serde_json::json!([i.line, i.kind, i.date, i.title])).collect();
+            assert_eq!(Value::Array(got), case[1], "{body:?}");
+        }
+    }
+
+    #[test]
+    fn scans_every_task_of_the_shared_fixtures() {
+        let fx: Value = serde_json::from_str(include_str!("../../scripts/fixtures/calendar.json")).unwrap();
+        for case in fx["tasks"].as_array().unwrap() {
+            let body = case[0].as_str().unwrap();
+            let got: Vec<_> = scan_task_body(body).iter().map(|i| serde_json::json!([i.line, i.date, i.title, i.done, i.tags])).collect();
             assert_eq!(Value::Array(got), case[1], "{body:?}");
         }
     }

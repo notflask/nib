@@ -2,7 +2,7 @@
 // (search, click or drag onto the canvas). Only the whiteboard shows more than a title; see card-model.js.
 import { icon } from "../icons.js";
 import { i18nObject, f } from "../i18n.js";
-import { loadStyle } from "../load-style.js";
+import { lazyStyle } from "../lazy-style.js";
 import { box } from "./draw-model.js";
 import { cardOf, cardText, resolveCard } from "./card-model.js";
 
@@ -88,7 +88,7 @@ function face(s, note, color) {
 }
 
 export function createCards({ api, stage, canvas, toScene, add, open, elements, redraw }) {
-  loadStyle("note-cards").then(redraw);
+  lazyStyle("note-cards").then(redraw);
   const button = document.createElement("button");
   button.type = "button";
   button.className = "nd-btn tool";

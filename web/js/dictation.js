@@ -3,7 +3,7 @@
 // edited, ends it. Nothing is recorded or kept; the level meter only reads the microphone's loudness.
 import { icon } from "./icons.js";
 import { i18nObject, locale } from "./i18n.js";
-import { loadStyle } from "./load-style.js";
+import { lazyStyle } from "./lazy-style.js";
 import { LANGUAGES, errorKind, joined, preferredLanguage, systemName } from "./dictation-model.js";
 import { speechSupported } from "./dictation-entry.js";
 
@@ -230,7 +230,7 @@ export function createDictation(host) {
 
   return {
     async toggle() {
-      await loadStyle("dictation");
+      await lazyStyle("dictation");
       if (session) return stop(true);
       if (box) return close();
       if (!speechSupported()) return message(TEXT.unavailable);

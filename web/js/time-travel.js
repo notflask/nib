@@ -2,7 +2,7 @@
 // one at a time, or the whole version. Versions are read when the slider reaches them and a few are kept.
 import { icon } from "./icons.js";
 import { i18nObject, f, txn, locale } from "./i18n.js";
-import { loadStyle } from "./load-style.js";
+import { lazyStyle } from "./lazy-style.js";
 import { dayMarks, restorePassage, rows, versionCache } from "./time-model.js";
 import { diffChange } from "./ext-host.js";
 
@@ -38,7 +38,7 @@ const button = (parent, cls, glyph, label, run, text = false) => {
  * `restore()` (the whole version).
  */
 export async function openTimeTravel(source) {
-  await loadStyle("time-travel");
+  await lazyStyle("time-travel");
   const { dates } = source;
   const last = dates.length;                       // the positions are the versions and then "now"
   const read = versionCache(source.read);
