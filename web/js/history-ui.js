@@ -187,6 +187,7 @@ export async function historyTest(check, api, n) {
   const [date] = await history(id);
   await history(id, date, true);
   check("what a restore replaced is kept", (await api.read(id)).body === "after");
+  await editorFor(n.id);   // the restore opened the test note: back to the one that was shown
   await api.trash(id);
   const host = document.createElement("section");
   await backupPage(host);
