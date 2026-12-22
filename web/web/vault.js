@@ -1,6 +1,7 @@
 // The web vault: the same model as the desktop app (a tree of Markdown files), kept in memory and mirrored to a store
 // (IndexedDB in the browser, a Map in tests). Ids are indices into `notes`, which only ever grows.
 import * as core from "./vault-core.js";
+import { mapValues } from "./front-core.js";
 
 const TRASH = ".trash";
 const MAX_NOTE = 32 * 1024 * 1024;
@@ -206,6 +207,17 @@ export class Vault {
     n.revision = data;
   }
 
+  /** Replaces the front matter, if it is still `expect` and cannot be mistaken for part of the body. */
+  setFront(i, expect, front) {
+    const n = this.notes[i], old = n.front;
+    if (old !== expect) fail("save conflict: the properties changed");
+    const [head, body] = core.splitFront(core.serialize(front, n.body));
+    const trim = (s) => s.replace(/[\r\n]+$/, "");
+    if (body !== n.body || trim(head) !== trim(front)) fail("invalid properties");
+    n.front = front;
+    try { this.save(i); } catch (e) { n.front = old; throw e; }
+  }
+
   writeBody(i, body) {
     const old = this.notes[i].body;
     this.notes[i].body = body;
@@ -257,10 +269,13 @@ export class Vault {
       const text = this.readText(m.path);   // the current file, which sync may have changed
       if (text == null) return;
       const [front, body] = core.splitFront(text);
-      if (!core.wikilinks(body).some((t) => core.pointsTo(t, old.toLowerCase(), isTitle))) return;
-      Object.assign(m, { front, body, revision: text });
+      // properties that are a link to the note (`parent: "[[Old]]"`) follow it too
+      const relinked = mapValues(front, (v) => (/^\[\[[^\]]*\]\]$/.test(v) ? core.rewriteLinks(v, old, title, isTitle) : null));
+      const inBody = core.wikilinks(body).some((t) => core.pointsTo(t, old.toLowerCase(), isTitle));
+      if (!inBody && relinked === front) return;
+      Object.assign(m, { front: relinked, body, revision: text });
       try {
-        const rewritten = core.rewriteLinks(m.body, old, title, isTitle);
+        const rewritten = inBody ? core.rewriteLinks(m.body, old, title, isTitle) : body;
         if (rewritten == null) fail("too large");
         this.writeBody(j, rewritten);
       } catch (e) { failed.push(`${m.path} (${e.message})`); }

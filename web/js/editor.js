@@ -184,7 +184,7 @@ function numbers(kind) {
 }
 
 // ── Source mode: plain Markdown, coloured ─────────────────
-const sourceStyle = HighlightStyle.define([
+export const sourceStyle = HighlightStyle.define([
   { tag: t.heading, color: "var(--syntax-heading)", fontWeight: "600" },
   { tag: t.strong, fontWeight: "600", color: "var(--syntax-strong)" },
   { tag: t.emphasis, fontStyle: "italic" },

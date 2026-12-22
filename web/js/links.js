@@ -5,8 +5,8 @@ import { hoverTooltip, EditorView, tooltips } from "@codemirror/view";
 import { autocompletion } from "@codemirror/autocomplete";
 import { api } from "./api.js";
 import { createPreview } from "./preview.js";
-import { refCard, refCompletion, noteExists } from "./refs-ui.js";
-import { parseRef, refContext, slug, uniqueSlugs } from "./refs.js";
+import { refCompletion, noteExists } from "./refs-ui.js";
+import { refContext, slug, uniqueSlugs } from "./refs.js";
 import { i18nObject, f, t, tx, txn } from "./i18n.js";
 
 export const TEXT = i18nObject("links", {
@@ -37,7 +37,7 @@ async function candidate(id) {
   return dom;
 }
 
-export function linkExtensions(S, refresh, setState, extraComplete = [], refs = null) {
+export function linkExtensions(S, refresh, setState, extraComplete = []) {
   async function complete(ctx) {
     const m = ctx.matchBefore(/\[\[[^\[\]\n|#]*$/);
     if (!m || refContext(m.text.slice(2), noteExists(S))) return null;   // past `#` or `^`: refs-ui completes
@@ -91,18 +91,11 @@ export function linkExtensions(S, refresh, setState, extraComplete = [], refs = 
       for (const m of line.text.matchAll(/\[\[([^\]]+)\]\]|\[[^\]]*\]\(([^)]+)\)|https?:\/\/[^\s>]+/g)) {
         const start = line.from + m.index, end = start + m[0].length;
         if (pos < start || pos > end) continue;
+        if (m[1]) return null;   // notes show as a card (hover-card.js)
         return { pos: start, end, above: true, create() {
           const dom = document.createElement("div");
           dom.className = "link-tip";
-          dom.textContent = (m[1]?.split("|")[0] || m[2] || m[0]) + " · " + t("links.open", { mod: MOD });
-          if (m[1] && refs) {
-            const hint = dom.textContent;
-            refCard(m[1].split("|")[0].trim(), { S, ...refs }).then((card) => {
-              const foot = Object.assign(document.createElement("small"), { textContent: hint });
-              dom.textContent = "";
-              dom.append(card, foot);
-            });
-          }
+          dom.textContent = (m[2] || m[0]) + " · " + t("links.open", { mod: MOD });
           return {dom};
         }};
       }
