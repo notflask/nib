@@ -141,12 +141,12 @@ export function noteItems(n) {
   if (!n || n.trashed) return [];
   const web = typeof __WEB__ !== "undefined" && __WEB__;
   return [...(web ? [item("share", T.share, async () => { await save(); await invoke("export_notes", { id: n.id, html: false }); }, "share")] : [item("history", T.history, () => openHistory(n), "clock")]),
-    item("export-note", T.note, () => exportPanel(T.note, { id:n.id }))];
+    item("export-note", T.note, () => exportPanel(T.note, { id:n.id }), "download")];
 }
-export const bookItem = (folder, folders) => item("export-book", T.book, () => exportPanel(T.book, {folder}, folders));
+export const bookItem = (folder, folders) => item("export-book", T.book, () => exportPanel(T.book, {folder}, folders), "download");
 export function archiveCommands(n, folders) {
   return [...noteItems(n), ...(folders.length ? [bookItem(null, folders)] : []),
-    item("export-vault", T.vault, () => exportPanel(T.vault, {}))].map(c => ({...c, icon:c.glyph}));
+    item("export-vault", T.vault, () => exportPanel(T.vault, {}), "download")].map(c => ({...c, icon:c.glyph}));
 }
 
 const backup = (action, token = null) => invoke("backup", {action, token});

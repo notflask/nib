@@ -194,7 +194,10 @@ export const previewPowerRenderer = {
     const meta = parseCodeMeta(lang);
     if (parseCtx && claimedLang(meta.lang)) {
       const idx = parseCtx.extBlocks.push({ lang: meta.lang.toLowerCase(), text }) - 1;
-      return `<div class="pv-ext-block" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
+      // The hash makes an edited block count as changed, so the next render draws it again instead of keeping the old node.
+      let h = 0;
+      for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+      return `<div class="pv-ext-block" data-ext-hash="${h}" data-ext-idx="${idx}" data-ext-lang="${esc(meta.lang.toLowerCase())}"></div>`;
     }
 
     const info = langInfo(meta.lang, text);
@@ -981,11 +984,12 @@ export async function selftestPreviewPower({ preview, host, setMode, check, slee
     !!host.querySelector("details.callout-tip mark") && !!host.querySelector("details.pv-details[open]") && !!host.querySelector("dl dd"));
   check("preview-power extras keep hostile HTML inert",
     !window.__pvXss && !host.querySelector("script, iframe, svg[onload], [onclick], [ontoggle], [onerror], a[href^=javascript]"));
+  // before the click: a refused click redraws the preview from the editor
+  check("preview-power tables can be copied", host.querySelectorAll(".pv-table-copy").length === 2);
   const box = host.querySelector("input[data-task]");
   box?.click();
   await sleep(100);
   check("preview-power a box that is not in the editor writes nothing", !!box && !box.checked);
-  check("preview-power tables can be copied", host.querySelectorAll(".pv-table-copy").length === 2);
 
   // Performance: 500-line note renders fast synchronously
   const bigLines = [];

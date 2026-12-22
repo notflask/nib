@@ -103,9 +103,27 @@ html[data-layout="narrow"] .pref-head { padding: 0 var(--s3) 0 var(--s5); }
 html[data-layout="narrow"] .pref-body { padding: 0 var(--s5) var(--s8); }
 html[data-layout="narrow"] .pref-tabs { padding: 0 var(--s5) var(--s3); }
 html[data-layout="narrow"] .pref-body .s-label { max-width: none; }
-html.web .sheet.pref, html.web .sheet.pref .pref-nav { background: var(--paper-c); -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.web .scrim:has(.pref) { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-layout="narrow"] .sheet.pref, html[data-layout="narrow"] .sheet.pref .pref-nav { background: var(--paper-c); -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-layout="narrow"] .pref-body .s-row { flex-wrap: wrap; row-gap: var(--s2); }
 html[data-layout="narrow"] .pref-body .s-row > .s-label { flex: 1 1 14rem; }
 html[data-layout="narrow"] .pref-body .segmented, html[data-layout="narrow"] .pref-body select { max-width: 100%; }
 html[data-layout="narrow"] .palette { width: calc(100vw - 16px); max-height: 72dvh; margin-top: calc(env(safe-area-inset-top) + 8px); }
+
+/* ───────────── this vault is open in another tab ───────────── */
+#tab-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(var(--s5, 20px), env(safe-area-inset-bottom)); z-index: 80; box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px)); display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); color: var(--ink); font-family: var(--font-ui);
+  background: var(--raised-glass); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--hairline-strong), 0 16px 40px var(--shadow-key), 0 2px 8px var(--shadow-ambient); }
+#tab-bar i { display: grid; color: var(--accent); }
+#tab-bar p { margin: 0; flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 12px; line-height: 1.4; }
+#tab-bar strong { font-size: 13px; font-weight: var(--fw-semibold, 600); }
+#tab-bar span { color: var(--ink-soft); }
+#tab-bar button { flex: none; font: inherit; font-size: 13px; font-weight: var(--fw-medium, 500); min-height: 36px; padding: 0 14px; border: 0; border-radius: 10px; cursor: pointer; background: var(--accent); color: var(--ink-on-accent); }
+#tab-bar button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#tab-bar button[disabled] { opacity: .65; }
+#tab-bar.nudge { animation: tab-nudge .4s var(--ease, ease); }
+@keyframes tab-nudge { 40% { transform: translateX(-50%) scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { #tab-bar.nudge { animation: none; } }
+@media (pointer: coarse) { #tab-bar button { min-height: 44px; } }
+/* room to read the end of a note above the notice; nothing that edits */
+html.vault-ro .scroller, html.vault-ro .list .rows { padding-bottom: 120px; }
+html.vault-ro :is(#btn-new, #btn-empty-new, #btn-pin, #btn-tags, #add-tag) { opacity: .4; pointer-events: none; }

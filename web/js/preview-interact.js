@@ -300,7 +300,8 @@ export function attachInteract(host, app, rendered, rerender) {
       const now = document.createElement("button");
       now.type = "button";
       now.className = "pv-cal-today";
-      now.textContent = TEXT.today;
+      now.innerHTML = `${icon("calendar", 14)}<span></span>`;
+      now.lastChild.textContent = TEXT.today;
       now.dataset.day = today;
       el.append(head, grid, now);
       if (keepFocus) grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });

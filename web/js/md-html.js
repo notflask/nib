@@ -7,6 +7,7 @@ import {
 } from "./md-ext.js";
 import { blockMath, inlineMath } from "./math-syntax.js";
 import { degrade } from "./refs.js";
+import { EXPORT_CSS, parseTable, staticTable } from "./ext/table-model.js";
 
 const STYLE = `<style>
 table{border-collapse:collapse;margin:1em 0}th,td{padding:5px 12px;border-bottom:1px solid #ddd;text-align:left}th[align=center],td[align=center]{text-align:center}th[align=right],td[align=right]{text-align:right}caption{caption-side:bottom;text-align:left;color:#777;font-size:.9em}
@@ -41,6 +42,12 @@ export function exportBody(markdown, image = () => "") {
     gfm: true,
     renderer: {
       html: ({ text }) => renderSafeHtml(text),
+      // database tables: a static table with every row (false = an ordinary code block)
+      code({ text, lang }) {
+        if (lang?.trim().split(/\s+/)[0] !== "nib-table") return false;
+        const r = parseTable(text);
+        return r.error || r.blank ? false : staticTable(r.model, { view: false, limit: Infinity });
+      },
       link({ href, tokens }) { return `<a href="${SAFE_URL.test(href) ? esc(href) : "#"}">${this.parser.parseInline(tokens)}</a>`; },
       image({ href, text }) {
         const name = ATTACHMENT.exec(href || "")?.[1];
@@ -74,5 +81,5 @@ export function exportBody(markdown, image = () => "") {
   const html = marked.parser(tokens).replace(/<h([1-6])>/g, (_, d) => `<h${d} id="h-${heading++}">`);
   const notes = [];
   for (let i = 0; i < order.length; i++) notes.push(`<li id="fn-${i + 1}">${marked.parseInline(defs.get(order[i]) || "")}</li>`);
-  return STYLE + html + (notes.length ? `<hr><ol>${notes.join("")}</ol>` : "");
+  return STYLE.replace("</style>", () => EXPORT_CSS + "</style>") + html + (notes.length ? `<hr><ol>${notes.join("")}</ol>` : "");
 }

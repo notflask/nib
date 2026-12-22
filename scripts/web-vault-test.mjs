@@ -67,4 +67,25 @@ w.stale = true;
 w.files.delete("Sync.md");
 changed = w.rescan();
 assert.ok(w.notes.find((x) => x.title === "Sync").trashed);
+
+// search and backlinks keep work between calls: an edit, a rename or a changed file must show at once
+{
+  const { search } = await import("../web/web/vault-core.js");
+  const w = await Vault.open("S", new MemStore());
+  const x = w.createWithContent("", "Alpha", "needle"), y = w.createWithContent("", "Beta", "[[Alpha]]");
+  const found = (q) => search(w.notes, q).map((h) => h.id);
+  assert.deepEqual([found("needle"), w.backlinks(x)], [[x], [y]]);
+  w.writeBody(x, "thread");
+  w.writeBody(y, "no link");
+  assert.deepEqual([found("needle"), found("thread"), w.backlinks(x)], [[], [x], []]);
+  w.rename(x, "Gamma");
+  assert.deepEqual([found("title:alpha"), found("title:gamma")], [[], [x]]);
+  w.updateMeta(x, ["fresh"], null);
+  assert.deepEqual(found("#fresh"), [x]);
+  w.files.set("Gamma.md", { text: "from sync", mtime: 1, created: 1 });
+  w.stale = true;
+  assert.deepEqual([w.rescan(), found("sync")], [[x], [x]]);
+  w.stale = true;
+  assert.deepEqual(w.rescan(), []);
+}
 console.log("web vault: all tests passed");

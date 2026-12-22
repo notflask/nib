@@ -68,8 +68,10 @@ const callout = {
   name: "callout",
   level: "block",
   tokenizer(src) {
-    if (!/^ {0,3}>/.test(src)) return undefined;
-    const lines = src.split("\n");
+    // asked at every block with all the text that follows: look at the first line, then cut at the blank line that ends a quote
+    if (!/^ {0,3}>[ \t]*\[!/.test(src)) return undefined;
+    const blank = /\n[ \t]*\n/.exec(src);
+    const lines = (blank ? src.slice(0, blank.index + 1) : src).split("\n");
     const m = /^ {0,3}>[ \t]*\[!([A-Za-z]+)\]([+-]?)(?:[ \t]+(.*?))?[ \t]*$/.exec(lines[0]);
     const kind = m && calloutType(m[1]);
     if (!kind) return undefined;
@@ -98,7 +100,8 @@ const DETAILS = /^ {0,3}<details( open)?>[ \t]*(?:\n[ \t]*)?(?:<summary>([^\n]*?
 const details = {
   name: "details",
   level: "block",
-  start: (src) => { const m = /(^|\n) {0,3}<details(?: open)?>/i.exec(src); return m ? m.index + m[1].length : undefined; },
+  // asked at every block with all the text that follows: search for the tag itself, then check it starts its line
+  start: (src) => { for (const m of src.matchAll(/<details(?: open)?>/gi)) { const at = src.lastIndexOf("\n", m.index) + 1; if (/^ {0,3}$/.test(src.slice(at, m.index))) return at; } },
   tokenizer(src) {
     const head = DETAILS.exec(src);
     if (!head) return undefined;

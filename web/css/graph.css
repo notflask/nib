@@ -1,6 +1,6 @@
 /* Graph view (web/js/graph/view.js): a glass sheet over the app, the canvas fills it. */
-.scrim.ext-scrim.graph-scrim { align-items: stretch; padding: calc(var(--s10) + env(safe-area-inset-top, 0px)) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--scrim) 70%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-.graph { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-xl); background: color-mix(in srgb, var(--paper-c) 96%, transparent); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient); animation: pop-in var(--t-base) var(--ease); }
+.scrim.ext-scrim.graph-scrim { align-items: stretch; padding: calc(var(--s10) + env(safe-area-inset-top, 0px)) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom, 0px)); background: color-mix(in srgb, var(--scrim) 70%, transparent); }
+.graph { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-xl); background: color-mix(in srgb, var(--paper-c) var(--a-pop), transparent); -webkit-backdrop-filter: var(--pop-blur); backdrop-filter: var(--pop-blur); box-shadow: 0 0 0 1px var(--hairline-strong), 0 24px 64px var(--shadow-key), 0 4px 12px var(--shadow-ambient); animation: pop-in var(--t-base) var(--ease); }
 .graph:focus { outline: none; }
 .graph-scrim.out .graph { animation: pop-out var(--t-fast) var(--ease) forwards; }
 /* The canvas fills the sheet; the controls float over it as glass islands. */

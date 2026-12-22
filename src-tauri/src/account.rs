@@ -411,9 +411,61 @@ pub async fn account_usage(window: Window) -> Res<Value> {
     .await
 }
 
+/// The share routes of the server, and nothing else: the window's page cannot reach the network itself.
+fn share_route(method: &str, path: &str) -> Res<reqwest::Method> {
+    let id = |s: &str| s.len() == 22 && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+    let parts: Vec<&str> = path.strip_prefix("/v1/shares").ok_or("not allowed")?.split('/').collect();
+    match (method, parts.as_slice()) {
+        ("GET", [""]) => Ok(reqwest::Method::GET),
+        ("POST", [""]) => Ok(reqwest::Method::POST),
+        ("PUT", ["", i]) if id(i) => Ok(reqwest::Method::PUT),
+        ("DELETE", ["", i]) if id(i) => Ok(reqwest::Method::DELETE),
+        ("POST", ["", i, "expiry"]) if id(i) => Ok(reqwest::Method::POST),
+        _ => Err("not allowed".into()),
+    }
+}
+
+/// Share management for the app (see `web/js/share-api.js`). `data`: the encrypted page, base64. It is encrypted by the
+/// frontend; the key never comes here.
+#[tauri::command]
+pub async fn share_request(window: Window, method: String, path: String, json: Option<Value>, data: Option<String>) -> Res<Value> {
+    only_main(&window)?;
+    let method = share_route(&method, &path)?;
+    blocking(move || {
+        let c = load();
+        if c.token.is_empty() {
+            return Err("Not signed in to Nib".into());
+        }
+        let mut req = client()?.request(method, format!("{}{path}", base_url(&c)?)).bearer_auth(&c.token);
+        if let Some(j) = json {
+            req = req.json(&j);
+        }
+        if let Some(d) = data {
+            req = req.header("content-type", "application/octet-stream").body(B64.decode(d).map_err(|e| e.to_string())?);
+        }
+        let res = req.send().map_err(|e| format!("Cannot reach the Nib server ({})", e.without_url()))?;
+        if !res.status().is_success() {
+            return Err(failure(res));
+        }
+        res.json::<Value>().map_err(|e| e.to_string())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_share_routes_are_forwarded() {
+        let id = "AbCdEfGhIjKlMnOpQrStUv";
+        assert!(share_route("GET", "/v1/shares").is_ok());
+        assert!(share_route("PUT", &format!("/v1/shares/{id}")).is_ok());
+        assert!(share_route("POST", &format!("/v1/shares/{id}/expiry")).is_ok());
+        for (m, p) in [("GET", "/v1/secret"), ("DELETE", "/v1/account"), ("DELETE", "/v1/shares"), ("PUT", "/v1/shares/../secret"), ("GET", "/v1/shares?x"), ("PUT", "/v1/shares/short"), ("GET", "/v1/sharesX")] {
+            assert!(share_route(m, p).is_err(), "{m} {p}");
+        }
+    }
 
     #[test]
     fn server_address_must_be_https_or_local() {
